@@ -511,13 +511,6 @@
       ]
     },
     {
-      "collectionGroup": "reports",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "caseId", "order": "ASCENDING" }
-      ]
-    },
-    {
       "collectionGroup": "appeals",
       "queryScope": "COLLECTION",
       "fields": [
@@ -624,20 +617,6 @@
         { "fieldPath": "city", "order": "ASCENDING" },
         { "fieldPath": "roles", "arrayConfig": "CONTAINS" },
         { "fieldPath": "username", "order": "ASCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "items",
-      "queryScope": "COLLECTION_GROUP",
-      "fields": [
-        { "fieldPath": "retentionAt", "order": "ASCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "items",
-      "queryScope": "COLLECTION_GROUP",
-      "fields": [
-        { "fieldPath": "caseId", "order": "ASCENDING" }
       ]
     }
   ],
