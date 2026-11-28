@@ -1,6 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { FirebaseApp } from '@angular/fire/app';
 import { environment } from '../../../environments/environment';
+import { backendErrorMessage } from '../errors/backend-error-message';
 import {
   MemberDiscoveryFilters,
   MemberDiscoveryPage,
@@ -168,9 +169,7 @@ export class TrustSafetyService {
   }
 
   errorMessage(error: unknown): string {
-    return error instanceof Error && error.message.trim()
-      ? error.message
-      : 'Something went wrong. Please try again.';
+    return backendErrorMessage(error);
   }
 
   private async call<Input, Output>(name: string, input: Input): Promise<Output> {

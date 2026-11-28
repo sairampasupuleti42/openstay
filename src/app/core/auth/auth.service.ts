@@ -16,6 +16,7 @@ import { Observable, shareReplay } from 'rxjs';
 import { RegistrationProfile } from './auth.models';
 import { UserProfileService } from '../services/user-profile.service';
 import { UserProfile } from '../models/user.model';
+import { backendErrorMessage } from '../errors/backend-error-message';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -164,7 +165,7 @@ export class AuthService {
       case 'auth/popup-blocked':
         return 'Your browser blocked the Google sign-in window. Allow pop-ups and try again.';
       default:
-        return error instanceof Error ? error.message : 'Something went wrong. Please try again.';
+        return backendErrorMessage(error);
     }
   }
 

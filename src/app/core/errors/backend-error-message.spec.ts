@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import { backendErrorMessage } from './backend-error-message';
+
+describe('backendErrorMessage', () => {
+  it('replaces internal and unavailable backend details with a safe service message', () => {
+    expect(backendErrorMessage({
+      code: 'functions/internal',
+      message: 'INTERNAL: Firestore transaction stack trace',
+    })).toBe("Openstay's services are temporarily unavailable. Please try again shortly.");
+    expect(backendErrorMessage({
+      code: 'firestore/unavailable',
+      message: 'Connection details',
+    })).toBe("Openstay's services are temporarily unavailable. Please try again shortly.");
+  });
+
+  it('uses actionable messages for timeouts, expired sessions and permission errors', () => {
+    expect(backendErrorMessage({ code: 'functions/deadline-exceeded' }))
+      .toContain('too long to respond');
+    expect(backendErrorMessage({ code: 'functions/unauthenticated' }))
+      .toContain('Sign in again');
+    expect(backendErrorMessage({ code: 'firestore/permission-denied', message: 'rules details' }))
+      .toBe('You do not have permission to complete this action.');
+  });
+
+  it('preserves expected user-facing callable errors and safe local errors', () => {
+    expect(backendErrorMessage({
+      code: 'functions/resource-exhausted',
+      message: 'You have reached the report limit. Please try again later.',
+    })).toBe('You have reached the report limit. Please try again later.');
+    expect(backendErrorMessage({
+      code: 'functions/failed-precondition',
+      message: 'This stay cannot be cancelled.',
+    })).toBe('This stay cannot be cancelled.');
+    expect(backendErrorMessage(new Error('The saved listing is invalid.')))
+      .toBe('The saved listing is invalid.');
+  });
+
+  it('provides a safe fallback for unknown coded errors and network failures', () => {
+    expect(backendErrorMessage({
+      code: 'functions/unknown-code',
+      message: 'Sensitive backend detail',
+    })).toBe('Something went wrong. Please try again.');
+    expect(backendErrorMessage(new TypeError('Failed to fetch')))
+      .toBe('Check your internet connection and try again.');
+  });
+});

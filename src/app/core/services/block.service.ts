@@ -1,6 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { FirebaseApp } from '@angular/fire/app';
 import { environment } from '../../../environments/environment';
+import { backendErrorMessage } from '../errors/backend-error-message';
 import { BlockedUsersPage } from '../models/trust.model';
 
 @Injectable({ providedIn: 'root' })
@@ -39,9 +40,7 @@ export class BlockService {
   }
 
   errorMessage(error: unknown): string {
-    return error instanceof Error && error.message.trim()
-      ? error.message
-      : 'Something went wrong. Please try again.';
+    return backendErrorMessage(error);
   }
 
   private async getFunctions() {

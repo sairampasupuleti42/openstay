@@ -30,6 +30,7 @@ import {
   validateListingData,
 } from '../models/listing.model';
 import { environment } from '../../../environments/environment';
+import { backendErrorMessage } from '../errors/backend-error-message';
 
 const FUNCTIONS_REGION = 'us-central1';
 type LifecycleCallableName =
@@ -346,8 +347,7 @@ export class ListingService {
     if (error instanceof Error && error.message === 'NO_SUCH_LISTING') {
       return 'This listing could not be found.';
     }
-    if (error instanceof Error && error.message.trim()) return error.message;
-    return 'Something went wrong. Please try again.';
+    return backendErrorMessage(error);
   }
 
   async searchPublishedListings(

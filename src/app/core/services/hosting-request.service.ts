@@ -1,6 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { FirebaseApp } from '@angular/fire/app';
 import { environment } from '../../../environments/environment';
+import { backendErrorMessage } from '../errors/backend-error-message';
 import {
   HostingRequestDetails,
   HostingRequestInput,
@@ -65,7 +66,7 @@ export class HostingRequestService {
   }
 
   errorMessage(error: unknown): string {
-    return error instanceof Error && error.message.trim() ? error.message : 'Something went wrong. Please try again.';
+    return backendErrorMessage(error);
   }
 
   private async getFunctions() {
