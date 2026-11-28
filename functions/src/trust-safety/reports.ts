@@ -10,6 +10,7 @@ import {
   HttpsError,
   onCall,
 } from 'firebase-functions/v2/https';
+import { enforceAppCheck } from '../app-check.js';
 import {
   assertStaffPermission,
   isStaffRole,
@@ -37,7 +38,7 @@ export type ReportTargetType = typeof REPORT_TARGET_TYPES[number];
 
 const callableOptions = {
   region: 'us-central1',
-  enforceAppCheck: process.env['FUNCTIONS_EMULATOR'] !== 'true',
+  enforceAppCheck,
 };
 const uidPattern = /^[^/]{1,128}$/;
 const idPattern = /^[a-f0-9]{64}$/;

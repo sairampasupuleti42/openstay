@@ -79,7 +79,7 @@ test('requires authentication, active account and the exact displayed terms', as
     { code: 'failed-precondition' });
 });
 
-test('both callable wrappers enforce App Check and declare the same region', async () => {
+test('both callable wrappers accept requests without App Check and declare the same region', async () => {
   const script = `
     delete process.env.FUNCTIONS_EMULATOR;
     const [{ default: express }, { initializeApp }, { getAuth }, { getAppCheck },
@@ -118,10 +118,17 @@ test('both callable wrappers enforce App Check and declare the same region', asy
       }
       results.push(outcomes);
     }
+    const unauthenticated = await fetch('http://127.0.0.1:' + server.address().port + '/accept', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ data: {} }),
+    });
+    const unauthenticatedResult = [unauthenticated.status, (await unauthenticated.json()).error.status];
     await new Promise((resolve, reject) =>
       server.close((error) => error ? reject(error) : resolve()));
     console.log(JSON.stringify([
       results,
+      unauthenticatedResult,
       acceptHostParticipation.__endpoint.region,
       withdrawHostParticipation.__endpoint.region,
       withdrawHostParticipation.__endpoint.timeoutSeconds,
@@ -141,9 +148,10 @@ test('both callable wrappers enforce App Check and declare the same region', asy
   }).at(-1);
   assert.deepEqual(result, [
     [
-      [[401, 'UNAUTHENTICATED'], [401, 'UNAUTHENTICATED'], [400, 'INVALID_ARGUMENT']],
-      [[401, 'UNAUTHENTICATED'], [401, 'UNAUTHENTICATED'], [400, 'INVALID_ARGUMENT']],
+      [[400, 'INVALID_ARGUMENT'], [400, 'INVALID_ARGUMENT'], [400, 'INVALID_ARGUMENT']],
+      [[400, 'INVALID_ARGUMENT'], [400, 'INVALID_ARGUMENT'], [400, 'INVALID_ARGUMENT']],
     ],
+    [401, 'UNAUTHENTICATED'],
     ['us-central1'],
     ['us-central1'],
     300,

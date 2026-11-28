@@ -8,6 +8,7 @@ import {
   HttpsError,
   onCall,
 } from 'firebase-functions/v2/https';
+import { enforceAppCheck } from '../app-check.js';
 import {
   HOST_PARTICIPATION_TERMS_DIGEST,
   HOST_PARTICIPATION_TERMS_VERSION,
@@ -140,7 +141,6 @@ const INDIAN_NUMBERED_ROAD_ADDRESS_PATTERN = new RegExp(
   'iu',
 );
 const COORDINATES_PATTERN = /\b-?\d{1,2}\.\d{4,}\s*,\s*-?\d{1,3}\.\d{4,}\b/;
-const enforceAppCheck = process.env['FUNCTIONS_EMULATOR'] !== 'true';
 
 type AccommodationType = typeof ACCOMMODATION_TYPES[number];
 

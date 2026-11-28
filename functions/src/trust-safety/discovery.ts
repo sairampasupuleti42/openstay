@@ -6,6 +6,7 @@ import {
   HttpsError,
   onCall,
 } from 'firebase-functions/v2/https';
+import { enforceAppCheck } from '../app-check.js';
 import { readBlockRelationship } from '../trust/blocking.js';
 import { isSafePublicText } from '../hosting/public-listings.js';
 import {
@@ -16,7 +17,7 @@ import {
 
 const callableOptions = {
   region: 'us-central1',
-  enforceAppCheck: process.env['FUNCTIONS_EMULATOR'] !== 'true',
+  enforceAppCheck,
 };
 const pageSizeDefault = 12;
 const pageSizeMax = 20;

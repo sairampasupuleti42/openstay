@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
+import { enforceAppCheck } from '../app-check.js';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { error as logError } from 'firebase-functions/logger';
 import {
@@ -13,7 +14,7 @@ import { assertEligible } from '../trust-safety/policy.js';
 
 const options = {
   region: 'us-central1',
-  enforceAppCheck: process.env['FUNCTIONS_EMULATOR'] !== 'true',
+  enforceAppCheck,
 };
 const requestIdPattern = /^[a-f0-9]{64}$/;
 const uidPattern = /^[^/]{1,128}$/;

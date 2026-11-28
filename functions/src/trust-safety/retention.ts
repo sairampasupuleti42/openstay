@@ -2,11 +2,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
+import { enforceAppCheck } from '../app-check.js';
 import { assertStaffPermission, TRUST_SAFETY_POLICY } from './policy.js';
 
 const retentionCallableOptions = {
   region: 'us-central1',
-  enforceAppCheck: process.env['FUNCTIONS_EMULATOR'] !== 'true',
+  enforceAppCheck,
 };
 const idPattern = /^[a-f0-9]{64}$/;
 const idempotencyPattern = /^[A-Za-z0-9_-]{16,128}$/;

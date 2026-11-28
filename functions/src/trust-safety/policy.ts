@@ -6,6 +6,7 @@ import {
   getFirestore,
 } from 'firebase-admin/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
+import { enforceAppCheck } from '../app-check.js';
 
 export const STAFF_ROLES = [
   'SUPER_ADMIN',
@@ -35,7 +36,7 @@ export const TRUST_SAFETY_POLICY = Object.freeze({
 
 const staffOptions = {
   region: 'us-central1',
-  enforceAppCheck: process.env['FUNCTIONS_EMULATOR'] !== 'true',
+  enforceAppCheck,
 };
 const uidPattern = /^[^/]{1,128}$/;
 const caseIdPattern = /^[a-f0-9]{64}$/;

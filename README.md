@@ -101,10 +101,16 @@ in `asia-south1`. The verified Web App configuration is in
 are public client identifiers, not service-account credentials. Never commit
 service-account private keys or other secrets.
 
-The non-emulator configuration includes an App Check reCAPTCHA site key.
-Verify the provider, enforcement, and authorized domains in the target project
-before relying on App Check. The host consent and listing callables enforce
-App Check outside the emulator. Consent changes, including withdrawals,
+The non-emulator configuration includes an App Check reCAPTCHA site key, but
+callable App Check enforcement is temporarily disabled in
+`functions/src/app-check.ts`. Authentication, authorization, and validation
+still apply; requests no longer need a valid App Check token, increasing abuse
+risk. The client continues to initialize App Check for other Firebase services;
+their console-side enforcement is separate. To restore callable enforcement,
+set the shared option to `process.env['FUNCTIONS_EMULATOR'] !== 'true'`, verify
+the provider and authorized domains, update the wrapper tests, and deploy the
+Functions through the approved process. Disabling App Check does not establish
+that it caused a particular 401. Consent changes, including withdrawals,
 are limited to ten events per account in any rolling hour; idempotent retries
 do not consume quota. Withdrawal can be delayed until a slot opens.
 Monitor abuse and establish additional controls before public launch. Analytics

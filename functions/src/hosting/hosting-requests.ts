@@ -1,13 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { FieldPath, FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
+import { enforceAppCheck } from '../app-check.js';
 import { HOST_PARTICIPATION_TERMS_DIGEST, HOST_PARTICIPATION_TERMS_VERSION } from './host-participation.js';
 import { isSafePublicText, isValidPublicListing } from './public-listings.js';
 import { expireCompletionWindow, projectCompletion } from './stay-completion.js';
 import { readBlockRelationship } from '../trust/blocking.js';
 import { assertEligible, assertEligibleOutsideTransaction } from '../trust-safety/policy.js';
 
-const options = { region: 'us-central1', enforceAppCheck: process.env['FUNCTIONS_EMULATOR'] !== 'true' };
+const options = { region: 'us-central1', enforceAppCheck };
 const idPattern = /^[^/]{1,150}$/;
 const requestIdPattern = /^[a-f0-9]{64}$/;
 const pageSize = 20;

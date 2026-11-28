@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { FieldPath, FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
+import { enforceAppCheck } from '../app-check.js';
 import { HOST_PARTICIPATION_TERMS_DIGEST, HOST_PARTICIPATION_TERMS_VERSION } from './host-participation.js';
 import { isSafePublicText } from './public-listings.js';
 import { readBlockRelationship } from '../trust/blocking.js';
@@ -10,7 +11,7 @@ import {
   summaryHasActiveRestriction,
 } from '../trust-safety/policy.js';
 
-const options = { region: 'us-central1', enforceAppCheck: process.env['FUNCTIONS_EMULATOR'] !== 'true' };
+const options = { region: 'us-central1', enforceAppCheck };
 const idPattern = /^[a-f0-9]{64}$/;
 const idempotencyPattern = /^[A-Za-z0-9_-]{16,128}$/;
 const messageMaxLength = 2000;

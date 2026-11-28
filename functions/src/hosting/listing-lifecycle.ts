@@ -9,6 +9,7 @@ import {
   HttpsError,
   onCall,
 } from 'firebase-functions/v2/https';
+import { enforceAppCheck } from '../app-check.js';
 import {
   HOST_PARTICIPATION_TERMS_DIGEST,
   HOST_PARTICIPATION_TERMS_VERSION,
@@ -19,7 +20,6 @@ import { assertEligible } from '../trust-safety/policy.js';
 const FUNCTIONS_REGION = 'us-central1';
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9-]{16,128}$/;
 const LISTING_ID = /^[^/]{1,150}$/;
-const enforceAppCheck = process.env['FUNCTIONS_EMULATOR'] !== 'true';
 const LISTING_FIELDS = [
   'listingId',
   'hostUid',

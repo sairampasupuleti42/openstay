@@ -2,10 +2,11 @@ import { createHash } from 'node:crypto';
 import { FieldPath, FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
+import { enforceAppCheck } from '../app-check.js';
 import { assertEligibleOutsideTransaction } from '../trust-safety/policy.js';
 
 const region = 'us-central1';
-const options = { region, enforceAppCheck: process.env['FUNCTIONS_EMULATOR'] !== 'true' };
+const options = { region, enforceAppCheck };
 const idPattern = /^[a-f0-9]{64}$/;
 const pageSize = 400;
 

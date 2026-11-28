@@ -9,6 +9,7 @@ import {
   HttpsError,
   onCall,
 } from 'firebase-functions/v2/https';
+import { enforceAppCheck } from '../app-check.js';
 import { pausePublishedListings } from './listing-state.js';
 import { assertEligible } from '../trust-safety/policy.js';
 
@@ -20,7 +21,6 @@ const IDEMPOTENCY_KEY = /^[A-Za-z0-9-]{16,128}$/;
 const RATE_WINDOW_MS = 60 * 60 * 1000;
 const MAX_EVENTS_PER_WINDOW = 10;
 const WITHDRAWAL_LEASE_MS = 60_000;
-const enforceAppCheck = process.env['FUNCTIONS_EMULATOR'] !== 'true';
 const FUNCTIONS_REGION = 'us-central1';
 
 export const acceptHostParticipation = onCall({ enforceAppCheck, region: FUNCTIONS_REGION }, (request) =>

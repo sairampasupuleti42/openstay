@@ -1,10 +1,11 @@
 import { FieldPath, FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
+import { enforceAppCheck } from '../app-check.js';
 import { isSafePublicText } from '../hosting/public-listings.js';
 
 const options = {
   region: 'us-central1',
-  enforceAppCheck: process.env['FUNCTIONS_EMULATOR'] !== 'true',
+  enforceAppCheck,
 };
 const uidPattern = /^[^/]{1,128}$/;
 const pageSize = 50;

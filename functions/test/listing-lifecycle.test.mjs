@@ -933,7 +933,7 @@ test('account administration helpers are not exported as public Functions', () =
   assert.equal(exported.includes('readStaffRoles'), false);
 });
 
-test('all lifecycle callable wrappers enforce App Check and the hosting Functions region', () => {
+test('lifecycle callable wrappers accept requests without App Check and use the hosting Functions region', () => {
   const script = `
     delete process.env.FUNCTIONS_EMULATOR;
     const [{ default: express }, { initializeApp }, { getAuth }, { getAppCheck },
@@ -998,8 +998,8 @@ test('all lifecycle callable wrappers enforce App Check and the hosting Function
   }).at(-1);
   assert.deepEqual(result, [
     Array.from({ length: 6 }, () => [
-      [401, 'UNAUTHENTICATED'],
-      [401, 'UNAUTHENTICATED'],
+      [400, 'INVALID_ARGUMENT'],
+      [400, 'INVALID_ARGUMENT'],
       [400, 'INVALID_ARGUMENT'],
     ]),
     Array.from({ length: 6 }, () => ['us-central1']),
