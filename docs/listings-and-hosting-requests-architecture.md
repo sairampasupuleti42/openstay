@@ -242,8 +242,10 @@ The retry-enabled Firestore create triggers handle (1) a new hosting request,
 `hostingRequests/{requestId}/events/{eventId}`, or (3) a new conversation
 message. They map only supported transitions to a recipient and fixed text.
 Each trigger derives a deterministic notification ID from the source document
-path. A Firestore transaction checks that notification ID and atomically
-creates the notification and increments its recipient counter only once.
+path. A Firestore transaction creates a server-only `notificationEvents` marker
+with the notification and increments its recipient counter only once. Markers
+are retained after notification deletion to prevent event retries recreating
+deleted notifications; they contain only the recipient UID.
 Duplicate delivery therefore does not duplicate notification rows or counts.
 Triggers are asynchronous: request transitions and message sends commit
 independently of notification delivery, so notification infrastructure cannot
@@ -253,13 +255,20 @@ eventually rather than in the request/message transaction. There is no separate
 dead-letter or manual replay UI, so sustained trigger failure requires
 operational repair and replay.
 
-`markNotificationRead` atomically marks one recipient-owned notification and
+`markNotificationRead` atomically deletes one recipient-owned notification and
 decrements the counter only if it was unread. `markAllNotificationsRead`
-queries that recipient's unread rows in pages of 400 and applies each page in
-a transaction with the counter. Concurrent and repeated read operations are
-idempotent. Rules permit notification reads only for `recipientUid`; client
+deletes that recipient's rows in pages of 200 and updates the counter in the
+same transaction. A scheduled job runs every five minutes and deletes records
+at least 24 hours old, as well as legacy read records, updating unread counts
+transactionally. Expiration can lag when the scheduler is delayed or a backlog
+exists. Concurrent and repeated read operations are idempotent. Rules permit
+notification reads only for `recipientUid`; clients cannot access markers and
 notification writes and counter writes are denied. The recipient can read
-their own counter document. No push, email, SMS or third-party notification
+their own counter document. Users can opt in to browser notifications on the
+notifications page. While the app is open and signed in, a live listener shows
+new notifications after browser permission is granted; existing notifications
+are not replayed. Browser/OS support and permission are required, and this is
+not background push delivery. No email, SMS or third-party notification
 delivery is configured.
 
 ### Stay dashboards, indexes and lifecycle boundaries

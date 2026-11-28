@@ -9,12 +9,10 @@ import {
   collection,
   doc,
   getDoc,
-  getDocs,
   limit,
   onSnapshot,
   orderBy,
   query,
-  startAfter,
   where,
 } from '@angular/fire/firestore';
 import { environment } from '../../../environments/environment';
@@ -50,19 +48,20 @@ export class NotificationService {
     uid: string,
     next: (page: NotificationPage) => void,
     error: (error: unknown) => void,
+    itemLimit = pageSize,
   ): () => void {
     const notificationQuery = query(
       collection(this.firestore, 'notifications'),
       where('recipientUid', '==', uid),
       orderBy('createdAt', 'desc'),
-      limit(pageSize),
+      limit(itemLimit),
     );
     return onSnapshot(notificationQuery, (snapshot) => {
       try {
         next({
           items: snapshot.docs.map((item) => this.notification(item, uid)),
           cursor: snapshot.docs.at(-1) ?? null,
-          hasOlder: snapshot.docs.length === pageSize,
+          hasOlder: snapshot.docs.length === itemLimit,
         });
       } catch (validationError) {
         error(validationError);
@@ -70,23 +69,43 @@ export class NotificationService {
     }, error);
   }
 
-  async loadOlder(
+  watchNew(
     uid: string,
-    cursor: QueryDocumentSnapshot<DocumentData>,
-  ): Promise<NotificationPage> {
-    const olderQuery = query(
+    next: (notification: StayNotification) => void,
+    error: (error: unknown) => void,
+  ): () => void {
+    const notificationQuery = query(
       collection(this.firestore, 'notifications'),
       where('recipientUid', '==', uid),
       orderBy('createdAt', 'desc'),
-      startAfter(cursor),
-      limit(pageSize),
+      limit(100),
     );
-    const snapshot = await getDocs(olderQuery);
-    return {
-      items: snapshot.docs.map((item) => this.notification(item, uid)),
-      cursor: snapshot.docs.at(-1) ?? null,
-      hasOlder: snapshot.docs.length === pageSize,
-    };
+    let initialized = false;
+    let oldestInitial: Timestamp | null = null;
+    const seen = new Set<string>();
+    return onSnapshot(notificationQuery, { includeMetadataChanges: true }, (snapshot) => {
+      if (!initialized && snapshot.metadata.fromCache) return;
+      try {
+        if (!initialized) {
+          snapshot.docs.forEach((item) => seen.add(item.id));
+          if (snapshot.docs.length === 100) {
+            const oldest = snapshot.docs.at(-1)?.data()['createdAt'];
+            if (!(oldest instanceof Timestamp)) throw new Error('A saved notification is invalid.');
+            oldestInitial = oldest;
+          }
+          initialized = true;
+          return;
+        }
+        for (const change of snapshot.docChanges()) {
+          if (change.type !== 'added' || seen.has(change.doc.id)) continue;
+          seen.add(change.doc.id);
+          const item = this.notification(change.doc, uid);
+          if (!oldestInitial || item.createdAt.toMillis() > oldestInitial.toMillis()) next(item);
+        }
+      } catch (validationError) {
+        error(validationError);
+      }
+    }, error);
   }
 
   watchUnreadCount(

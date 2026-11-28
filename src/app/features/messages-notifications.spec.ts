@@ -7,6 +7,7 @@ import { RealtimeMessagePage } from '../core/models/conversation.model';
 import { ConversationService } from '../core/services/conversation.service';
 import { BlockService } from '../core/services/block.service';
 import { NotificationService } from '../core/services/notification.service';
+import { BrowserNotificationService } from '../core/services/browser-notification.service';
 import { ConversationDetailPageComponent } from './messages/conversation-detail-page.component';
 import { ConversationListPageComponent } from './messages/conversation-list-page.component';
 import { NotificationListPageComponent } from './notifications/notification-list-page.component';
@@ -98,6 +99,10 @@ describe('M4.3 messaging and notification pages', () => {
       ],
       providers: [
         provideRouter([]),
+        {
+          provide: BrowserNotificationService,
+          useValue: { permission: () => 'unsupported', error: () => '' },
+        },
         { provide: ActivatedRoute, useValue: route },
         { provide: AuthService, useValue: { currentUser: { uid: 'traveller-1' } } },
         {
@@ -195,7 +200,28 @@ describe('M4.3 messaging and notification pages', () => {
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     await fixture.componentInstance.open(fixture.componentInstance.items()[0]);
     expect(markNotificationRead).toHaveBeenCalledWith('d'.repeat(64));
+    expect(fixture.componentInstance.items()).toEqual([]);
     expect(navigate).toHaveBeenCalledWith(`/messages/${requestId}`);
+    fixture.destroy();
+  });
+
+  it('keeps loaded notifications live when a notification is removed', async () => {
+    const cursor = {} as QueryDocumentSnapshot<DocumentData>;
+    let emitPage: (page: { items: never[]; cursor: QueryDocumentSnapshot<DocumentData>; hasOlder: boolean }) => void =
+      () => { throw new Error('Notification listener was not initialized.'); };
+    watchNotifications.mockImplementation((_uid, next) => {
+      emitPage = next;
+      next({ items: [], cursor, hasOlder: true });
+      return () => undefined;
+    });
+    const fixture = TestBed.createComponent(NotificationListPageComponent);
+    fixture.detectChanges();
+    await fixture.componentInstance.loadOlder();
+    expect(watchNotifications).toHaveBeenLastCalledWith(
+      'traveller-1', expect.any(Function), expect.any(Function), 40,
+    );
+    emitPage({ items: [], cursor, hasOlder: false });
+    expect(fixture.componentInstance.items()).toEqual([]);
     fixture.destroy();
   });
 

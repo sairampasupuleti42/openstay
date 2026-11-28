@@ -6,6 +6,7 @@ import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import { AuthService } from '../../core/auth/auth.service';
 import { NotificationPage, StayNotification } from '../../core/models/notification.model';
 import { NotificationService } from '../../core/services/notification.service';
+import { BrowserNotificationService } from '../../core/services/browser-notification.service';
 
 @Component({
   selector: 'app-notification-list-page',
@@ -17,10 +18,10 @@ export class NotificationListPageComponent implements OnInit, OnDestroy {
   private readonly auth = inject(AuthService);
   private readonly service = inject(NotificationService);
   private readonly router = inject(Router);
+  readonly browserNotifications = inject(BrowserNotificationService);
   private unsubscribeNotifications?: () => void;
   private unsubscribeCount?: () => void;
-  private liveItems: StayNotification[] = [];
-  private olderItems: StayNotification[] = [];
+  private itemLimit = 20;
   private uid = '';
 
   readonly items = signal<StayNotification[]>([]);
@@ -53,8 +54,7 @@ export class NotificationListPageComponent implements OnInit, OnDestroy {
   retry(): void {
     this.unsubscribeNotifications?.();
     this.unsubscribeCount?.();
-    this.liveItems = [];
-    this.olderItems = [];
+    this.itemLimit = 20;
     this.items.set([]);
     this.cursor.set(null);
     this.hasOlder.set(false);
@@ -62,36 +62,26 @@ export class NotificationListPageComponent implements OnInit, OnDestroy {
   }
 
   async loadOlder(): Promise<void> {
-    const cursor = this.cursor();
-    if (!cursor || this.loadingOlder() || !this.hasOlder()) return;
+    if (!this.cursor() || this.loadingOlder() || !this.hasOlder()) return;
     this.loadingOlder.set(true);
     this.actionError.set('');
-    try {
-      const page = await this.service.loadOlder(this.uid, cursor);
-      this.olderItems = mergeUnique([...this.olderItems, ...page.items]);
-      this.items.set(mergeUnique([...this.liveItems, ...this.olderItems]));
-      this.cursor.set(page.cursor);
-      this.hasOlder.set(page.hasOlder);
-    } catch (error) {
-      this.actionError.set(this.service.errorMessage(error));
-    } finally {
-      this.loadingOlder.set(false);
-    }
+    this.itemLimit += 20;
+    this.watchNotifications();
   }
 
   async open(notification: StayNotification): Promise<void> {
     this.actionError.set('');
-    if (!notification.read) {
-      this.updatingId.set(notification.notificationId);
-      try {
-        await this.service.markRead(notification.notificationId);
-      } catch (error) {
-        this.actionError.set(this.service.errorMessage(error));
-        this.updatingId.set('');
-        return;
-      }
+    this.updatingId.set(notification.notificationId);
+    try {
+      await this.service.markRead(notification.notificationId);
+      this.items.update((items) => items.filter((item) =>
+        item.notificationId !== notification.notificationId));
+    } catch (error) {
+      this.actionError.set(this.service.errorMessage(error));
       this.updatingId.set('');
+      return;
     }
+    this.updatingId.set('');
     if (notification.type === 'new_message' && notification.conversationId
         && /^[a-f0-9]{64}$/.test(notification.conversationId)) {
       await this.router.navigateByUrl(`/messages/${notification.conversationId}`);
@@ -108,6 +98,8 @@ export class NotificationListPageComponent implements OnInit, OnDestroy {
     this.actionError.set('');
     try {
       await this.service.markRead(notification.notificationId);
+      this.items.update((items) => items.filter((item) =>
+        item.notificationId !== notification.notificationId));
     } catch (error) {
       this.actionError.set(this.service.errorMessage(error));
     } finally {
@@ -122,7 +114,7 @@ export class NotificationListPageComponent implements OnInit, OnDestroy {
     this.success.set('');
     try {
       const markedRead = await this.service.markAllRead();
-      this.success.set(markedRead === 0 ? 'There are no unread notifications.' : 'All notifications marked as read.');
+      this.success.set(markedRead === 0 ? 'There are no unread notifications.' : 'Notifications marked as read and removed.');
     } catch (error) {
       this.actionError.set(this.service.errorMessage(error));
     } finally {
@@ -133,14 +125,7 @@ export class NotificationListPageComponent implements OnInit, OnDestroy {
   private startWatch(): void {
     this.loading.set(true);
     this.error.set('');
-    this.unsubscribeNotifications = this.service.watch(
-      this.uid,
-      (page) => this.receivePage(page),
-      (error) => {
-        this.error.set(this.service.errorMessage(error));
-        this.loading.set(false);
-      },
-    );
+    this.watchNotifications();
     this.unsubscribeCount = this.service.watchUnreadCount(
       this.uid,
       (count) => this.unreadCount.set(count),
@@ -148,26 +133,25 @@ export class NotificationListPageComponent implements OnInit, OnDestroy {
     );
   }
 
-  private receivePage(page: NotificationPage): void {
-    const hadOlderItems = this.olderItems.length > 0;
-    const previousCursor = this.cursor();
-    const nextIds = new Set(page.items.map((item) => item.notificationId));
-    const displaced = this.liveItems.filter((item) => !nextIds.has(item.notificationId));
-    if (displaced.length > 0) {
-      this.olderItems = mergeUnique([...this.olderItems, ...displaced]);
-    }
-    this.liveItems = page.items;
-    this.items.set(mergeUnique([...this.liveItems, ...this.olderItems]));
-    if (!hadOlderItems) {
-      this.cursor.set(displaced.length > 0 ? previousCursor ?? page.cursor : page.cursor);
-      this.hasOlder.set(page.hasOlder || displaced.length > 0);
-    }
-    this.loading.set(false);
+  private watchNotifications(): void {
+    this.unsubscribeNotifications?.();
+    this.unsubscribeNotifications = this.service.watch(
+      this.uid,
+      (page) => this.receivePage(page),
+      (error) => {
+        this.error.set(this.service.errorMessage(error));
+        this.loading.set(false);
+        this.loadingOlder.set(false);
+      },
+      this.itemLimit,
+    );
   }
-}
 
-function mergeUnique(items: StayNotification[]): StayNotification[] {
-  const unique = new Map(items.map((item) => [item.notificationId, item]));
-  return [...unique.values()].sort((first, second) =>
-    second.createdAt.toMillis() - first.createdAt.toMillis());
+  private receivePage(page: NotificationPage): void {
+    this.items.set(page.items);
+    this.cursor.set(page.cursor);
+    this.hasOlder.set(page.hasOlder);
+    this.loading.set(false);
+    this.loadingOlder.set(false);
+  }
 }

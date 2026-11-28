@@ -5,6 +5,7 @@ import { MatToolbarModule } from '@angular/material/toolbar';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { map } from 'rxjs';
 import { AuthService } from './core/auth/auth.service';
+import { BrowserNotificationService } from './core/services/browser-notification.service';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
@@ -34,6 +35,10 @@ export class App {
   readonly signOutError = signal('');
   installMessage = '';
   private installPrompt: BeforeInstallPromptEvent | null = null;
+
+  constructor() {
+    inject(BrowserNotificationService);
+  }
 
   toggleMobileNav(): void {
     this.isMobileNavOpen.update((isOpen) => !isOpen);

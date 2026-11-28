@@ -6,6 +6,7 @@ import { vi } from 'vitest';
 import { ReplaySubject } from 'rxjs';
 import { AuthService } from './core/auth/auth.service';
 import { User } from '@angular/fire/auth';
+import { BrowserNotificationService } from './core/services/browser-notification.service';
 
 describe('App', () => {
   let user$: ReplaySubject<User | null>;
@@ -18,6 +19,7 @@ describe('App', () => {
       imports: [App],
       providers: [
         provideRouter(routes),
+        { provide: BrowserNotificationService, useValue: {} },
         {
           provide: AuthService,
           useValue: { user$, logOut, getErrorMessage: () => 'Could not sign out.' },

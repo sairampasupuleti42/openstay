@@ -3,12 +3,26 @@
     <div>
       <h1>Notifications</h1>
       <p class="intro">{{ unreadCount() }} unread notification(s)</p>
+      <p class="intro">Notifications are removed when read or after 24 hours.</p>
     </div>
     <button mat-stroked-button type="button" [disabled]="markingAll() || unreadCount() === 0" (click)="markAllRead()">
       {{ markingAll() ? 'Marking…' : 'Mark all as read' }}
     </button>
   </header>
 
+  @if (browserNotifications.permission() === 'default') {
+    <button mat-stroked-button type="button" (click)="browserNotifications.enable()">
+      Enable browser notifications
+    </button>
+    <p>Browser notifications are shown while Openstay is open.</p>
+  } @else if (browserNotifications.permission() === 'denied') {
+    <p>Browser notifications are blocked. Allow them in your browser settings.</p>
+  } @else if (browserNotifications.permission() === 'unsupported') {
+    <p>Browser notifications are not supported in this browser.</p>
+  }
+  @if (browserNotifications.error()) {
+    <p class="error" role="alert">{{ browserNotifications.error() }}</p>
+  }
   @if (success()) { <p role="status">{{ success() }}</p> }
   @if (actionError()) { <p class="error" role="alert">{{ actionError() }}</p> }
   @if (loading() && items().length === 0) {
