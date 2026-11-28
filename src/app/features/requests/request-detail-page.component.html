@@ -128,6 +128,7 @@
       }
       <h2>Introduction</h2>
       <p class="message">{{ request.introductoryMessage }}</p>
+      <a mat-button routerLink="/account/trust/report" [queryParams]="{ targetType: 'hostingRequest', targetId: request.requestId }">Report a concern</a>
       <a mat-button routerLink="/requests/mine">My requests</a>
       <a mat-button routerLink="/requests/incoming">Incoming requests</a>
     }

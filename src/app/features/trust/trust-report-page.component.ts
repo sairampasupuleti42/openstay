@@ -1,5 +1,6 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -11,7 +12,18 @@ import {
   TrustReportCategory,
   TrustReportTargetType,
 } from '../../core/models/trust-safety.model';
+import { HostingRequest } from '../../core/models/hosting-request.model';
+import { HostingRequestService } from '../../core/services/hosting-request.service';
 import { TrustSafetyService } from '../../core/services/trust-safety.service';
+
+type RequestKind = 'mine' | 'incoming';
+interface RequestHistory {
+  items: HostingRequest[];
+  cursor: string | null;
+  loading: boolean;
+  loaded: boolean;
+  error: string;
+}
 
 @Component({
   selector: 'app-trust-report-page',
@@ -31,6 +43,8 @@ export class TrustReportPageComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly formBuilder = inject(FormBuilder).nonNullable;
   private readonly service = inject(TrustSafetyService);
+  private readonly requests = inject(HostingRequestService);
+  private readonly destroyRef = inject(DestroyRef);
   readonly loading = signal(false);
   readonly loadingReports = signal(true);
   readonly canOverrideRateLimit = signal(false);
@@ -39,6 +53,14 @@ export class TrustReportPageComponent implements OnInit {
   readonly success = signal('');
   readonly reports = signal<ReporterReport[]>([]);
   readonly nextCursor = signal<string | null>(null);
+  readonly requestKinds: { kind: RequestKind; label: string }[] = [
+    { kind: 'mine', label: 'My requests and stays' },
+    { kind: 'incoming', label: 'Incoming requests and stays' },
+  ];
+  readonly requestHistory = signal<Record<RequestKind, RequestHistory>>({
+    mine: { items: [], cursor: null, loading: false, loaded: false, error: '' },
+    incoming: { items: [], cursor: null, loading: false, loaded: false, error: '' },
+  });
   readonly categories: { value: TrustReportCategory; label: string }[] = [
     { value: 'SAFETY', label: 'Safety' },
     { value: 'FRAUD', label: 'Fraud' },
@@ -55,7 +77,7 @@ export class TrustReportPageComponent implements OnInit {
     { value: 'stayReview', label: 'Stay review' },
   ];
   readonly form = this.formBuilder.group({
-    targetType: this.formBuilder.control<TrustReportTargetType>('user', Validators.required),
+    targetType: this.formBuilder.control<TrustReportTargetType>('hostingRequest', Validators.required),
     targetId: this.formBuilder.control('', [Validators.required, Validators.maxLength(256)]),
     category: this.formBuilder.control<TrustReportCategory>('SAFETY', Validators.required),
     description: this.formBuilder.control('', [
@@ -69,14 +91,52 @@ export class TrustReportPageComponent implements OnInit {
     const query = this.route.snapshot.queryParamMap;
     const targetType = query.get('targetType');
     const targetId = query.get('targetId');
-    if (this.targetTypes.some((option) => option.value === targetType) && targetId) {
+    const target = this.targetTypes.find((option) => option.value === targetType);
+    if (target && targetId) {
       this.form.patchValue({
-        targetType: targetType as TrustReportTargetType,
+        targetType: target.value,
         targetId,
       });
     }
+    this.form.controls.targetType.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((type) => {
+      this.form.controls.targetId.setValue('');
+      if (type === 'hostingRequest') this.loadRequestHistory();
+    });
+    if (this.form.controls.targetType.value === 'hostingRequest') this.loadRequestHistory();
     void this.loadStaffAccess();
     void this.loadReports();
+  }
+
+  private loadRequestHistory(): void {
+    for (const { kind } of this.requestKinds) {
+      const state = this.requestHistory()[kind];
+      if (!state.loaded && !state.loading) void this.loadRequests(kind);
+    }
+  }
+
+  async loadRequests(kind: RequestKind, more = false): Promise<void> {
+    const state = this.requestHistory()[kind];
+    if (state.loading || (more && !state.cursor)) return;
+    this.setRequestHistory(kind, { ...state, loading: true, error: '' });
+    try {
+      const page = await this.requests.list(kind, more ? state.cursor : null);
+      this.setRequestHistory(kind, {
+        items: more ? [...state.items, ...page.items] : page.items,
+        cursor: page.nextCursor, loading: false, loaded: true, error: '',
+      });
+    } catch (error) {
+      this.setRequestHistory(kind, { ...state, loading: false, error: this.requests.errorMessage(error) });
+    }
+  }
+
+  private setRequestHistory(kind: RequestKind, state: RequestHistory): void {
+    this.requestHistory.update((history) => ({ ...history, [kind]: state }));
+  }
+
+  hasSelectedRequest(): boolean {
+    const id = this.form.controls.targetId.value;
+    return this.requestKinds.some(({ kind }) =>
+      this.requestHistory()[kind].items.some((item) => item.requestId === id));
   }
 
   async loadStaffAccess(): Promise<void> {

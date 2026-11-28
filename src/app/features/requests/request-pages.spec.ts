@@ -168,6 +168,9 @@ describe('hosting request pages', () => {
     expect(fixture.nativeElement.textContent).toContain('Traveller');
     expect(fixture.nativeElement.textContent).toContain('A lovely stay');
     expect(fixture.nativeElement.textContent).toContain('View your listing');
+    const reportLink = fixture.nativeElement.querySelector('a[href^="/account/trust/report"]') as HTMLAnchorElement;
+    expect(reportLink.getAttribute('href')).toContain('targetType=hostingRequest');
+    expect(reportLink.getAttribute('href')).toContain('targetId=request-1');
     expect(fixture.nativeElement.textContent).not.toContain('phoneNumber');
   });
 
