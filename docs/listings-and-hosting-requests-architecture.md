@@ -84,6 +84,10 @@ count, introduction, status, and ISO timestamp strings (`createdAt` and
 participant-owned snapshot before continuing. Composite indexes cover
 `hostUid + startDate` and `travellerUid + startDate`. The client groups the
 loaded pages by lifecycle and date; it does not fetch all historical requests.
+The public listing detail watches for an accepted request by the signed-in
+traveller for that listing, linking to the stay when one exists. A separate
+action still permits requesting another date range. The lookup uses the
+`travellerUid + listingId + status` composite index and participant read rules.
 
 Creation validates the same published listing shape and public-text safety
 used by discovery, capacity, an active traveller and host, current host

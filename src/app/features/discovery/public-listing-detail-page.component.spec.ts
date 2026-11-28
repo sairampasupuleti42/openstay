@@ -1,7 +1,11 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, provideRouter } from '@angular/router';
 import { vi } from 'vitest';
+import { ReplaySubject } from 'rxjs';
+import { User } from '@angular/fire/auth';
+import { AuthService } from '../../core/auth/auth.service';
 import { PublicListingDetails } from '../../core/models/listing.model';
+import { HostingRequestService } from '../../core/services/hosting-request.service';
 import { ListingService } from '../../core/services/listing.service';
 import { PublicListingDetailPageComponent } from './public-listing-detail-page.component';
 
@@ -28,12 +32,20 @@ const publicDetails: PublicListingDetails = {
 
 describe('PublicListingDetailPageComponent', () => {
   const getPublicListingDetails = vi.fn();
+  const watchAcceptedForListing = vi.fn();
+  let user$: ReplaySubject<User | null>;
   const getErrorMessage = vi.fn((error: unknown) =>
     error instanceof Error ? error.message : 'Something went wrong.',
   );
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    user$ = new ReplaySubject<User | null>(1);
+    user$.next(null);
+    watchAcceptedForListing.mockImplementation((_uid, _listingId, next) => {
+      next(null);
+      return () => {};
+    });
     getPublicListingDetails.mockResolvedValue(publicDetails);
     getErrorMessage.mockImplementation((error: unknown) =>
       error instanceof Error ? error.message : 'Something went wrong.',
@@ -50,8 +62,61 @@ describe('PublicListingDetailPageComponent', () => {
           provide: ListingService,
           useValue: { getPublicListingDetails, getErrorMessage },
         },
+        { provide: AuthService, useValue: { user$ } },
+        { provide: HostingRequestService, useValue: { watchAcceptedForListing, errorMessage: getErrorMessage } },
       ],
     }).compileComponents();
+  });
+
+  it('updates the action when an accepted stay is found or cancelled, and clears it on sign-out', async () => {
+    let update!: (id: string | null) => void;
+    const unsubscribe = vi.fn();
+    watchAcceptedForListing.mockImplementation((_uid, _listingId, next) => {
+      update = next;
+      return unsubscribe;
+    });
+    const fixture = TestBed.createComponent(PublicListingDetailPageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Request a stay');
+
+    user$.next({ uid: 'traveller' } as User);
+    fixture.detectChanges();
+    expect(watchAcceptedForListing).toHaveBeenCalledWith('traveller', 'public-detail-1', expect.any(Function), expect.any(Function));
+    expect(fixture.nativeElement.textContent).toContain('Checking your stays');
+    update('accepted-1');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain('Request a stay');
+    expect(fixture.nativeElement.textContent).toContain('Request another stay');
+    expect(fixture.nativeElement.querySelector('a[href="/requests/accepted-1"]')?.textContent).toContain('View accepted stay');
+
+    update(null);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Request a stay');
+    update('accepted-1');
+    user$.next(null);
+    fixture.detectChanges();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+    expect(fixture.nativeElement.textContent).toContain('Request a stay');
+    expect(fixture.nativeElement.textContent).not.toContain('View accepted stay');
+  });
+
+  it('shows a retryable error instead of assuming no accepted stay', async () => {
+    watchAcceptedForListing.mockImplementationOnce((_uid, _listingId, _next, error) => {
+      error(new Error('Lookup failed'));
+      return () => {};
+    });
+    user$.next({ uid: 'traveller' } as User);
+    const fixture = TestBed.createComponent(PublicListingDetailPageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent).toContain('Lookup failed');
+    expect(fixture.nativeElement.textContent).not.toContain('Request a stay');
+    (fixture.nativeElement.querySelector('button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Request a stay');
   });
 
   it('renders only the public listing and approved public host fields', async () => {

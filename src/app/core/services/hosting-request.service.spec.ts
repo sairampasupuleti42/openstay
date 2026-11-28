@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { FirebaseApp } from '@angular/fire/app';
+import { Firestore } from '@angular/fire/firestore';
 import { vi } from 'vitest';
 import { HostingRequestService } from './hosting-request.service';
 
@@ -14,7 +15,9 @@ describe('HostingRequestService', () => {
     const call = vi.fn().mockResolvedValue({ data: { items: [], nextCursor: null } });
     mocks.getFunctions.mockReturnValue({});
     mocks.httpsCallable.mockReturnValue(call);
-    TestBed.configureTestingModule({ providers: [HostingRequestService, { provide: FirebaseApp, useValue: {} }] });
+    TestBed.configureTestingModule({ providers: [
+      HostingRequestService, { provide: FirebaseApp, useValue: {} }, { provide: Firestore, useValue: {} },
+    ] });
     const service = TestBed.inject(HostingRequestService);
     expect(await service.list('mine', null)).toEqual({ items: [], nextCursor: null });
     expect(mocks.httpsCallable).toHaveBeenLastCalledWith(expect.anything(), 'listTravellerHostingRequests');

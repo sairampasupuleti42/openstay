@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { FirebaseApp } from '@angular/fire/app';
+import { Firestore, collection, limit, onSnapshot, query, where } from '@angular/fire/firestore';
 import { environment } from '../../../environments/environment';
 import { backendErrorMessage } from '../errors/backend-error-message';
 import {
@@ -12,7 +13,24 @@ import {
 @Injectable({ providedIn: 'root' })
 export class HostingRequestService {
   private readonly app = inject(FirebaseApp);
+  private readonly firestore = inject(Firestore);
   private functions?: ReturnType<typeof import('firebase/functions').getFunctions>;
+
+  watchAcceptedForListing(
+    uid: string,
+    listingId: string,
+    next: (requestId: string | null) => void,
+    error: (error: unknown) => void,
+  ): () => void {
+    const accepted = query(
+      collection(this.firestore, 'hostingRequests'),
+      where('travellerUid', '==', uid),
+      where('listingId', '==', listingId),
+      where('status', '==', 'accepted'),
+      limit(1),
+    );
+    return onSnapshot(accepted, (snapshot) => next(snapshot.docs[0]?.id ?? null), error);
+  }
 
   async create(input: HostingRequestInput): Promise<{ requestId: string }> {
     const { sdk, functions } = await this.getFunctions();

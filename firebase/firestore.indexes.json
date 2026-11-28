@@ -370,6 +370,15 @@
       "collectionGroup": "hostingRequests",
       "queryScope": "COLLECTION",
       "fields": [
+        { "fieldPath": "travellerUid", "order": "ASCENDING" },
+        { "fieldPath": "listingId", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "hostingRequests",
+      "queryScope": "COLLECTION",
+      "fields": [
         {
           "fieldPath": "travellerUid",
           "order": "ASCENDING"

@@ -85,7 +85,17 @@
       }
 
       <div class="actions">
-        <a class="primary-action" mat-flat-button [routerLink]="['/requests/new', stay.listingId]">Request a stay</a>
+        @if (requestStatusLoading()) {
+          <p role="status">Checking your stays…</p>
+        } @else if (requestStatusError()) {
+          <p class="error" role="alert">Could not check your stays: {{ requestStatusError() }}</p>
+          <button mat-stroked-button type="button" (click)="watchRequestStatus()">Try again</button>
+        } @else if (acceptedRequestId(); as requestId) {
+          <a class="primary-action" mat-flat-button [routerLink]="['/requests', requestId]">View accepted stay</a>
+          <a mat-stroked-button [routerLink]="['/requests/new', stay.listingId]">Request another stay</a>
+        } @else {
+          <a class="primary-action" mat-flat-button [routerLink]="['/requests/new', stay.listingId]">Request a stay</a>
+        }
         <a mat-stroked-button routerLink="/explore">Back to explore</a>
       </div>
     </article>

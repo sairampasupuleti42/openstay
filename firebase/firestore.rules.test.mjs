@@ -37,7 +37,7 @@ test('hosting requests are participant-readable but never client-writable', asyn
       setDoc(doc(db, 'users/rule-host'), { uid: 'rule-host', accountStatus: 'active' }),
       setDoc(doc(db, 'users/rule-traveller'), { uid: 'rule-traveller', accountStatus: 'active' }),
       setDoc(doc(db, `hostingRequests/${id}`), {
-        requestId: id, hostUid: 'rule-host', travellerUid: 'rule-traveller', status: 'pending',
+        requestId: id, listingId: 'rule-listing', hostUid: 'rule-host', travellerUid: 'rule-traveller', status: 'accepted',
       }),
     ]);
   });
@@ -49,6 +49,11 @@ test('hosting requests are participant-readable but never client-writable', asyn
   for (const db of [other, anon]) await assertFails(getDoc(doc(db, `hostingRequests/${id}`)));
   await assertSucceeds(getDocs(query(collection(host, 'hostingRequests'), where('hostUid', '==', 'rule-host'))));
   await assertSucceeds(getDocs(query(collection(traveller, 'hostingRequests'), where('travellerUid', '==', 'rule-traveller'))));
+  const acceptedQuery = (db) => query(collection(db, 'hostingRequests'),
+    where('travellerUid', '==', 'rule-traveller'), where('listingId', '==', 'rule-listing'),
+    where('status', '==', 'accepted'), limit(1));
+  assert.equal((await assertSucceeds(getDocs(acceptedQuery(traveller)))).size, 1);
+  await assertFails(getDocs(acceptedQuery(other)));
   await assertFails(getDocs(collection(host, 'hostingRequests')));
   await assertFails(getDocs(query(collection(other, 'hostingRequests'), where('hostUid', '==', 'rule-host'))));
   await assertFails(setDoc(doc(traveller, 'hostingRequests/forged'), { hostUid: 'rule-host', travellerUid: 'rule-traveller', status: 'pending' }));
