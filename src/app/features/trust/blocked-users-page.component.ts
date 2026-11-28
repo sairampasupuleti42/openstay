@@ -8,15 +8,7 @@ import { BlockService } from '../../core/services/block.service';
   selector: 'app-blocked-users-page',
   imports: [MatButtonModule, RouterLink],
   templateUrl: './blocked-users-page.component.html',
-  styles: `
-    :host { display: block; min-height: 80vh; background: var(--openstay-cream); }
-    .page { width: min(100%, 760px); margin: auto; padding: 36px 16px 64px; }
-    .panel, .entry, .state { padding: clamp(20px, 5vw, 28px); border: 1px solid var(--openstay-border); border-radius: 22px; background: var(--openstay-warm-white); }
-    .list { display: grid; gap: 14px; margin-top: 20px; }
-    .entry { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-    .muted { color: var(--openstay-muted); }
-    .error { color: #a4262c; }
-  `,
+  styleUrl: './blocked-users-page.component.scss',
 })
 export class BlockedUsersPageComponent implements OnInit {
   private readonly service = inject(BlockService);

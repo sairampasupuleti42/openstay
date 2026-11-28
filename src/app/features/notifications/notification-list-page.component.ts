@@ -11,22 +11,7 @@ import { NotificationService } from '../../core/services/notification.service';
   selector: 'app-notification-list-page',
   imports: [DatePipe, MatButtonModule],
   templateUrl: './notification-list-page.component.html',
-  styles: `
-    :host { display: block; min-height: 80vh; background: var(--openstay-cream); }
-    .page { width: min(100%, 900px); margin: auto; padding: 36px 16px 64px; }
-    .page-header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 16px; }
-    h1 { margin: 0; font-size: clamp(34px, 7vw, 52px); }
-    .intro, time { color: var(--openstay-muted); }
-    .list { display: grid; gap: 14px; margin-top: 24px; }
-    .card, .state { padding: clamp(20px, 5vw, 28px); border: 1px solid var(--openstay-border); border-radius: 22px; background: var(--openstay-warm-white); }
-    .card.unread { border-color: var(--openstay-forest); }
-    .card h2 { margin: 0; font-size: 21px; }
-    .card p { line-height: 1.5; }
-    .card time { display: block; margin: 12px 0; font-size: 13px; }
-    .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    .error { color: #a4262c; }
-    .load-more { display: flex; justify-content: center; margin-top: 20px; }
-  `,
+  styleUrl: './notification-list-page.component.scss',
 })
 export class NotificationListPageComponent implements OnInit, OnDestroy {
   private readonly auth = inject(AuthService);

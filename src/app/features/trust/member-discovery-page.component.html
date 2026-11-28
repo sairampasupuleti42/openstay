@@ -77,7 +77,7 @@
         </div>
       }
       @if (hasMore()) {
-        <div class="actions" style="justify-content: center; margin-top: 22px">
+        <div class="actions actions--centered">
           <button mat-stroked-button type="button" [disabled]="searching()" (click)="search(true)">
             {{ searching() ? 'Loading…' : 'Load more members' }}
           </button>

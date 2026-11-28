@@ -26,38 +26,7 @@ import { AuthService } from '../../../core/auth/auth.service';
     MatInputModule,
   ],
   templateUrl: './auth-page.component.html',
-  styles: `
-    :host { display: block; min-height: calc(100vh - 76px); background: var(--openstay-cream); }
-    .auth-page { min-height: calc(100vh - 76px); display: grid; place-items: center; padding: 48px 20px; }
-    .auth-panel { width: min(100%, 460px); padding: clamp(28px, 5vw, 44px); border: 1px solid var(--openstay-border); border-radius: 28px; background: var(--openstay-warm-white); box-shadow: var(--openstay-card-shadow); }
-    .auth-brand { display: inline-flex; margin-bottom: 36px; text-decoration: none; }
-    .auth-brand img { display: block; width: 184px; height: auto; }
-    .eyebrow { margin: 0 0 10px; color: var(--openstay-forest); font-size: 12px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; }
-    h1 { margin: 0 0 12px; font-size: clamp(32px, 6vw, 44px); line-height: 1.08; letter-spacing: -0.03em; }
-    .intro { margin: 0 0 28px; color: var(--openstay-muted); line-height: 1.6; }
-    .auth-form { display: grid; gap: 6px; }
-    .auth-form mat-form-field { width: 100%; }
-    .password-toggle { min-width: 48px; }
-    .password-strength { margin: -4px 0 10px; color: var(--openstay-muted); font-size: 13px; }
-    .strength-copy { display: flex; justify-content: space-between; gap: 12px; }
-    .strength-copy strong { color: var(--openstay-forest); }
-    .strength-meter { height: 6px; margin: 8px 0; overflow: hidden; border-radius: 999px; background: #e7e5df; }
-    .strength-meter span { display: block; height: 100%; border-radius: inherit; transition: width 160ms ease; }
-    .strength-meter span.weak { background: #b42318; }
-    .strength-meter span.fair { background: #c66a12; }
-    .strength-meter span.good { background: #8a9b32; }
-    .strength-meter span.strong { background: var(--openstay-forest); }
-    .password-strength p { margin: 0; line-height: 1.45; }
-    .submit-button { min-height: 48px; border-radius: 999px; background: var(--openstay-forest); color: #fff; }
-    .submit-button:disabled { opacity: 0.65; }
-    .google-button { width: 100%; min-height: 48px; margin-top: 16px; border-radius: 999px; }
-    .switch-mode { margin: 24px 0 0; text-align: center; color: var(--openstay-muted); }
-    .switch-mode a, .forgot-link a { color: var(--openstay-forest); font-weight: 800; }
-    .forgot-link { margin: 16px 0 0; text-align: center; }
-    .form-message { margin: 0 0 12px; line-height: 1.5; }
-    .error { color: #a4262c; }
-    .success { color: var(--openstay-forest); }
-  `,
+  styleUrl: './auth-page.component.scss',
 })
 export class AuthPageComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);

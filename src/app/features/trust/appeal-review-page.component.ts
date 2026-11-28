@@ -21,29 +21,7 @@ import { TrustSafetyService } from '../../core/services/trust-safety.service';
     RouterLink,
   ],
   templateUrl: './appeal-review-page.component.html',
-  styles: `
-    :host { display: block; min-height: 80vh; background: var(--openstay-cream); }
-    .page { width: min(100%, 1120px); margin: auto; padding: clamp(26px, 5vw, 54px) 16px 76px; }
-    .layout { display: grid; grid-template-columns: minmax(260px, .75fr) minmax(0, 1.5fr); gap: 16px; align-items: start; }
-    .panel, .appeal-row, .state { padding: clamp(18px, 3vw, 26px); border: 1px solid var(--openstay-border); border-radius: var(--openstay-card-radius); background: var(--openstay-warm-white); box-shadow: var(--openstay-soft-shadow); }
-    .eyebrow { color: var(--openstay-forest); font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
-    h1 { margin: 10px 0 22px; font-size: clamp(32px, 6vw, 48px); line-height: 1.05; }
-    h2 { font-size: 21px; }
-    .list { display: grid; gap: 10px; max-height: 70vh; overflow-y: auto; }
-    .appeal-row { width: 100%; text-align: left; cursor: pointer; box-shadow: none; }
-    .appeal-row[aria-pressed="true"] { border-color: var(--openstay-forest); background: var(--openstay-cream); }
-    .appeal-row strong, .appeal-row span { display: block; }
-    .appeal-row span, .muted { margin-top: 4px; color: var(--openstay-muted); font-size: 13px; }
-    .detail { margin-top: 0; }
-    .context { margin: 14px 0; padding: 16px; border-radius: 16px; background: var(--openstay-cream); }
-    .context p { white-space: pre-wrap; overflow-wrap: anywhere; }
-    form { display: grid; gap: 12px; margin-top: 20px; }
-    mat-form-field { width: 100%; }
-    button, a[mat-button] { min-height: 44px; border-radius: 999px; }
-    .primary { background: var(--openstay-forest); color: #fff; }
-    .error { color: #a4262c; }
-    @media (max-width: 760px) { .layout { grid-template-columns: 1fr; } .list { max-height: 42vh; } }
-  `,
+  styleUrl: './appeal-review-page.component.scss',
 })
 export class AppealReviewPageComponent implements OnInit {
   private readonly service = inject(TrustSafetyService);

@@ -25,23 +25,7 @@ import { TrustSafetyService } from '../../core/services/trust-safety.service';
     RouterLink,
   ],
   templateUrl: './trust-report-page.component.html',
-  styles: `
-    :host { display: block; min-height: 80vh; background: var(--openstay-cream); }
-    .page { width: min(100%, 820px); margin: auto; padding: clamp(28px, 6vw, 64px) 16px 76px; }
-    .panel, .report, .state { padding: clamp(20px, 4vw, 30px); border: 1px solid var(--openstay-border); border-radius: var(--openstay-card-radius); background: var(--openstay-warm-white); box-shadow: var(--openstay-soft-shadow); }
-    .eyebrow { color: var(--openstay-forest); font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
-    h1 { margin: 10px 0; font-size: clamp(34px, 7vw, 52px); line-height: 1.05; }
-    .intro, .muted { color: var(--openstay-muted); line-height: 1.65; }
-    form { display: grid; gap: 12px; margin-top: 24px; }
-    mat-form-field { width: 100%; }
-    .actions { display: flex; flex-wrap: wrap; gap: 10px; }
-    .actions button { min-height: 48px; border-radius: 999px; }
-    .primary { background: var(--openstay-forest); color: #fff; }
-    .list { display: grid; gap: 12px; margin-top: 16px; }
-    .report { padding: 18px 22px; box-shadow: none; }
-    .error { color: #a4262c; }
-    @media (max-width: 600px) { .actions { flex-direction: column; } }
-  `,
+  styleUrl: './trust-report-page.component.scss',
 })
 export class TrustReportPageComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);

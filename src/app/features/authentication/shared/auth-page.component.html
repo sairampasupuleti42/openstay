@@ -114,7 +114,12 @@
                 [attr.aria-label]="'Password strength: ' + passwordStrength().label"
               >
                 <span
-                  [style.width.%]="passwordStrength().score * 20"
+                  [class.strength-0]="passwordStrength().score === 0"
+                  [class.strength-1]="passwordStrength().score === 1"
+                  [class.strength-2]="passwordStrength().score === 2"
+                  [class.strength-3]="passwordStrength().score === 3"
+                  [class.strength-4]="passwordStrength().score === 4"
+                  [class.strength-5]="passwordStrength().score === 5"
                   [class.weak]="passwordStrength().score <= 1"
                   [class.fair]="passwordStrength().score === 2"
                   [class.good]="passwordStrength().score === 3"
