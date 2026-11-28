@@ -334,6 +334,9 @@ backlogs, but trusted confirmation rejects late responses immediately. Expiry
 does not complete the stay or reopen eligibility. A future authorized
 moderation workflow may investigate and explicitly reopen confirmation, but
 must never mark the stay completed on behalf of participants.
+When a participant read finds no expiry to apply, it reuses the transactional
+snapshot instead of issuing a second document read; an actual expiry is
+refreshed after its transaction commits.
 
 The `initiateStayCompletion`, `confirmStayCompletion`, and
 `disputeStayCompletion` callables require verified authentication, an active

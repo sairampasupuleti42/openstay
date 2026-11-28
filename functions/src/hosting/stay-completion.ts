@@ -187,7 +187,7 @@ export async function expireCompletionWindow(
   db: FirebaseFirestore.Firestore,
   requestRef: FirebaseFirestore.DocumentReference,
 ): Promise<FirebaseFirestore.DocumentSnapshot> {
-  await db.runTransaction(async (tx) => {
+  const unchanged = await db.runTransaction(async (tx) => {
     const snapshot = await tx.get(requestRef);
     const data = snapshot.data();
     const deadline = data?.['completionResponseDeadline'];
@@ -196,7 +196,7 @@ export async function expireCompletionWindow(
         || data['completionReason'] !== 'awaiting_confirmation'
         || !(deadline instanceof Timestamp)
         || deadline.toMillis() > Date.now()) {
-      return;
+      return snapshot;
     }
     assertSingleConfirmation(data);
     const now = Timestamp.now();
@@ -215,8 +215,9 @@ export async function expireCompletionWindow(
       completionReason: 'response_window_expired',
       at: now,
     });
+    return null;
   });
-  return requestRef.get();
+  return unchanged ?? requestRef.get();
 }
 
 export async function expireCompletionWindows(db: FirebaseFirestore.Firestore): Promise<void> {

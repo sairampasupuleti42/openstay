@@ -8,6 +8,7 @@ import { createRequest, getRequest, transitionRequest } from '../lib/hosting/hos
 import {
   confirmCompletion,
   disputeCompletion,
+  expireCompletionWindow,
   expireCompletionWindows,
   initiateCompletion,
   submitReview,
@@ -301,6 +302,17 @@ test('expired response windows remain pending and can never complete late', asyn
   assert.equal((await events(stay.requestId)).docs.filter(
     (event) => event.data().action === 'completion_window_expired',
   ).length, 1);
+});
+
+test('completion-window checks reuse the transaction snapshot when no expiry is needed', async () => {
+  const snapshot = { data: () => ({ status: 'pending' }) };
+  let extraReads = 0;
+  const requestRef = { get: async () => { extraReads++; return snapshot; } };
+  const database = {
+    runTransaction: (operation) => operation({ get: async () => snapshot }),
+  };
+  assert.equal(await expireCompletionWindow(database, requestRef), snapshot);
+  assert.equal(extraReads, 0);
 });
 
 test('scheduled expiry records overdue pending stays without participant activity and is idempotent', async () => {
