@@ -244,7 +244,7 @@ describe('M4.3 messaging and notification pages', () => {
     expect(blockUser).not.toHaveBeenCalled();
     await component.blockParticipant();
     fixture.detectChanges();
-    expect(blockUser).toHaveBeenCalledWith('host-1');
+    expect(blockUser).toHaveBeenCalledWith(requestId);
     expect(fixture.nativeElement.textContent).toContain('Existing messages remain available');
     expect(fixture.nativeElement.textContent).not.toContain('Send message');
     expect(fixture.nativeElement.textContent).toContain('Coordinate your arrival here.');

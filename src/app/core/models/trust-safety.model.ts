@@ -1,0 +1,135 @@
+export type TrustReportCategory =
+  | 'SAFETY'
+  | 'FRAUD'
+  | 'IDENTITY'
+  | 'BEHAVIOUR'
+  | 'LISTING'
+  | 'OTHER';
+
+export type TrustReportTargetType =
+  | 'user'
+  | 'listing'
+  | 'hostingRequest'
+  | 'conversationMessage'
+  | 'stayReview';
+
+export interface TrustReportInput {
+  targetType: TrustReportTargetType;
+  targetId: string;
+  category: TrustReportCategory;
+  description: string;
+  idempotencyKey: string;
+}
+
+export interface ReporterReport {
+  reportId: string;
+  status: string;
+  createdAt: string;
+}
+
+export interface TrustSafetyCaseSummary {
+  caseId: string;
+  targetType: TrustReportTargetType;
+  status: string;
+  reportCount: number;
+  assignedTo: string | null;
+  updatedAt: string;
+}
+
+export interface TrustSafetyCase extends TrustSafetyCaseSummary {
+  targetId?: string;
+  targetUid?: string;
+  legalHold?: boolean;
+  reports?: {
+    reportId: string;
+    category: TrustReportCategory;
+    description: string;
+    status: string;
+    createdAt: string | null;
+  }[];
+  notes?: {
+    noteId: string;
+    actorUid: string;
+    note: string;
+    createdAt: string | null;
+  }[];
+  restrictions?: {
+    restrictionId: string;
+    scope: RestrictionScope;
+    level: number;
+    reason: string;
+    expiresAt: string | null;
+  }[];
+}
+
+export type RestrictionScope =
+  | 'HOSTING'
+  | 'MESSAGING'
+  | 'DISCOVERY'
+  | 'FULL_ACCOUNT';
+
+export interface ModerationAppealSummary {
+  appealId: string;
+  status: string;
+  submittedAt: string;
+}
+
+export interface ModerationAppeal extends ModerationAppealSummary {
+  reason: string;
+  outcome: string | null;
+  decisionReason: string | null;
+}
+
+export interface ModerationAppealReviewSummary extends ModerationAppealSummary {
+  caseId: string;
+  reason: string;
+  decision: {
+    action: string;
+    reason: string;
+    scope: string | null;
+    level: number | null;
+  };
+}
+
+export interface AppealableDecision {
+  decisionActionId: string;
+  action: 'warning_issued' | 'restriction_applied';
+  scope: string | null;
+  level: number;
+  reason: string;
+  restrictionEndsAt: string | null;
+  createdAt: string;
+}
+
+export interface DiscoverableMember {
+  uid: string;
+  displayName: string;
+  username: string;
+  photoURL?: string;
+  bio?: string;
+  city?: string;
+  country?: string;
+  roles: string[];
+  languages: string[];
+  interests: string[];
+}
+
+export interface MemberDiscoveryFilters {
+  city?: string;
+  country?: string;
+  role?: 'traveller' | 'host';
+}
+
+export interface MemberDiscoveryPage {
+  items: DiscoverableMember[];
+  hasMore: boolean;
+  nextCursor: string | null;
+}
+
+export interface TrustSafetyAccess {
+  role: 'SUPER_ADMIN' | 'MODERATOR' | 'SUPPORT' | 'APPEALS_REVIEWER' | null;
+  canReviewCases: boolean;
+  canManageCases: boolean;
+  canReviewAppeals: boolean;
+  canManageStaff: boolean;
+}

@@ -5,6 +5,7 @@ import { HOST_PARTICIPATION_TERMS_DIGEST, HOST_PARTICIPATION_TERMS_VERSION } fro
 import { isSafePublicText, isValidPublicListing } from './public-listings.js';
 import { expireCompletionWindow, projectCompletion } from './stay-completion.js';
 import { readBlockRelationship } from '../trust/blocking.js';
+import { assertEligible, assertEligibleOutsideTransaction } from '../trust-safety/policy.js';
 
 const options = { region: 'us-central1', enforceAppCheck: process.env['FUNCTIONS_EMULATOR'] !== 'true' };
 const idPattern = /^[^/]{1,150}$/;
@@ -154,6 +155,7 @@ export async function createRequest(request: CallableRequest<unknown>, db: Fireb
     if (travellerSnap.data()?.['accountStatus'] !== 'active') {
       throw new HttpsError('failed-precondition', 'Your account cannot create hosting requests.');
     }
+    await assertEligible(tx, db, uid, 'HOSTING');
     const listing = listingSnap.data();
     if (!listing || !isValidPublicListing(listing, listingId)) {
       throw new HttpsError('failed-precondition', 'This listing is no longer available.');
@@ -175,6 +177,7 @@ export async function createRequest(request: CallableRequest<unknown>, db: Fireb
     if (!eligibleHost(hostUid, host, consent, lock)) {
       throw new HttpsError('failed-precondition', 'This listing is no longer available.');
     }
+    await assertEligible(tx, db, hostUid, 'HOSTING');
     const reservationData = reservation.data();
     if (reservation.exists
         && (reservationData?.['travellerUid'] !== uid
@@ -240,6 +243,7 @@ export async function transitionRequest(request: CallableRequest<unknown>, db: F
     if (actor.data()?.['accountStatus'] !== 'active') {
       throw new HttpsError('failed-precondition', 'Your account cannot manage hosting requests.');
     }
+    await assertEligible(tx, db, uid, 'FULL_ACCOUNT');
     const data = snapshot.data();
     if (!data || (data['hostUid'] !== uid && data['travellerUid'] !== uid)) {
       throw new HttpsError('not-found', 'This request could not be found.');
@@ -307,6 +311,10 @@ export async function transitionRequest(request: CallableRequest<unknown>, db: F
           || traveller.data()?.['accountStatus'] !== 'active' || !eligibleHost(hostUid, host, consent, lock)) {
         throw new HttpsError('failed-precondition', 'This listing or its participants are no longer eligible.');
       }
+      await Promise.all([
+        assertEligible(tx, db, hostUid, 'HOSTING'),
+        assertEligible(tx, db, travellerUid, 'HOSTING'),
+      ]);
       if ((await readBlockRelationship(tx, db, hostUid, travellerUid)).blocked) {
         throw new HttpsError('failed-precondition', 'This interaction is unavailable.');
       }
@@ -393,9 +401,7 @@ export async function transitionRequest(request: CallableRequest<unknown>, db: F
 
 async function activeCaller(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore): Promise<string> {
   const uid = caller(request);
-  if ((await db.doc(`users/${uid}`).get()).data()?.['accountStatus'] !== 'active') {
-    throw new HttpsError('failed-precondition', 'Your account cannot access hosting requests.');
-  }
+  await assertEligibleOutsideTransaction(db, uid, 'FULL_ACCOUNT');
   return uid;
 }
 

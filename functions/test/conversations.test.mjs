@@ -352,3 +352,38 @@ test('conversation summaries and read state require eligible participants', asyn
   await assert.rejects(markRead(call(hostUid, { requestId }), db), { code: 'failed-precondition' });
   await assert.rejects(markRead(call(travellerUid, { requestId }), db), { code: 'failed-precondition' });
 });
+
+test('MESSAGING restrictions block conversation history and all read-state operations', async () => {
+  const { hostUid, travellerUid, requestId } = await seed('messaging-restriction');
+  await getOrCreateConversation(call(hostUid, { requestId }), db);
+  await sendMessage(call(hostUid, {
+    requestId, text: 'Private history', idempotencyKey: key('restricted-history'),
+  }), db);
+
+  await db.doc(`userRestrictions/${travellerUid}`).set({
+    uid: travellerUid,
+    activeScopes: {
+      MESSAGING: {
+        restrictionId: 'b'.repeat(64),
+        expiresAt: Timestamp.fromMillis(Date.now() + 60_000),
+      },
+    },
+  });
+
+  await assert.rejects(getOrCreateConversation(call(travellerUid, { requestId }), db), {
+    code: 'failed-precondition',
+  });
+  await assert.rejects(sendMessage(call(hostUid, {
+    requestId, text: 'Restricted participant', idempotencyKey: key('restricted-send'),
+  }), db), { code: 'failed-precondition' });
+  await assert.rejects(markRead(call(hostUid, { requestId }), db), {
+    code: 'failed-precondition',
+  });
+  assert.deepEqual((await listParticipantConversations(call(hostUid, { cursor: null }), db)).items, []);
+  await assert.rejects(listParticipantConversations(call(travellerUid, { cursor: null }), db), {
+    code: 'failed-precondition',
+  });
+  await assert.rejects(markRead(call(travellerUid, { requestId }), db), {
+    code: 'failed-precondition',
+  });
+});

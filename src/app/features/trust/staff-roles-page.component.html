@@ -1,0 +1,56 @@
+<main class="page">
+  <p class="eyebrow">Super administrator workspace</p>
+  <h1>Staff access</h1>
+  <p class="intro">
+    Assign only the access needed for a person’s duties. Role changes are authorized by the
+    server, recorded in the audit history, and cannot be made by changing client data.
+  </p>
+  @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+  @if (message()) { <p role="status">{{ message() }}</p> }
+  <section class="panel" aria-labelledby="staff-heading">
+    <h2 id="staff-heading">Current staff roles</h2>
+    @if (loading() && staff().length === 0) {
+      <p class="state" role="status">Loading staff access…</p>
+    } @else if (!loading() && staff().length === 0) {
+      <p class="state">No active staff roles are listed.</p>
+    }
+    <div class="list">
+      @for (member of staff(); track member.uid) {
+        <article class="entry">
+          <div>
+            <strong>{{ member.role.replace('_', ' ') }}</strong>
+            <p class="muted">{{ member.uid }} · {{ member.assignedAt ? (member.assignedAt | date:'mediumDate') : 'Assignment date unavailable' }}</p>
+          </div>
+          <button mat-stroked-button type="button" (click)="selectStaff(member)">Manage role</button>
+        </article>
+      }
+    </div>
+    @if (nextCursor()) {
+      <button mat-stroked-button type="button" [disabled]="loading()" (click)="load(true)">Load more staff</button>
+    }
+  </section>
+
+  <section class="panel" style="margin-top: 16px" aria-labelledby="role-form-heading">
+    <h2 id="role-form-heading">Assign or revoke a role</h2>
+    <form [formGroup]="form" (ngSubmit)="submit()">
+      <mat-form-field appearance="outline">
+        <mat-label>Member UID</mat-label>
+        <input matInput formControlName="targetUid" autocomplete="off" />
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Staff role</mat-label>
+        <mat-select formControlName="role" (selectionChange)="confirming.set(false)">
+          @for (role of roles; track role.value) { <mat-option [value]="role.value">{{ role.label }}</mat-option> }
+        </mat-select>
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Reason for this access change</mat-label>
+        <textarea matInput rows="3" maxlength="500" formControlName="reason"></textarea>
+      </mat-form-field>
+      <button class="primary" mat-flat-button type="submit" [disabled]="saving()">
+        {{ saving() ? 'Saving…' : confirming() ? 'Confirm role change' : 'Review role change' }}
+      </button>
+    </form>
+  </section>
+  <a mat-button routerLink="/dashboard">Back to dashboard</a>
+</main>

@@ -1,0 +1,89 @@
+<main class="page">
+  <section class="panel" aria-labelledby="appeals-heading">
+    <p class="eyebrow">Your account</p>
+    <h1 id="appeals-heading">Appeals</h1>
+    <p class="intro">
+      You can appeal an eligible warning or restriction. An appeal does not automatically
+      change the decision; an independent reviewer will assess it.
+    </p>
+    @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+    @if (success()) { <p role="status">{{ success() }}</p> }
+    @if (loading()) {
+      <p class="state" role="status">Loading your appeal options…</p>
+    } @else if (decisions().length === 0 && appeals().length === 0) {
+      <p class="state">There are no eligible decisions to appeal.</p>
+    }
+
+    @if (decisions().length > 0) {
+      <h2>Eligible decisions</h2>
+      <div class="list">
+        @for (decision of decisions(); track decision.decisionActionId) {
+          <article class="entry">
+            <div>
+              <h2>{{ decision.action === 'warning_issued' ? 'Warning' : 'Restriction' }}</h2>
+              <p class="muted">
+                {{ decision.scope || 'Account' }} · Level {{ decision.level }} ·
+                {{ decision.createdAt | date:'mediumDate' }}
+              </p>
+              <p>{{ decision.reason }}</p>
+              @if (decision.action === 'restriction_applied') {
+                <p class="muted">
+                  Original restriction:
+                  @if (decision.restrictionEndsAt) {
+                    scheduled to end {{ decision.restrictionEndsAt | date:'mediumDate' }}
+                  } @else {
+                    no scheduled end date
+                  }
+                </p>
+              }
+            </div>
+            <button mat-stroked-button type="button" (click)="beginAppeal(decision)">
+              Start appeal
+            </button>
+          </article>
+        }
+      </div>
+    }
+
+    @if (selectedDecision(); as decision) {
+      <form [formGroup]="form" (ngSubmit)="submit()" aria-label="Submit an appeal">
+        <h2>Appeal this {{ decision.action === 'warning_issued' ? 'warning' : 'restriction' }}</h2>
+        <mat-form-field appearance="outline">
+          <mat-label>Why should this decision be reviewed?</mat-label>
+          <textarea matInput rows="5" maxlength="4000" formControlName="reason"></textarea>
+          <mat-hint align="end">{{ form.controls.reason.value.length }}/4000</mat-hint>
+        </mat-form-field>
+        <button class="primary" mat-flat-button type="submit" [disabled]="submitting()">
+          {{ submitting() ? 'Submitting…' : 'Submit appeal' }}
+        </button>
+      </form>
+    }
+
+    @if (appeals().length > 0) {
+      <h2>Your appeal history</h2>
+      <div class="list">
+        @for (appeal of appeals(); track appeal.appealId) {
+          <article class="entry">
+            <div>
+              <h2>Appeal status: {{ appeal.status.replace('_', ' ') }}</h2>
+              <p class="muted">{{ appeal.submittedAt | date:'mediumDate' }}</p>
+            </div>
+            <button mat-stroked-button type="button" (click)="viewAppeal(appeal.appealId)">
+              View details
+            </button>
+          </article>
+        }
+      </div>
+    }
+    @if (selectedAppeal(); as appeal) {
+      <section class="entry" aria-live="polite">
+        <div>
+          <h2>{{ appeal.outcome ? 'Decision: ' + appeal.outcome : 'Appeal under review' }}</h2>
+          <p>{{ appeal.reason }}</p>
+          @if (appeal.decisionReason) { <p class="muted">{{ appeal.decisionReason }}</p> }
+        </div>
+      </section>
+    }
+    <a mat-stroked-button routerLink="/dashboard">Back to dashboard</a>
+  </section>
+</main>

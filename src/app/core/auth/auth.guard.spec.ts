@@ -4,7 +4,7 @@ import { User } from '@angular/fire/auth';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { AuthService } from './auth.service';
-import { authenticatedGuard, dashboardGuard } from './auth.guard';
+import { appealsAccessGuard, authenticatedGuard, dashboardGuard } from './auth.guard';
 
 describe('dashboardGuard', () => {
   it('redirects a logged-out user to login with a return URL', async () => {
@@ -28,6 +28,29 @@ describe('dashboardGuard', () => {
     expect(result).toBe(loginRoute);
     expect(createUrlTree).toHaveBeenCalledWith(['/auth/login'], {
       queryParams: { returnUrl: '/dashboard' },
+    });
+  });
+
+  describe('appealsAccessGuard', () => {
+    it('allows a verified suspended member to reach appeals without accessing the dashboard', async () => {
+      TestBed.configureTestingModule({
+        providers: [
+          {
+            provide: AuthService,
+            useValue: { user$: of({ uid: 'suspended-member', emailVerified: true } as User) },
+          },
+          { provide: Router, useValue: { createUrlTree: vi.fn() } },
+        ],
+      });
+
+      const result = await TestBed.runInInjectionContext(() =>
+        appealsAccessGuard(
+          {} as ActivatedRouteSnapshot,
+          { url: '/account/appeals' } as RouterStateSnapshot,
+        ),
+      );
+
+      expect(result).toBe(true);
     });
   });
 

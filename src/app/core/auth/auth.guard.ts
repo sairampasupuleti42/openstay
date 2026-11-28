@@ -2,6 +2,7 @@ import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { AuthService } from './auth.service';
+import { TrustSafetyService } from '../services/trust-safety.service';
 
 export const authenticatedGuard: CanActivateFn = async (_route, state) => {
   const auth = inject(AuthService);
@@ -21,6 +22,50 @@ export const authenticatedGuard: CanActivateFn = async (_route, state) => {
     });
   }
   return true;
+};
+
+export const appealsAccessGuard: CanActivateFn = async (_route, state) => {
+  const auth = inject(AuthService);
+  const router = inject(Router);
+  const user = await firstValueFrom(auth.user$);
+  if (!user) {
+    return router.createUrlTree(['/auth/login'], {
+      queryParams: { returnUrl: state.url },
+    });
+  }
+  if (!user.emailVerified) {
+    return router.createUrlTree(['/auth/verify-email'], {
+      queryParams: { returnUrl: state.url },
+    });
+  }
+  return true;
+};
+
+export const trustSafetyStaffGuard: CanActivateFn = async () => {
+  const trustSafety = inject(TrustSafetyService);
+  const router = inject(Router);
+  const access = await trustSafety.getStaffAccess();
+  return access.canReviewCases
+    ? true
+    : router.createUrlTree(['/dashboard']);
+};
+
+export const appealsReviewerGuard: CanActivateFn = async () => {
+  const trustSafety = inject(TrustSafetyService);
+  const router = inject(Router);
+  const access = await trustSafety.getStaffAccess();
+  return access.canReviewAppeals
+    ? true
+    : router.createUrlTree(['/dashboard']);
+};
+
+export const staffAdministrationGuard: CanActivateFn = async () => {
+  const trustSafety = inject(TrustSafetyService);
+  const router = inject(Router);
+  const access = await trustSafety.getStaffAccess();
+  return access.canManageStaff
+    ? true
+    : router.createUrlTree(['/dashboard']);
 };
 
 export const onboardingGuard: CanActivateFn = async () => {

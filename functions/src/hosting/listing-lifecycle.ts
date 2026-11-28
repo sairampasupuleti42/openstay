@@ -14,6 +14,7 @@ import {
   HOST_PARTICIPATION_TERMS_VERSION,
 } from './host-participation.js';
 import { isSafePublicText } from './public-listings.js';
+import { assertEligible } from '../trust-safety/policy.js';
 
 const FUNCTIONS_REGION = 'us-central1';
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9-]{16,128}$/;
@@ -127,6 +128,12 @@ export async function transitionListing(
   const requestRef = db.doc(`hostPrivate/${uid}/listingLifecycleRequests/${requestId}`);
 
   return db.runTransaction(async (transaction) => {
+    await assertEligible(
+      transaction,
+      db,
+      uid,
+      action === 'publish' || action === 'resume' ? 'HOSTING' : 'FULL_ACCOUNT',
+    );
     const [
       userSnapshot,
       hostProfileSnapshot,

@@ -1,0 +1,89 @@
+<main class="page">
+  <section class="panel" aria-labelledby="community-heading">
+    <p class="eyebrow">Opt-in community</p>
+    <h1 id="community-heading">Discover members</h1>
+    <p class="intro">
+      Member discovery is off by default. If you opt in, only your public profile details
+      appear here. Private account, booking, verification and trust information is never shown.
+    </p>
+    @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+    @if (message()) { <p role="status">{{ message() }}</p> }
+    @if (loadingConsent()) {
+      <p class="state" role="status">Loading your privacy setting…</p>
+    } @else {
+      <div class="consent">
+        <div>
+          <strong>{{ consent() ? 'Your profile is discoverable' : 'Your profile is not discoverable' }}</strong>
+          <p>Opt in to appear in member search. You can revoke consent at any time.</p>
+        </div>
+        <button mat-flat-button class="primary" type="button" [disabled]="savingConsent()"
+          (click)="updateConsent(!consent())">
+          {{ savingConsent() ? 'Saving…' : consent() ? 'Turn discovery off' : 'Opt in to discovery' }}
+        </button>
+      </div>
+    }
+
+    @if (consent()) {
+      <form [formGroup]="form" (ngSubmit)="search()">
+        <mat-form-field appearance="outline">
+          <mat-label>City</mat-label>
+          <input matInput formControlName="city" autocomplete="address-level2" />
+        </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>Country</mat-label>
+          <input matInput formControlName="country" autocomplete="country-name" />
+        </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>Member type</mat-label>
+          <mat-select formControlName="role">
+            <mat-option value="">All members</mat-option>
+            <mat-option value="traveller">Traveller</mat-option>
+            <mat-option value="host">Host</mat-option>
+          </mat-select>
+        </mat-form-field>
+        <div class="actions">
+          <button mat-flat-button class="primary" type="submit" [disabled]="searching()">
+            {{ searching() ? 'Searching…' : 'Search members' }}
+          </button>
+        </div>
+      </form>
+
+      @if (searching() && members().length === 0) {
+        <p class="state" role="status">Finding opted-in members…</p>
+      } @else if (!searching() && members().length === 0) {
+        <p class="state">No discoverable members match these filters yet.</p>
+      }
+      @if (members().length > 0) {
+        <div class="grid" aria-label="Discoverable members">
+          @for (member of members(); track member.uid) {
+            <article class="member">
+              @if (member.photoURL) {
+                <img [src]="member.photoURL" [alt]="member.displayName" loading="lazy" />
+              }
+              <div class="member-content">
+                <h2>{{ member.displayName }}</h2>
+                <span class="username">&#64;{{ member.username }}</span>
+                @if (member.city || member.country) {
+                  <p class="muted">{{ member.city }}{{ member.city && member.country ? ', ' : '' }}{{ member.country }}</p>
+                }
+                @if (member.bio) { <p>{{ member.bio }}</p> }
+                <div class="tags">
+                  @for (role of member.roles; track role) { <span class="tag">{{ role }}</span> }
+                  @for (language of member.languages; track language) { <span class="tag">{{ language }}</span> }
+                </div>
+              </div>
+            </article>
+          }
+        </div>
+      }
+      @if (hasMore()) {
+        <div class="actions" style="justify-content: center; margin-top: 22px">
+          <button mat-stroked-button type="button" [disabled]="searching()" (click)="search(true)">
+            {{ searching() ? 'Loading…' : 'Load more members' }}
+          </button>
+        </div>
+      }
+    }
+    <a mat-button routerLink="/dashboard">Back to dashboard</a>
+  </section>
+</main>

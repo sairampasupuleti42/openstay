@@ -1,0 +1,596 @@
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  FieldPath,
+  FieldValue,
+  getFirestore,
+  Timestamp,
+} from 'firebase-admin/firestore';
+import {
+  CallableRequest,
+  HttpsError,
+  onCall,
+} from 'firebase-functions/v2/https';
+import {
+  assertStaffPermission,
+  isStaffRole,
+  TRUST_SAFETY_POLICY,
+} from './policy.js';
+
+export const REPORT_CATEGORIES = [
+  'SAFETY',
+  'FRAUD',
+  'IDENTITY',
+  'BEHAVIOUR',
+  'LISTING',
+  'OTHER',
+] as const;
+export type ReportCategory = typeof REPORT_CATEGORIES[number];
+
+export const REPORT_TARGET_TYPES = [
+  'user',
+  'listing',
+  'hostingRequest',
+  'conversationMessage',
+  'stayReview',
+] as const;
+export type ReportTargetType = typeof REPORT_TARGET_TYPES[number];
+
+const callableOptions = {
+  region: 'us-central1',
+  enforceAppCheck: process.env['FUNCTIONS_EMULATOR'] !== 'true',
+};
+const uidPattern = /^[^/]{1,128}$/;
+const idPattern = /^[a-f0-9]{64}$/;
+const idempotencyPattern = /^[A-Za-z0-9_-]{16,128}$/;
+const pageSize = 25;
+
+export const submitTrustReport = onCall(callableOptions, (request) =>
+  submitReport(request, getFirestore()));
+export const listMyTrustReports = onCall(callableOptions, (request) =>
+  listReporterReports(request, getFirestore()));
+export const listModerationCases = onCall(callableOptions, (request) =>
+  listCases(request, getFirestore()));
+export const getModerationCase = onCall(callableOptions, (request) =>
+  getCase(request, getFirestore()));
+export const updateModerationCase = onCall(callableOptions, (request) =>
+  updateCase(request, getFirestore()));
+export const addModerationCaseNote = onCall(callableOptions, (request) =>
+  addCaseNote(request, getFirestore()));
+export const getTrustSafetyAccess = onCall(callableOptions, (request) =>
+  getStaffAccess(request, getFirestore()));
+
+function caller(request: CallableRequest<unknown>): string {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Sign in to continue.');
+  if (request.auth?.token.email_verified !== true) {
+    throw new HttpsError('failed-precondition', 'Verify your email before continuing.');
+  }
+  return uid;
+}
+
+function inputObject(data: unknown, fields: string[]): Record<string, unknown> {
+  if (!data || typeof data !== 'object' || Array.isArray(data)
+      || Object.keys(data).some((key) => !fields.includes(key))) {
+    throw new HttpsError('invalid-argument', 'The trust and safety request is invalid.');
+  }
+  return data as Record<string, unknown>;
+}
+
+function text(value: unknown, maxLength: number): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= maxLength;
+}
+
+function selectedCategory(value: unknown): value is ReportCategory {
+  return typeof value === 'string'
+    && REPORT_CATEGORIES.includes(value as ReportCategory);
+}
+
+function selectedTargetType(value: unknown): value is ReportTargetType {
+  return typeof value === 'string'
+    && REPORT_TARGET_TYPES.includes(value as ReportTargetType);
+}
+
+function digest(value: string): string {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+function reporterUidSet(data: FirebaseFirestore.DocumentData | undefined): string[] {
+  const values = data?.['reporterUids'];
+  return Array.isArray(values) && values.every((uid) => typeof uid === 'string')
+    ? values
+    : [];
+}
+
+function caseAccessDenied(
+  caseData: FirebaseFirestore.DocumentData,
+  uid: string,
+): boolean {
+  return caseData['targetUid'] === uid || reporterUidSet(caseData).includes(uid);
+}
+
+export async function submitReport(
+  request: CallableRequest<unknown>,
+  db: FirebaseFirestore.Firestore,
+) {
+  const reporterUid = caller(request);
+  const input = inputObject(request.data, [
+    'targetType', 'targetId', 'category', 'description', 'idempotencyKey',
+  ]);
+  const { targetType, targetId, category, description, idempotencyKey } = input;
+  if (!selectedTargetType(targetType)
+      || !text(targetId, 256)
+      || !selectedCategory(category)
+      || !text(description, 2000)
+      || typeof idempotencyKey !== 'string'
+      || !idempotencyPattern.test(idempotencyKey)) {
+    throw new HttpsError('invalid-argument', 'The report details are invalid.');
+  }
+  const reportId = digest(`report\0${reporterUid}\0${idempotencyKey}`);
+  const reportRef = db.doc(`reports/${reportId}`);
+  const statusRef = db.doc(`reportStatuses/${reportId}`);
+  const caseId = digest(`case\0${targetType}\0${targetId}`);
+  const caseRef = db.doc(`moderationCases/${caseId}`);
+  return db.runTransaction(async (transaction) => {
+    const existingReport = await transaction.get(reportRef);
+    if (existingReport.exists) {
+      const saved = existingReport.data();
+      if (saved?.['targetType'] !== targetType || saved?.['targetId'] !== targetId
+          || saved?.['category'] !== category || saved?.['description'] !== description.trim()) {
+        throw new HttpsError('already-exists', 'This report key was used for different details.');
+      }
+      return { reportId, caseId, status: 'submitted' as const };
+    }
+    const target = await resolveReportTarget(
+      transaction,
+      db,
+      reporterUid,
+      targetType,
+      targetId,
+    );
+    if (!target) throw new HttpsError('not-found', 'This report target is unavailable.');
+    const existingCase = await transaction.get(caseRef);
+    const now = Timestamp.now();
+    transaction.create(reportRef, {
+      reportId,
+      reporterUid,
+      targetType,
+      targetId,
+      targetUid: target.targetUid,
+      category,
+      description: description.trim(),
+      caseId,
+      status: 'submitted',
+      createdAt: now,
+      retentionAt: null,
+    });
+    transaction.create(statusRef, {
+      reporterUid,
+      status: 'submitted',
+      createdAt: now,
+    });
+    const caseData = existingCase.data();
+    if (!existingCase.exists) {
+      transaction.create(caseRef, {
+        caseId,
+        targetType,
+        targetId,
+        targetUid: target.targetUid,
+        reporterUids: [reporterUid],
+        reportCount: 1,
+        status: 'new',
+        assignedTo: null,
+        openedAt: now,
+        updatedAt: now,
+        retentionAt: null,
+        legalHold: false,
+      });
+    } else {
+      if (!caseData || caseData['targetType'] !== targetType
+          || caseData['targetId'] !== targetId || caseData['status'] === 'closed') {
+        throw new HttpsError('failed-precondition', 'This report cannot be linked to the case.');
+      }
+      const reporters = reporterUidSet(caseData);
+      transaction.update(caseRef, {
+        reporterUids: reporters.includes(reporterUid) ? reporters : [...reporters, reporterUid],
+        reportCount: FieldValue.increment(1),
+        ...(caseData['status'] === 'resolved' ? {
+          status: 'new',
+          assignedTo: null,
+          resolution: FieldValue.delete(),
+          retentionAt: null,
+        } : {}),
+        updatedAt: now,
+      });
+    }
+    return { reportId, caseId, status: 'submitted' as const };
+  });
+}
+
+async function resolveReportTarget(
+  transaction: FirebaseFirestore.Transaction,
+  db: FirebaseFirestore.Firestore,
+  reporterUid: string,
+  targetType: ReportTargetType,
+  targetId: string,
+): Promise<{ targetUid: string | null } | null> {
+  if (targetType === 'user') {
+    if (!uidPattern.test(targetId) || reporterUid === targetId) return null;
+    const requests = await Promise.all([
+      transaction.get(db.collection('hostingRequests').where('hostUid', '==', reporterUid)
+        .where('travellerUid', '==', targetId).limit(1)),
+      transaction.get(db.collection('hostingRequests').where('travellerUid', '==', reporterUid)
+        .where('hostUid', '==', targetId).limit(1)),
+    ]);
+    return requests.some((result) => !result.empty) ? { targetUid: targetId } : null;
+  }
+
+  if (targetType === 'listing') {
+    if (!idPattern.test(targetId)) return null;
+    const listing = await transaction.get(db.doc(`listings/${targetId}`));
+    if (!listing.exists) return null;
+    const targetUid = listing.data()?.['hostUid'];
+    if (typeof targetUid !== 'string' || targetUid === reporterUid) return null;
+    if (listing.data()?.['status'] === 'published') return { targetUid };
+    const requests = await Promise.all([
+      transaction.get(db.collection('hostingRequests').where('listingId', '==', targetId)
+        .where('hostUid', '==', reporterUid).limit(1)),
+      transaction.get(db.collection('hostingRequests').where('listingId', '==', targetId)
+        .where('travellerUid', '==', reporterUid).limit(1)),
+    ]);
+    return requests.some((result) => !result.empty) ? { targetUid } : null;
+  }
+
+  if (targetType === 'hostingRequest') {
+    if (!idPattern.test(targetId)) return null;
+    const requestDoc = await transaction.get(db.doc(`hostingRequests/${targetId}`));
+    const data = requestDoc.data();
+    if (!data || (data['hostUid'] !== reporterUid && data['travellerUid'] !== reporterUid)) {
+      return null;
+    }
+    const targetUid = data['hostUid'] === reporterUid ? data['travellerUid'] : data['hostUid'];
+    return typeof targetUid === 'string' ? { targetUid } : null;
+  }
+
+  if (targetType === 'conversationMessage') {
+    const [conversationId, messageId, extra] = targetId.split('/');
+    if (extra !== undefined || !conversationId || !messageId
+        || !idPattern.test(conversationId) || !idPattern.test(messageId)) return null;
+    const conversation = await transaction.get(db.doc(`conversations/${conversationId}`));
+    const data = conversation.data();
+    if (!data || !Array.isArray(data['participantUids'])
+        || !data['participantUids'].includes(reporterUid)) return null;
+    const message = await transaction.get(db.doc(`conversations/${conversationId}/messages/${messageId}`));
+    if (!message.exists) return null;
+    const targetUid = data['hostUid'] === reporterUid
+      ? data['travellerUid']
+      : data['hostUid'];
+    return typeof targetUid === 'string' ? { targetUid } : null;
+  }
+
+  if (!idPattern.test(targetId)) return null;
+  const review = await transaction.get(db.doc(`publishedStayReviews/${targetId}`));
+  const reviewData = review.data();
+  if (!reviewData || !['published', 'pending'].includes(String(reviewData['status']))) return null;
+  const requestId = reviewData['requestId'];
+  if (typeof requestId !== 'string' || !idPattern.test(requestId)) return null;
+  const stay = await transaction.get(db.doc(`hostingRequests/${requestId}`));
+  const stayData = stay.data();
+  if (!stayData || (stayData['hostUid'] !== reporterUid
+      && stayData['travellerUid'] !== reporterUid
+      && reviewData['authorUid'] !== reporterUid
+      && reviewData['subjectUid'] !== reporterUid)) return null;
+  const targetUid = reviewData['authorUid'] === reporterUid
+    ? reviewData['subjectUid']
+    : reviewData['authorUid'];
+  return typeof targetUid === 'string' ? { targetUid } : null;
+}
+
+export async function listReporterReports(
+  request: CallableRequest<unknown>,
+  db: FirebaseFirestore.Firestore,
+) {
+  const uid = caller(request);
+  const input = inputObject(request.data, ['cursor']);
+  const cursor = input['cursor'];
+  if (cursor !== null && (typeof cursor !== 'string' || !idPattern.test(cursor))) {
+    throw new HttpsError('invalid-argument', 'The report cursor is invalid.');
+  }
+  let query = db.collection('reportStatuses')
+    .where('reporterUid', '==', uid)
+    .orderBy('createdAt', 'desc')
+    .orderBy(FieldPath.documentId(), 'desc')
+    .limit(pageSize + 1);
+  if (typeof cursor === 'string') {
+    const cursorDoc = await db.doc(`reportStatuses/${cursor}`).get();
+    if (cursorDoc.data()?.['reporterUid'] !== uid) {
+      throw new HttpsError('invalid-argument', 'The report cursor is invalid.');
+    }
+    if (!cursorDoc.exists || !(cursorDoc.data()?.['createdAt'] instanceof Timestamp)) {
+      throw new HttpsError('invalid-argument', 'The report cursor is invalid.');
+    }
+    query = query.startAfter(cursorDoc);
+  }
+  const page = await query.get();
+  const docs = page.docs.slice(0, pageSize);
+  return {
+    items: docs.map((doc) => ({
+      reportId: doc.id,
+      status: doc.data()['status'],
+      createdAt: (doc.data()['createdAt'] as Timestamp).toDate().toISOString(),
+    })),
+    nextCursor: page.size > pageSize ? docs[docs.length - 1]?.id ?? null : null,
+  };
+}
+
+export async function listCases(
+  request: CallableRequest<unknown>,
+  db: FirebaseFirestore.Firestore,
+) {
+  const uid = caller(request);
+  const input = inputObject(request.data, ['cursor', 'status']);
+  const cursor = input['cursor'];
+  const status = input['status'];
+  if ((cursor !== null && (typeof cursor !== 'string' || !idPattern.test(cursor)))
+      || (status !== undefined && !['new', 'investigating', 'resolved', 'closed'].includes(String(status)))) {
+    throw new HttpsError('invalid-argument', 'The case filters are invalid.');
+  }
+  const role = await db.runTransaction(async (transaction) =>
+    assertStaffPermission(transaction, db, uid, 'moderation.case.read'));
+  let query = db.collection('moderationCases')
+    .orderBy('updatedAt', 'desc')
+    .limit(pageSize + 1);
+  if (typeof status === 'string') query = query.where('status', '==', status);
+  if (typeof cursor === 'string') {
+    const cursorDoc = await db.doc(`moderationCases/${cursor}`).get();
+    if (!cursorDoc.exists || !(cursorDoc.data()?.['updatedAt'] instanceof Timestamp)) {
+      throw new HttpsError('invalid-argument', 'The case cursor is invalid.');
+    }
+    query = query.startAfter(cursorDoc);
+  }
+  const snapshot = await query.get();
+  const docs = snapshot.docs.slice(0, pageSize);
+  const items = docs.filter((doc) => {
+    const data = doc.data();
+    return !caseAccessDenied(data, uid)
+      && (role !== 'SUPPORT' || ['new', 'investigating', 'resolved', 'closed'].includes(data['status']));
+  }).map((doc) => {
+    const data = doc.data();
+    return {
+      caseId: doc.id,
+      targetType: data['targetType'],
+      status: data['status'],
+      reportCount: data['reportCount'],
+      assignedTo: data['assignedTo'],
+      updatedAt: (data['updatedAt'] as Timestamp).toDate().toISOString(),
+    };
+  });
+  return {
+    items,
+    nextCursor: snapshot.size > pageSize ? docs[docs.length - 1]?.id ?? null : null,
+  };
+}
+
+export async function getCase(
+  request: CallableRequest<unknown>,
+  db: FirebaseFirestore.Firestore,
+) {
+  const uid = caller(request);
+  const input = inputObject(request.data, ['caseId']);
+  const caseId = input['caseId'];
+  if (typeof caseId !== 'string' || !idPattern.test(caseId)) {
+    throw new HttpsError('invalid-argument', 'The case ID is invalid.');
+  }
+  return db.runTransaction(async (transaction) => {
+    const caseRef = db.doc(`moderationCases/${caseId}`);
+    const [caseSnapshot, role] = await Promise.all([
+      transaction.get(caseRef),
+      assertStaffPermission(transaction, db, uid, 'moderation.case.read'),
+    ]);
+    const data = caseSnapshot.data();
+    if (!data || caseAccessDenied(data, uid)) {
+      throw new HttpsError('not-found', 'This case could not be found.');
+    }
+    const safeCase = {
+      caseId,
+      targetType: data['targetType'],
+      status: data['status'],
+      reportCount: data['reportCount'],
+      assignedTo: data['assignedTo'],
+      updatedAt: (data['updatedAt'] as Timestamp).toDate().toISOString(),
+    };
+    if (role === 'SUPPORT') return safeCase;
+    const fullCase = {
+      ...safeCase,
+      targetId: data['targetId'],
+      targetUid: data['targetUid'],
+      legalHold: data['legalHold'] === true,
+    };
+    const reportSnapshots = await transaction.get(db.collection('reports')
+      .where('caseId', '==', caseId).limit(50));
+    const notesSnapshot = await transaction.get(caseRef.collection('notes')
+      .orderBy('createdAt', 'asc').limit(50));
+    const restrictionsSnapshot = fullCase.targetUid
+      ? await transaction.get(db.collection(`userRestrictions/${fullCase.targetUid}/items`)
+        .where('status', '==', 'active').limit(51))
+      : null;
+    if (restrictionsSnapshot?.size && restrictionsSnapshot.size > 50) {
+      throw new HttpsError('resource-exhausted', 'This member has too many active restrictions to display safely.');
+    }
+    const reports = reportSnapshots.docs.map((doc) => {
+      const report = doc.data();
+      return {
+        reportId: doc.id,
+        category: report['category'],
+        description: report['description'],
+        status: report['status'],
+        createdAt: report['createdAt'] instanceof Timestamp
+          ? report['createdAt'].toDate().toISOString()
+          : null,
+      };
+    });
+    const notes = notesSnapshot.docs.map((doc) => ({
+      noteId: doc.id,
+      actorUid: doc.data()['actorUid'],
+      note: doc.data()['note'],
+      createdAt: doc.data()['createdAt'] instanceof Timestamp
+        ? doc.data()['createdAt'].toDate().toISOString()
+        : null,
+    }));
+    const now = Timestamp.now();
+    const restrictions = (restrictionsSnapshot?.docs ?? []).flatMap((doc) => {
+      const restriction = doc.data();
+      const expiresAt = restriction['expiresAt'];
+      if (expiresAt instanceof Timestamp && expiresAt.toMillis() <= now.toMillis()) return [];
+      return [{
+        restrictionId: doc.id,
+        scope: restriction['scope'],
+        level: restriction['level'],
+        reason: restriction['reason'],
+        expiresAt: expiresAt instanceof Timestamp ? expiresAt.toDate().toISOString() : null,
+      }];
+    });
+    return { ...fullCase, reports, notes, restrictions };
+  });
+}
+
+async function getStaffAccess(
+  request: CallableRequest<unknown>,
+  db: FirebaseFirestore.Firestore,
+) {
+  const uid = caller(request);
+  const [user, roleSnapshot] = await Promise.all([
+    db.doc(`users/${uid}`).get(),
+    db.doc(`staffRoles/${uid}`).get(),
+  ]);
+  const role = roleSnapshot.data()?.['role'];
+  const active = user.data()?.['accountStatus'] === 'active'
+    && roleSnapshot.data()?.['status'] === 'active'
+    && isStaffRole(role);
+  return {
+    role: active ? role : null,
+    canReviewCases: active && ['SUPER_ADMIN', 'MODERATOR', 'SUPPORT'].includes(role),
+    canManageCases: active && ['SUPER_ADMIN', 'MODERATOR'].includes(role),
+    canReviewAppeals: active && ['SUPER_ADMIN', 'APPEALS_REVIEWER'].includes(role),
+    canManageStaff: active && role === 'SUPER_ADMIN',
+  };
+}
+
+export async function updateCase(
+  request: CallableRequest<unknown>,
+  db: FirebaseFirestore.Firestore,
+) {
+  const uid = caller(request);
+  const input = inputObject(request.data, ['caseId', 'status', 'assignTo', 'resolution']);
+  const { caseId, status, assignTo, resolution } = input;
+  if (typeof caseId !== 'string' || !idPattern.test(caseId)
+      || !['investigating', 'resolved', 'closed'].includes(String(status))
+      || (resolution !== undefined
+        && !['substantiated', 'unsubstantiated'].includes(String(resolution)))
+      || (status === 'closed' && resolution === undefined)
+      || (status !== 'closed' && resolution !== undefined)
+      || (assignTo !== undefined && assignTo !== uid)) {
+    throw new HttpsError('invalid-argument', 'The case update is invalid.');
+  }
+  const caseRef = db.doc(`moderationCases/${caseId}`);
+  const auditRef = db.doc(`auditLogs/${randomUUID()}`);
+  return db.runTransaction(async (transaction) => {
+    const [caseSnapshot, role] = await Promise.all([
+      transaction.get(caseRef),
+      assertStaffPermission(transaction, db, uid, 'moderation.case'),
+    ]);
+    const data = caseSnapshot.data();
+    if (!data || caseAccessDenied(data, uid)) {
+      throw new HttpsError('not-found', 'This case could not be found.');
+    }
+    if (role === 'SUPPORT' || data['status'] === 'closed'
+        || (data['assignedTo'] && data['assignedTo'] !== uid)) {
+      throw new HttpsError('permission-denied', 'This case cannot be changed by this staff role.');
+    }
+    const reportStatuses = await transaction.get(db.collection('reports')
+      .where('caseId', '==', caseId).limit(51));
+    if (reportStatuses.size > 50) {
+      throw new HttpsError('resource-exhausted', 'This case has too many linked reports to update safely.');
+    }
+    const now = Timestamp.now();
+    const reportRetentionDays = resolution === 'substantiated' ? 730 : 365;
+    const reportStatusValue = status === 'investigating' ? 'under_review' : status;
+    transaction.update(caseRef, {
+      assignedTo: uid,
+      status,
+      updatedAt: now,
+      ...(status === 'closed' ? {
+        closedAt: now,
+        resolution,
+        retentionAt: Timestamp.fromMillis(now.toMillis() + reportRetentionDays * 86_400_000),
+      } : {}),
+    });
+    for (const report of reportStatuses.docs) {
+      transaction.update(report.ref, {
+        status: reportStatusValue,
+        ...(status === 'closed' ? {
+          closedAt: now,
+          retentionAt: Timestamp.fromMillis(now.toMillis() + reportRetentionDays * 86_400_000),
+        } : {}),
+      });
+      transaction.set(db.doc(`reportStatuses/${report.id}`), {
+        reporterUid: report.data()['reporterUid'],
+        status: reportStatusValue,
+        createdAt: report.data()['createdAt'],
+      });
+    }
+    transaction.create(auditRef, {
+      auditId: auditRef.id,
+      actorUid: uid,
+      caseId,
+      targetUid: data['targetUid'] ?? null,
+      action: 'case_updated',
+      status,
+      resolution: resolution ?? null,
+      reason: `Case status changed to ${status}${resolution ? ` (${resolution})` : ''}.`,
+      createdAt: now,
+      retentionAt: Timestamp.fromMillis(
+        now.toMillis() + TRUST_SAFETY_POLICY.securityAuditRetentionDays * 86_400_000,
+      ),
+    });
+    return { caseId, status, assignedTo: uid };
+  });
+}
+
+export async function addCaseNote(
+  request: CallableRequest<unknown>,
+  db: FirebaseFirestore.Firestore,
+) {
+  const uid = caller(request);
+  const input = inputObject(request.data, ['caseId', 'note']);
+  const { caseId, note } = input;
+  if (typeof caseId !== 'string' || !idPattern.test(caseId) || !text(note, 4000)) {
+    throw new HttpsError('invalid-argument', 'The case note is invalid.');
+  }
+  const caseRef = db.doc(`moderationCases/${caseId}`);
+  const noteRef = caseRef.collection('notes').doc(randomUUID());
+  return db.runTransaction(async (transaction) => {
+    const [caseSnapshot, role] = await Promise.all([
+      transaction.get(caseRef),
+      assertStaffPermission(transaction, db, uid, 'moderation.case'),
+    ]);
+    const data = caseSnapshot.data();
+    if (!data || caseAccessDenied(data, uid)) {
+      throw new HttpsError('not-found', 'This case could not be found.');
+    }
+    if (role === 'SUPPORT' || data['status'] === 'closed'
+        || (data['assignedTo'] && data['assignedTo'] !== uid)) {
+      throw new HttpsError('permission-denied', 'You cannot add notes to this case.');
+    }
+    transaction.create(noteRef, {
+      noteId: noteRef.id,
+      actorUid: uid,
+      note: note.trim(),
+      createdAt: FieldValue.serverTimestamp(),
+    });
+    transaction.update(caseRef, {
+      assignedTo: uid,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    return { noteId: noteRef.id };
+  });
+}

@@ -1,7 +1,11 @@
 import { Routes } from '@angular/router';
 import {
+  appealsAccessGuard,
+  appealsReviewerGuard,
   authenticatedGuard,
   dashboardGuard,
+  staffAdministrationGuard,
+  trustSafetyStaffGuard,
   welcomeGuard,
 } from './core/auth/auth.guard';
 import { authenticationRoutes } from './features/authentication/authentication.routes';
@@ -52,6 +56,54 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./features/notifications/notification-list-page.component').then(
         (module) => module.NotificationListPageComponent,
+      ),
+  },
+  {
+    path: 'account/trust/report',
+    canActivate: [authenticatedGuard],
+    loadComponent: () =>
+      import('./features/trust/trust-report-page.component').then(
+        (module) => module.TrustReportPageComponent,
+      ),
+  },
+  {
+    path: 'account/appeals',
+    canActivate: [appealsAccessGuard],
+    loadComponent: () =>
+      import('./features/trust/member-appeals-page.component').then(
+        (module) => module.MemberAppealsPageComponent,
+      ),
+  },
+  {
+    path: 'community',
+    canActivate: [authenticatedGuard],
+    loadComponent: () =>
+      import('./features/trust/member-discovery-page.component').then(
+        (module) => module.MemberDiscoveryPageComponent,
+      ),
+  },
+  {
+    path: 'staff/trust/access',
+    canActivate: [authenticatedGuard, staffAdministrationGuard],
+    loadComponent: () =>
+      import('./features/trust/staff-roles-page.component').then(
+        (module) => module.StaffRolesPageComponent,
+      ),
+  },
+  {
+    path: 'staff/trust/cases',
+    canActivate: [authenticatedGuard, trustSafetyStaffGuard],
+    loadComponent: () =>
+      import('./features/trust/moderation-cases-page.component').then(
+        (module) => module.ModerationCasesPageComponent,
+      ),
+  },
+  {
+    path: 'staff/trust/appeals',
+    canActivate: [authenticatedGuard, appealsReviewerGuard],
+    loadComponent: () =>
+      import('./features/trust/appeal-review-page.component').then(
+        (module) => module.AppealReviewPageComponent,
       ),
   },
   {

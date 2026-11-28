@@ -870,20 +870,34 @@ test('account administration helpers are not exported as public Functions', () =
   const exported = JSON.parse(output.trim());
   assert.deepEqual(exported, [
     'acceptHostParticipation',
+    'addModerationCaseNote',
+    'applyModerationRestriction',
     'archiveListing',
     'blockRequestParticipant',
     'blockUser',
+    'claimAppealForReview',
     'confirmStayCompletion',
     'createHostingRequest',
     'decideHostingRequest',
+    'decideModerationAppeal',
     'disputeStayCompletion',
     'expireStayCompletionWindows',
     'getHostingRequest',
+    'getMemberDiscoveryConsent',
+    'getModerationCase',
+    'getMyModerationAppeal',
     'getPublicListingDetails',
+    'getTrustSafetyAccess',
     'initiateStayCompletion',
+    'listAppealsForReview',
     'listBlockedUsers',
     'listConversations',
     'listHostHostingRequests',
+    'listModerationCases',
+    'listMyAppealableDecisions',
+    'listMyModerationAppeals',
+    'listMyTrustReports',
+    'listStaffRoles',
     'listTravellerHostingRequests',
     'markAllNotificationsRead',
     'markConversationRead',
@@ -895,15 +909,28 @@ test('account administration helpers are not exported as public Functions', () =
     'pauseListing',
     'pauseListingsOnAccountSuspension',
     'publishListing',
+    'purgeExpiredTrustSafetyRecords',
     'resumeListing',
+    'revokeModerationRestriction',
+    'searchDiscoverableMembers',
     'searchPublishedListings',
     'sendConversationMessage',
+    'setMemberDiscoveryConsent',
+    'setModerationCaseLegalHold',
+    'setStaffRole',
+    'submitModerationAppeal',
     'submitStayReview',
+    'submitTrustReport',
+    'syncMemberDiscoveryProjection',
+    'syncMemberDiscoveryRestrictions',
+    'syncMemberDiscoverySettings',
     'unblockUser',
+    'updateModerationCase',
     'withdrawHostParticipation',
   ]);
-  assert.equal(exported.some((name) =>
-    /Verification|Report/i.test(name)), false);
+  assert.equal(exported.includes('changeStaffRole'), false);
+  assert.equal(exported.includes('applyRestriction'), false);
+  assert.equal(exported.includes('readStaffRoles'), false);
 });
 
 test('all lifecycle callable wrappers enforce App Check and the hosting Functions region', () => {

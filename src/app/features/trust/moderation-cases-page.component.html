@@ -1,0 +1,165 @@
+<main class="page">
+  <p class="eyebrow">Staff workspace · {{ access()?.role }}</p>
+  <h1>Trust and safety cases</h1>
+  @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+  @if (message()) { <p role="status">{{ message() }}</p> }
+  <div class="layout">
+    <section class="panel" aria-labelledby="queue-heading">
+      <h2 id="queue-heading">Case queue</h2>
+      <mat-form-field appearance="outline">
+        <mat-label>Filter by status</mat-label>
+        <mat-select [value]="filterStatus()" (selectionChange)="setFilter($event.value)">
+          <mat-option value="">All cases</mat-option>
+          <mat-option value="new">New</mat-option>
+          <mat-option value="investigating">Investigating</mat-option>
+          <mat-option value="resolved">Resolved</mat-option>
+          <mat-option value="closed">Closed</mat-option>
+        </mat-select>
+      </mat-form-field>
+      @if (loading() && cases().length === 0) {
+        <p class="state" role="status">Loading cases…</p>
+      } @else if (!loading() && cases().length === 0) {
+        <p class="state">No cases in this queue.</p>
+      }
+      <div class="list">
+        @for (item of cases(); track item.caseId) {
+          <button class="case-row" type="button" [attr.aria-pressed]="selectedCase()?.caseId === item.caseId"
+            (click)="openCase(item.caseId)">
+            <strong>{{ item.targetType }} · {{ item.status.replace('_', ' ') }}</strong>
+            <span>{{ item.reportCount }} report(s) · Updated {{ item.updatedAt | date:'mediumDate' }}</span>
+          </button>
+        }
+      </div>
+      @if (nextCursor()) {
+        <button mat-stroked-button type="button" [disabled]="loading()" (click)="load(true)">Load more cases</button>
+      }
+    </section>
+
+    <section class="panel detail" aria-labelledby="detail-heading">
+      <h2 id="detail-heading">Case details</h2>
+      @if (loadingCase()) { <p role="status">Loading case details…</p> }
+      @else if (selectedCase(); as item) {
+        <p class="muted">Case {{ item.caseId }} · {{ item.status.replace('_', ' ') }} · {{ item.reportCount }} report(s)</p>
+        @if (access()?.role === 'SUPER_ADMIN') {
+          <section class="note" aria-labelledby="hold-heading">
+            <h3 id="hold-heading">Legal hold: {{ item.legalHold ? 'Applied' : 'Not applied' }}</h3>
+            <p class="muted">A legal hold pauses retention cleanup for this case and its linked records.</p>
+            <form [formGroup]="legalHoldForm" (ngSubmit)="updateLegalHold()">
+              <mat-form-field appearance="outline">
+                <mat-label>Reason for legal hold change</mat-label>
+                <input matInput maxlength="1000" formControlName="reason" />
+              </mat-form-field>
+              <button mat-stroked-button type="submit" [disabled]="saving()">
+                {{ confirmingLegalHold() ? 'Confirm legal hold change' : item.legalHold ? 'Review release' : 'Review hold' }}
+              </button>
+            </form>
+          </section>
+        }
+        @if (item.reports?.length) {
+          <h3>Submitted reports</h3>
+          @for (report of item.reports; track report.reportId) {
+            <article class="report">
+              <strong>{{ report.category }} · {{ report.status.replace('_', ' ') }}</strong>
+              <p>{{ report.description }}</p>
+              <span class="muted">{{ report.createdAt | date:'medium' }}</span>
+            </article>
+          }
+        } @else if (!access()?.canManageCases) {
+          <p class="muted">This role has summary-only case access.</p>
+        }
+        @if (item.notes?.length) {
+          <h3>Internal notes</h3>
+          @for (note of item.notes; track note.noteId) {
+            <article class="note"><p>{{ note.note }}</p><span class="muted">{{ note.createdAt | date:'medium' }}</span></article>
+          }
+        }
+        @if (item.restrictions?.length) {
+          <form [formGroup]="revokeForm">
+            <h3>Active restrictions</h3>
+            @if (access()?.canManageCases) {
+              <mat-form-field appearance="outline">
+                <mat-label>Reason for revocation</mat-label>
+                <input matInput maxlength="2000" formControlName="reason" />
+              </mat-form-field>
+            }
+            @for (restriction of item.restrictions; track restriction.restrictionId) {
+              <article class="note">
+                <strong>{{ restriction.scope }} · Level {{ restriction.level }}</strong>
+                <p>{{ restriction.reason }}</p>
+                <span class="muted">
+                  {{ restriction.expiresAt ? ('Expires ' + (restriction.expiresAt | date:'medium')) : 'No expiry' }}
+                </span>
+                @if (access()?.canManageCases) {
+                  <div class="actions">
+                    <button mat-stroked-button type="button" [disabled]="saving()"
+                      (click)="revokeRestriction(restriction)">
+                      {{ confirmRevokeId() === restriction.restrictionId ? 'Confirm revoke' : 'Revoke restriction' }}
+                    </button>
+                  </div>
+                }
+              </article>
+            }
+          </form>
+        }
+        @if (access()?.canManageCases && item.status !== 'closed') {
+          <form [formGroup]="form" (ngSubmit)="addNote()">
+            <mat-form-field appearance="outline">
+              <mat-label>Add private note</mat-label>
+              <textarea matInput rows="3" maxlength="4000" formControlName="note"></textarea>
+            </mat-form-field>
+            <div class="actions">
+              <button mat-stroked-button type="submit" [disabled]="saving()">Add note</button>
+              <button mat-stroked-button type="button" [disabled]="saving()" (click)="updateStatus('investigating')">Assign and investigate</button>
+              <button mat-stroked-button type="button" [disabled]="saving()" (click)="updateStatus('resolved')">Mark resolved</button>
+            </div>
+            <mat-form-field appearance="outline">
+              <mat-label>Resolution for closure</mat-label>
+              <mat-select formControlName="resolution">
+                <mat-option value="substantiated">Substantiated</mat-option>
+                <mat-option value="unsubstantiated">Unsubstantiated</mat-option>
+              </mat-select>
+            </mat-form-field>
+            <button class="primary" mat-flat-button type="button" [disabled]="saving()" (click)="updateStatus('closed')">
+              {{ confirmClose() ? 'Confirm close case' : 'Review case closure' }}
+            </button>
+          </form>
+        }
+        @if (access()?.canManageCases && item.targetUid) {
+          <form [formGroup]="form" (ngSubmit)="applyRestriction()">
+            <h3>Apply a moderation action</h3>
+            <mat-form-field appearance="outline">
+              <mat-label>Restriction area</mat-label>
+              <mat-select formControlName="scope">
+                @for (scope of restrictionScopes; track scope.value) {
+                  <mat-option [value]="scope.value">{{ scope.label }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Action level</mat-label>
+              <mat-select formControlName="level" (selectionChange)="confirmRestriction.set(false)">
+                <mat-option value="1">Level 1 · Warning</mat-option>
+                <mat-option value="2">Level 2 · 7 days</mat-option>
+                <mat-option value="3">Level 3 · 30 days</mat-option>
+                <mat-option value="4">Level 4 · 90 days</mat-option>
+                @if (access()?.role === 'SUPER_ADMIN') {
+                  <mat-option value="5">Level 5 · Permanent</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Reason for this action</mat-label>
+              <textarea matInput rows="3" maxlength="2000" formControlName="actionReason"></textarea>
+            </mat-form-field>
+            <button class="primary" mat-flat-button type="submit" [disabled]="saving()">
+              {{ confirmRestriction() ? 'Confirm and apply action' : 'Review action' }}
+            </button>
+          </form>
+        }
+      } @else {
+        <p class="state">Choose a case to review. Reporter identities are not displayed here.</p>
+      }
+    </section>
+  </div>
+  <a mat-button routerLink="/dashboard">Back to dashboard</a>
+</main>

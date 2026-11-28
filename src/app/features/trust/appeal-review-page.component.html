@@ -1,0 +1,82 @@
+<main class="page">
+  <p class="eyebrow">Independent review</p>
+  <h1>Appeal review queue</h1>
+  <p class="muted">Reviewer access is limited to appeal decisions. The server verifies independence before assignment and again before decision.</p>
+  @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+  @if (message()) { <p role="status">{{ message() }}</p> }
+  <div class="layout">
+    <section class="panel" aria-labelledby="queue-heading">
+      <h2 id="queue-heading">Awaiting review</h2>
+      @if (loading() && appeals().length === 0) {
+        <p class="state" role="status">Loading appeals…</p>
+      } @else if (!loading() && appeals().length === 0) {
+        <p class="state">No appeals are waiting for review.</p>
+      }
+      <div class="list">
+        @for (appeal of appeals(); track appeal.appealId) {
+          <button class="appeal-row" type="button" [attr.aria-pressed]="selected()?.appealId === appeal.appealId"
+            (click)="selected.set(appeal); claimedAppealId.set(null)">
+            <strong>Appeal · {{ appeal.status.replace('_', ' ') }}</strong>
+            <span>Submitted {{ appeal.submittedAt | date:'mediumDate' }}</span>
+          </button>
+        }
+      </div>
+      @if (nextCursor()) {
+        <button mat-stroked-button type="button" [disabled]="loading()" (click)="load(true)">Load more appeals</button>
+      }
+    </section>
+
+    <section class="panel detail" aria-labelledby="detail-heading">
+      <h2 id="detail-heading">Review details</h2>
+      @if (selected(); as appeal) {
+        <p class="muted">Appeal {{ appeal.appealId }} · {{ appeal.status.replace('_', ' ') }}</p>
+        <article class="context">
+          <h3>Original decision</h3>
+          <p><strong>{{ appeal.decision.action.replace('_', ' ') }}</strong>
+            @if (appeal.decision.scope) { · {{ appeal.decision.scope }} }
+            @if (appeal.decision.level !== null) { · Level {{ appeal.decision.level }} }
+          </p>
+          <p>{{ appeal.decision.reason }}</p>
+        </article>
+        <article class="context">
+          <h3>Member’s appeal</h3>
+          <p>{{ appeal.reason }}</p>
+        </article>
+        @if (claimedAppealId() !== appeal.appealId) {
+          <button class="primary" mat-flat-button type="button" (click)="claim(appeal)">Claim for independent review</button>
+        } @else {
+          <form [formGroup]="form" (ngSubmit)="decide()">
+            <mat-form-field appearance="outline">
+              <mat-label>Decision</mat-label>
+              <mat-select formControlName="outcome">
+                <mat-option value="upheld">Uphold original decision</mat-option>
+                <mat-option value="overturned">Overturn original decision</mat-option>
+                <mat-option value="modified">Modify restriction</mat-option>
+              </mat-select>
+            </mat-form-field>
+            @if (form.controls.outcome.value === 'modified') {
+              <mat-form-field appearance="outline">
+                <mat-label>New restriction level (1–5)</mat-label>
+                <mat-select formControlName="level">
+                  @for (level of [1, 2, 3, 4, 5]; track level) {
+                    <mat-option [value]="level.toString()">Level {{ level }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+            }
+            <mat-form-field appearance="outline">
+              <mat-label>Reason for decision</mat-label>
+              <textarea matInput rows="4" maxlength="2000" formControlName="reason"></textarea>
+            </mat-form-field>
+            <button class="primary" mat-flat-button type="submit" [disabled]="submitting()">
+              {{ submitting() ? 'Recording…' : 'Record appeal decision' }}
+            </button>
+          </form>
+        }
+      } @else {
+        <p class="state">Choose an appeal to see the review context. Reporter and member contact details are not shown.</p>
+      }
+    </section>
+  </div>
+  <a mat-button routerLink="/dashboard">Back to dashboard</a>
+</main>

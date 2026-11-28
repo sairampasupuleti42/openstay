@@ -37,19 +37,28 @@
       </section>
       <section class="dashboard-card" aria-labelledby="account-heading">
         <h2 id="account-heading">Account</h2>
-        <p>Manage your account and blocked users.</p>
+        <p>Manage your account, privacy and safety preferences.</p>
         <div class="actions">
           <a mat-stroked-button routerLink="/account/blocked-users">Blocked users</a>
+          <a mat-stroked-button routerLink="/account/appeals">Appeals</a>
+          <a mat-stroked-button routerLink="/account/trust/report">Report a concern</a>
           <button mat-stroked-button type="button" (click)="logOut()">Sign out</button>
+        </div>
+      </section>
+      <section class="dashboard-card" aria-labelledby="community-heading">
+        <h2 id="community-heading">Community</h2>
+        <p>Choose whether to appear in opt-in member discovery.</p>
+        <div class="actions">
+          <a mat-stroked-button routerLink="/community">Member discovery</a>
         </div>
       </section>
     </div>
     <section class="trust-panel" aria-labelledby="trust-availability-heading">
-      <h2 id="trust-availability-heading">Trust and safety availability</h2>
+      <h2 id="trust-availability-heading">Trust and safety</h2>
       <h3>Identity verification</h3>
       <p>Identity verification is not available. Openstay does not currently verify identities and does not collect identity documents. Profile fields are not proof of verification.</p>
       <h3>Safety reports</h3>
-      <p>Report intake is not available yet. Reports are not monitored or resolved, and Openstay does not provide an emergency response service.</p>
+      <p>You can submit a private report for review. Reports are not an emergency service and do not automatically restrict a member.</p>
     </section>
     @if (errorMessage()) {
       <p class="error" role="alert">{{ errorMessage() }}</p>

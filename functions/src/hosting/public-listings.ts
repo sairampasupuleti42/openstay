@@ -12,6 +12,7 @@ import {
   HOST_PARTICIPATION_TERMS_DIGEST,
   HOST_PARTICIPATION_TERMS_VERSION,
 } from './host-participation.js';
+import { summaryHasActiveRestriction } from '../trust-safety/policy.js';
 
 const FUNCTIONS_REGION = 'us-central1';
 const PAGE_SIZE_DEFAULT = 12;
@@ -314,12 +315,15 @@ export async function loadPublicListingDetails(
       return null;
     }
     const hostUid = data['hostUid'];
-    const [userSnapshot, consentSnapshot, hostSnapshot] = await Promise.all([
+    const [userSnapshot, consentSnapshot, hostSnapshot, restrictionSummary] = await Promise.all([
       transaction.get(db.doc(`users/${hostUid}`)),
       transaction.get(db.doc(`hostPrivate/${hostUid}`)),
       transaction.get(db.doc(`hostProfiles/${hostUid}`)),
+      transaction.get(db.doc(`userRestrictions/${hostUid}`)),
     ]);
     if (userSnapshot.data()?.['accountStatus'] !== 'active'
+      || summaryHasActiveRestriction(restrictionSummary.data(), hostUid, 'FULL_ACCOUNT')
+      || summaryHasActiveRestriction(restrictionSummary.data(), hostUid, 'DISCOVERY')
       || !hasCurrentConsent(consentSnapshot.data(), hostUid)) {
       return null;
     }
@@ -510,11 +514,14 @@ async function readEligibleBatch(
     (uid): uid is string => typeof uid === 'string' && uid.length > 0,
   ))];
     const eligibility = await Promise.all(uniqueUids.map(async (uid) => {
-      const [user, consent] = await Promise.all([
+      const [user, consent, restrictionSummary] = await Promise.all([
         transaction.get(db.doc(`users/${uid}`)),
         transaction.get(db.doc(`hostPrivate/${uid}`)),
+        transaction.get(db.doc(`userRestrictions/${uid}`)),
       ]);
       return user.data()?.['accountStatus'] === 'active'
+        && !summaryHasActiveRestriction(restrictionSummary.data(), uid, 'FULL_ACCOUNT')
+        && !summaryHasActiveRestriction(restrictionSummary.data(), uid, 'DISCOVERY')
         && hasCurrentConsent(consent.data(), uid)
         ? uid
         : null;

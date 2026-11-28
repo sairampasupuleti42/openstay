@@ -65,7 +65,7 @@ describe('hosting request pages', () => {
           create, list, details, decide, initiateCompletion, confirmCompletion,
           disputeCompletion, submitReview, errorMessage,
         } },
-        { provide: BlockService, useValue: { block: blockParticipant, errorMessage } },
+        { provide: BlockService, useValue: { blockRequest: blockParticipant, errorMessage } },
         { provide: ConversationService, useValue: { open: openConversation, errorMessage } },
       ],
     }).compileComponents();
@@ -241,6 +241,7 @@ describe('hosting request pages', () => {
   });
 
   it('confirms blocking and explains that existing stay history remains available', async () => {
+    route.snapshot.paramMap.get = () => 'request-1';
     details.mockReset();
     details
       .mockResolvedValueOnce({

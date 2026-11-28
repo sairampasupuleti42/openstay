@@ -9,6 +9,7 @@ import {
 } from './host-participation.js';
 import { isSafePublicText } from './public-listings.js';
 import { readBlockRelationship } from '../trust/blocking.js';
+import { assertEligible } from '../trust-safety/policy.js';
 
 const options = {
   region: 'us-central1',
@@ -150,6 +151,10 @@ async function assertEligibleParticipants(
         || (lockData['leaseExpiresAt'] as Timestamp).toMillis() > Date.now()))) {
     throw new HttpsError('failed-precondition', 'The stay participants are not currently eligible.');
   }
+  await Promise.all([
+    assertEligible(tx, db, hostUid, 'FULL_ACCOUNT'),
+    assertEligible(tx, db, travellerUid, 'FULL_ACCOUNT'),
+  ]);
 }
 
 function assertAcceptedStay(data: FirebaseFirestore.DocumentData): void {
@@ -563,6 +568,7 @@ export async function submitReview(
     if (actor.data()?.['accountStatus'] !== 'active') {
       throw new HttpsError('failed-precondition', 'Your account cannot submit a review.');
     }
+    await assertEligible(tx, db, uid, 'FULL_ACCOUNT');
     if (data?.['status'] !== 'accepted'
         || data['completionStatus'] !== 'completed'
         || !(data['hostConfirmedAt'] instanceof Timestamp)

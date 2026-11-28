@@ -1,0 +1,69 @@
+<main class="page">
+  <section class="panel" aria-labelledby="report-heading">
+    <p class="eyebrow">Private trust and safety</p>
+    <h1 id="report-heading">Report a concern</h1>
+    <p class="intro">
+      Reports are reviewed privately by Openstay staff. Your report does not automatically
+      restrict another member. Do not use this form for emergencies.
+    </p>
+    <form [formGroup]="form" (ngSubmit)="submit()">
+      <mat-form-field appearance="outline">
+        <mat-label>What are you reporting?</mat-label>
+        <mat-select formControlName="targetType">
+          @for (target of targetTypes; track target.value) {
+            <mat-option [value]="target.value">{{ target.label }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Target ID</mat-label>
+        <input matInput formControlName="targetId" autocomplete="off" />
+        <mat-hint>Use the ID shown in the relevant Openstay page or link.</mat-hint>
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Category</mat-label>
+        <mat-select formControlName="category">
+          @for (category of categories; track category.value) {
+            <mat-option [value]="category.value">{{ category.label }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>What happened?</mat-label>
+        <textarea matInput rows="5" maxlength="2000" formControlName="description"></textarea>
+        <mat-hint align="end">{{ form.controls.description.value.length }}/2000</mat-hint>
+      </mat-form-field>
+      @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+      @if (success()) { <p role="status">{{ success() }}</p> }
+      <div class="actions">
+        <button class="primary" mat-flat-button type="submit" [disabled]="loading()">
+          {{ loading() ? 'Submitting…' : 'Submit private report' }}
+        </button>
+        <a mat-stroked-button routerLink="/dashboard">Back to dashboard</a>
+      </div>
+    </form>
+  </section>
+
+  <section class="panel" aria-labelledby="reports-heading" style="margin-top: 18px">
+    <h2 id="reports-heading">Your reports</h2>
+    <p class="muted">Only you can see these status summaries. Staff investigation notes stay private.</p>
+    @if (loadingReports() && reports().length === 0) {
+      <p class="state" role="status">Loading report history…</p>
+    } @else if (!loadingReports() && reports().length === 0) {
+      <p class="state">You have not submitted a report.</p>
+    }
+    @if (reports().length > 0) {
+      <div class="list">
+        @for (report of reports(); track report.reportId) {
+          <article class="report">
+            <strong>Report status: {{ report.status.replace('_', ' ') }}</strong>
+            <p class="muted">{{ report.createdAt | date:'mediumDate' }}</p>
+          </article>
+        }
+      </div>
+      @if (nextCursor()) {
+        <button mat-stroked-button type="button" (click)="loadReports(true)">Load more reports</button>
+      }
+    }
+  </section>
+</main>

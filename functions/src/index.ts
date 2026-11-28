@@ -50,3 +50,39 @@ export {
   unblockUser,
   listBlockedUsers,
 } from './trust/blocking.js';
+export {
+  applyModerationRestriction,
+  listStaffRoles,
+  revokeModerationRestriction,
+  setStaffRole,
+} from './trust-safety/policy.js';
+export {
+  addModerationCaseNote,
+  getModerationCase,
+  getTrustSafetyAccess,
+  listModerationCases,
+  listMyTrustReports,
+  submitTrustReport,
+  updateModerationCase,
+} from './trust-safety/reports.js';
+export {
+  claimAppealForReview,
+  decideModerationAppeal,
+  getMyModerationAppeal,
+  listMyAppealableDecisions,
+  listAppealsForReview,
+  listMyModerationAppeals,
+  submitModerationAppeal,
+} from './trust-safety/appeals.js';
+export {
+  getMemberDiscoveryConsent,
+  searchDiscoverableMembers,
+  setMemberDiscoveryConsent,
+  syncMemberDiscoveryProjection,
+  syncMemberDiscoveryRestrictions,
+  syncMemberDiscoverySettings,
+} from './trust-safety/discovery.js';
+export {
+  purgeExpiredTrustSafetyRecords,
+  setModerationCaseLegalHold,
+} from './trust-safety/retention.js';

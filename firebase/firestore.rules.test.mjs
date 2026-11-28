@@ -32,9 +32,14 @@ let testEnv;
 test('hosting requests are participant-readable but never client-writable', async () => {
   const id = 'request-rule-1';
   await testEnv.withSecurityRulesDisabled(async (context) => {
-    await setDoc(doc(context.firestore(), `hostingRequests/${id}`), {
-      requestId: id, hostUid: 'rule-host', travellerUid: 'rule-traveller', status: 'pending',
-    });
+    const db = context.firestore();
+    await Promise.all([
+      setDoc(doc(db, 'users/rule-host'), { uid: 'rule-host', accountStatus: 'active' }),
+      setDoc(doc(db, 'users/rule-traveller'), { uid: 'rule-traveller', accountStatus: 'active' }),
+      setDoc(doc(db, `hostingRequests/${id}`), {
+        requestId: id, hostUid: 'rule-host', travellerUid: 'rule-traveller', status: 'pending',
+      }),
+    ]);
   });
   const host = authenticatedDb('rule-host');
   const traveller = authenticatedDb('rule-traveller');
@@ -72,6 +77,7 @@ test('stay review records are author-private and only published projections are 
   await testEnv.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
     await Promise.all([
+      setDoc(doc(db, `users/${authorUid}`), { uid: authorUid, accountStatus: 'active' }),
       setDoc(doc(db, `stayReviews/${reviewId}`), {
         reviewId,
         requestId: 'f'.repeat(64),
@@ -235,6 +241,29 @@ test('conversation and notification data is participant- or recipient-only and n
   }
   await assertFails(getDoc(doc(unverifiedTraveller, `conversations/${requestId}`)));
   await assertFails(getDocs(collection(unverifiedTraveller, `conversations/${requestId}/messages`)));
+
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), `userRestrictions/${travellerUid}`), {
+      uid: travellerUid,
+      activeScopes: {
+        MESSAGING: {
+          restrictionId: 'd'.repeat(64),
+          expiresAt: Timestamp.fromMillis(Date.now() + 60_000),
+        },
+      },
+    });
+  });
+  for (const db of [host, traveller]) {
+    await assertFails(getDoc(doc(db, `conversations/${requestId}`)));
+    await assertFails(getDocs(collection(db, `conversations/${requestId}/messages`)));
+  }
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await deleteDoc(doc(context.firestore(), `userRestrictions/${travellerUid}`));
+  });
+  for (const db of [host, traveller]) {
+    await assertSucceeds(getDoc(doc(db, `conversations/${requestId}`)));
+    await assertSucceeds(getDocs(collection(db, `conversations/${requestId}/messages`)));
+  }
 
   const lockPath = `hostPrivate/${hostUid}/listingLifecycleState/current`;
   await testEnv.withSecurityRulesDisabled(async (context) => {
@@ -508,6 +537,13 @@ test('trust and safety records are client-immutable and expose only a reporter s
   await assertFails(getDoc(doc(other, `reportStatuses/${reportId}`)));
   await assertFails(getDoc(doc(reported, `reportStatuses/${reportId}`)));
   await assertFails(getDoc(doc(anon, `reportStatuses/${reportId}`)));
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await updateDoc(doc(context.firestore(), `reportStatuses/${reportId}`), {
+      status: 'resolved',
+    });
+  });
+  await assertSucceeds(getDoc(doc(reporter, `reportStatuses/${reportId}`)));
+  await assertFails(getDoc(doc(other, `reportStatuses/${reportId}`)));
   for (const db of [reporter, other, reported, anon]) {
     await assertFails(getDoc(doc(db, `reports/${reportId}`)));
     await assertFails(getDoc(doc(db, `verificationCases/${reportId}`)));
@@ -1732,4 +1768,106 @@ test('listing updates validate content and preserve owner, status, and timestamp
       }));
     });
   }
+});
+
+test('moderation state is private and hosting restrictions protect direct client writes', async () => {
+  const hostUid = 'moderation-rules-host';
+  const hostingRestrictionId = 'a'.repeat(64);
+  await seedListingHost(hostUid);
+  const hostDb = authenticatedDb(hostUid, true);
+  await assertSucceeds(createListing(hostDb, hostUid, 'moderation-rules-draft'));
+
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const adminDb = context.firestore();
+    await Promise.all([
+      setDoc(doc(adminDb, `staffRoles/${hostUid}`), {
+        uid: hostUid, role: 'SUPER_ADMIN', status: 'active',
+      }),
+      setDoc(doc(adminDb, `userRestrictions/${hostUid}/items/${hostingRestrictionId}`), {
+        uid: hostUid,
+        scope: 'HOSTING',
+        status: 'active',
+        restrictionId: hostingRestrictionId,
+        expiresAt: Timestamp.fromMillis(Date.now() + 60_000),
+      }),
+      setDoc(doc(adminDb, `userRestrictions/${hostUid}`), {
+        uid: hostUid,
+        activeScopes: {
+          HOSTING: {
+            restrictionId: hostingRestrictionId,
+            expiresAt: Timestamp.fromMillis(Date.now() + 60_000),
+          },
+        },
+      }),
+      setDoc(doc(adminDb, `reports/${'b'.repeat(64)}`), {
+        reporterUid: hostUid,
+        category: 'SAFETY',
+        description: 'Private report content',
+      }),
+      setDoc(doc(adminDb, `moderationCases/${'c'.repeat(64)}`), {
+        reporterUid: hostUid,
+        internalNotes: 'Private investigation notes',
+      }),
+      setDoc(doc(adminDb, `moderationActions/${'d'.repeat(64)}`), {
+        actorUid: hostUid,
+        reason: 'Private moderation reason',
+      }),
+      setDoc(doc(adminDb, `auditLogs/${'e'.repeat(64)}`), {
+        actorUid: hostUid,
+        reason: 'Private audit reason',
+      }),
+      setDoc(doc(adminDb, `memberDiscoverySettings/${hostUid}`), {
+        uid: hostUid,
+        enabled: true,
+      }),
+      setDoc(doc(adminDb, `publicMemberDiscovery/${hostUid}`), {
+        uid: hostUid,
+        optedIn: true,
+        displayName: 'Private until accessed through trusted search',
+        username: 'moderation_rules_host',
+      }),
+    ]);
+  });
+
+  await assertFails(updateDoc(doc(hostDb, 'listings/moderation-rules-draft'), {
+    title: 'Updated listing title',
+    updatedAt: serverTimestamp(),
+  }));
+  for (const path of [
+    `staffRoles/${hostUid}`,
+    `userRestrictions/${hostUid}/items/${hostingRestrictionId}`,
+    `reports/${'b'.repeat(64)}`,
+    `moderationCases/${'c'.repeat(64)}`,
+    `moderationActions/${'d'.repeat(64)}`,
+    `auditLogs/${'e'.repeat(64)}`,
+    `memberDiscoverySettings/${hostUid}`,
+    `publicMemberDiscovery/${hostUid}`,
+  ]) {
+    await assertFails(getDoc(doc(hostDb, path)));
+    await assertFails(updateDoc(doc(hostDb, path), { role: 'SUPER_ADMIN', status: 'active' }));
+    await assertFails(deleteDoc(doc(hostDb, path)));
+  }
+
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), `userRestrictions/${hostUid}/items/${'f'.repeat(64)}`), {
+      uid: hostUid,
+      scope: 'HOSTING',
+      status: 'active',
+      restrictionId: 'f'.repeat(64),
+      expiresAt: Timestamp.fromMillis(Date.now() - 60_000),
+    });
+    await setDoc(doc(context.firestore(), `userRestrictions/${hostUid}`), {
+      uid: hostUid,
+      activeScopes: {
+        HOSTING: {
+          restrictionId: 'f'.repeat(64),
+          expiresAt: Timestamp.fromMillis(Date.now() - 60_000),
+        },
+      },
+    });
+  });
+  await assertSucceeds(updateDoc(doc(hostDb, 'listings/moderation-rules-draft'), {
+    title: 'Updated listing title',
+    updatedAt: serverTimestamp(),
+  }));
 });

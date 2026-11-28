@@ -1,0 +1,191 @@
+import { Injectable, inject } from '@angular/core';
+import { FirebaseApp } from '@angular/fire/app';
+import { environment } from '../../../environments/environment';
+import {
+  MemberDiscoveryFilters,
+  MemberDiscoveryPage,
+  AppealableDecision,
+  ModerationAppeal,
+  ModerationAppealReviewSummary,
+  ModerationAppealSummary,
+  ReporterReport,
+  RestrictionScope,
+  TrustReportInput,
+  TrustSafetyAccess,
+  TrustSafetyCase,
+  TrustSafetyCaseSummary,
+} from '../models/trust-safety.model';
+
+@Injectable({ providedIn: 'root' })
+export class TrustSafetyService {
+  private readonly app = inject(FirebaseApp);
+  private functions?: ReturnType<typeof import('firebase/functions').getFunctions>;
+
+  submitReport(input: TrustReportInput): Promise<{ reportId: string; caseId: string; status: string }> {
+    return this.call('submitTrustReport', input);
+  }
+
+  listReports(cursor: string | null): Promise<{ items: ReporterReport[]; nextCursor: string | null }> {
+    return this.call('listMyTrustReports', { cursor });
+  }
+
+  getStaffAccess(): Promise<TrustSafetyAccess> {
+    return this.call('getTrustSafetyAccess', {});
+  }
+
+  listStaffRoles(cursor: string | null): Promise<{
+    items: { uid: string; role: NonNullable<TrustSafetyAccess['role']>; assignedAt: string | null }[];
+    nextCursor: string | null;
+  }> {
+    return this.call('listStaffRoles', { cursor });
+  }
+
+  setStaffRole(input: {
+    targetUid: string;
+    role: TrustSafetyAccess['role'];
+    reason: string;
+    idempotencyKey: string;
+  }): Promise<{ changed: boolean; role: TrustSafetyAccess['role'] }> {
+    return this.call('setStaffRole', input);
+  }
+
+  setCaseLegalHold(input: {
+    caseId: string;
+    held: boolean;
+    reason: string;
+    idempotencyKey: string;
+  }): Promise<{ caseId: string; held: boolean }> {
+    return this.call('setModerationCaseLegalHold', input);
+  }
+
+  listCases(
+    cursor: string | null,
+    status?: string,
+  ): Promise<{ items: TrustSafetyCaseSummary[]; nextCursor: string | null }> {
+    return this.call('listModerationCases', { cursor, ...(status ? { status } : {}) });
+  }
+
+  getCase(caseId: string): Promise<TrustSafetyCase> {
+    return this.call('getModerationCase', { caseId });
+  }
+
+  updateCase(input: {
+    caseId: string;
+    status: string;
+    assignTo?: string;
+    resolution?: 'substantiated' | 'unsubstantiated';
+  }): Promise<{ caseId: string; status: string; assignedTo: string }> {
+    return this.call('updateModerationCase', input);
+  }
+
+  addCaseNote(caseId: string, note: string): Promise<{ noteId: string }> {
+    return this.call('addModerationCaseNote', { caseId, note });
+  }
+
+  applyRestriction(input: {
+    targetUid: string;
+    scope: RestrictionScope;
+    level: 1 | 2 | 3 | 4 | 5;
+    reason: string;
+    caseId: string;
+    idempotencyKey: string;
+  }): Promise<{ actionId: string; restrictionId: string | null }> {
+    return this.call('applyModerationRestriction', input);
+  }
+
+  revokeRestriction(input: {
+    targetUid: string;
+    scope: RestrictionScope;
+    restrictionId: string;
+    reason: string;
+    caseId: string;
+    idempotencyKey: string;
+  }): Promise<{ revoked: boolean }> {
+    return this.call('revokeModerationRestriction', input);
+  }
+
+  submitAppeal(input: {
+    decisionActionId: string;
+    reason: string;
+    idempotencyKey: string;
+  }): Promise<{ appealId: string; status: string }> {
+    return this.call('submitModerationAppeal', input);
+  }
+
+  listAppeals(cursor: string | null): Promise<{
+    items: ModerationAppealSummary[];
+    nextCursor: string | null;
+  }> {
+    return this.call('listMyModerationAppeals', { cursor });
+  }
+
+  listAppealableDecisions(cursor: string | null): Promise<{
+    items: AppealableDecision[];
+    nextCursor: string | null;
+  }> {
+    return this.call('listMyAppealableDecisions', { cursor });
+  }
+
+  getAppeal(appealId: string): Promise<ModerationAppeal> {
+    return this.call('getMyModerationAppeal', { appealId });
+  }
+
+  listAppealsForReview(cursor: string | null): Promise<{
+    items: ModerationAppealReviewSummary[];
+    nextCursor: string | null;
+  }> {
+    return this.call('listAppealsForReview', { cursor });
+  }
+
+  claimAppeal(appealId: string): Promise<{ appealId: string; status: string }> {
+    return this.call('claimAppealForReview', { appealId });
+  }
+
+  decideAppeal(input: {
+    appealId: string;
+    outcome: 'upheld' | 'overturned' | 'modified';
+    level?: number;
+    reason: string;
+    idempotencyKey: string;
+  }): Promise<{ appealId: string; outcome: string; replacementRestrictionId: string | null }> {
+    return this.call('decideModerationAppeal', input);
+  }
+
+  setDiscoveryConsent(enabled: boolean, idempotencyKey: string): Promise<{ enabled: boolean }> {
+    return this.call('setMemberDiscoveryConsent', { enabled, idempotencyKey });
+  }
+
+  getDiscoveryConsent(): Promise<{ enabled: boolean }> {
+    return this.call('getMemberDiscoveryConsent', {});
+  }
+
+  searchMembers(
+    filters: MemberDiscoveryFilters,
+    pageSize: number,
+    cursor: string | null,
+  ): Promise<MemberDiscoveryPage> {
+    return this.call('searchDiscoverableMembers', { filters, pageSize, cursor });
+  }
+
+  errorMessage(error: unknown): string {
+    return error instanceof Error && error.message.trim()
+      ? error.message
+      : 'Something went wrong. Please try again.';
+  }
+
+  private async call<Input, Output>(name: string, input: Input): Promise<Output> {
+    const { sdk, functions } = await this.getFunctions();
+    return (await sdk.httpsCallable<Input, Output>(functions, name)(input)).data;
+  }
+
+  private async getFunctions() {
+    const sdk = await import('firebase/functions');
+    if (!this.functions) {
+      this.functions = sdk.getFunctions(this.app, 'us-central1');
+      if (environment.useEmulators) {
+        sdk.connectFunctionsEmulator(this.functions, '127.0.0.1', 5001);
+      }
+    }
+    return { sdk, functions: this.functions };
+  }
+}

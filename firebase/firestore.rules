@@ -2,9 +2,45 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    function activeConversationAccount(uid) {
+    function summaryHasActiveRestriction(summary, uid, scope) {
+      let scopes = summary != null && summary.uid == uid ? summary.activeScopes : null;
+      let restriction = scopes != null && scope in scopes ? scopes[scope] : null;
+      return restriction != null
+        && (!('expiresAt' in restriction)
+          || restriction.expiresAt == null
+          || !(restriction.expiresAt is timestamp)
+          || restriction.expiresAt > request.time);
+    }
+
+    function activeRestriction(uid, scope) {
+      let summaryPath = /databases/$(database)/documents/userRestrictions/$(uid);
+      let summary = exists(summaryPath) ? get(summaryPath).data : null;
+      return summaryHasActiveRestriction(summary, uid, scope);
+    }
+
+    function eligibleAccount(uid) {
       let userPath = /databases/$(database)/documents/users/$(uid);
-      return exists(userPath) && get(userPath).data.accountStatus == 'active';
+      let user = exists(userPath) ? get(userPath).data : null;
+      let restrictionPath = /databases/$(database)/documents/userRestrictions/$(uid);
+      let restrictions = exists(restrictionPath) ? get(restrictionPath).data : null;
+      return user != null
+        && user.accountStatus == 'active'
+        && !summaryHasActiveRestriction(restrictions, uid, 'FULL_ACCOUNT');
+    }
+
+    function eligibleHostAccount(uid) {
+      let userPath = /databases/$(database)/documents/users/$(uid);
+      let user = exists(userPath) ? get(userPath).data : null;
+      let restrictionPath = /databases/$(database)/documents/userRestrictions/$(uid);
+      let restrictions = exists(restrictionPath) ? get(restrictionPath).data : null;
+      return user != null
+        && user.accountStatus == 'active'
+        && !summaryHasActiveRestriction(restrictions, uid, 'FULL_ACCOUNT')
+        && !summaryHasActiveRestriction(restrictions, uid, 'HOSTING');
+    }
+
+    function activeConversationAccount(uid) {
+      return eligibleAccount(uid) && !activeRestriction(uid, 'MESSAGING');
     }
 
     function currentConversationHostConsent(hostUid) {
@@ -28,8 +64,6 @@ service cloud.firestore {
     function canReadConversation(conversationId) {
       let conversationPath = /databases/$(database)/documents/conversations/$(conversationId);
       let conversation = exists(conversationPath) ? get(conversationPath).data : null;
-      let requestPath = /databases/$(database)/documents/hostingRequests/$(conversationId);
-      let hostingRequest = exists(requestPath) ? get(requestPath).data : null;
       return request.auth != null
         && request.auth.token.email_verified == true
         && conversation != null
@@ -42,10 +76,6 @@ service cloud.firestore {
         && conversation.participantUids[0] == conversation.hostUid
         && conversation.participantUids[1] == conversation.travellerUid
         && request.auth.uid in conversation.participantUids
-        && hostingRequest != null
-        && hostingRequest.hostUid == conversation.hostUid
-        && hostingRequest.travellerUid == conversation.travellerUid
-        && hostingRequest.listingId == conversation.listingId
         && activeConversationAccount(conversation.hostUid)
         && activeConversationAccount(conversation.travellerUid)
         && currentConversationHostConsent(conversation.hostUid)
@@ -170,6 +200,7 @@ service cloud.firestore {
       allow update: if isOwner()
         && isVerified()
         && resource.data.accountStatus == 'active'
+        && !activeRestriction(userId, 'FULL_ACCOUNT')
         && validProfileUpdate();
       allow delete: if false;
     }
@@ -289,7 +320,7 @@ service cloud.firestore {
       allow list: if false;
       allow create: if isOwner()
         && request.auth.token.email_verified == true
-        && hasActiveAccount()
+        && eligibleHostAccount(hostUid)
         && hasCurrentHostConsent()
         && validHostProfile(request.resource.data)
         && request.resource.data.visibility == 'private'
@@ -297,7 +328,7 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
       allow update: if isOwner()
         && request.auth.token.email_verified == true
-        && hasActiveAccount()
+        && eligibleHostAccount(hostUid)
         && validHostProfile(request.resource.data)
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.createdAt == resource.data.createdAt
@@ -392,8 +423,7 @@ service cloud.firestore {
 
       function validHouseRuleAt(houseRules, index) {
         return houseRules.size() <= index
-          || (houseRules[index] is string
-            && houseRules[index].matches('(?s)^.{5,200}$'));
+          || houseRules[index].matches('(?s)^.{5,200}$');
       }
 
       function validOptionalTimestamp(listing, field) {
@@ -592,12 +622,13 @@ service cloud.firestore {
       allow get: if request.auth != null && isOwner();
       allow list: if isOwner();
       allow create: if request.auth != null
-        && hasActiveAccount(request.auth.uid)
+        && eligibleHostAccount(request.auth.uid)
         && hasCurrentHostConsent(request.auth.uid)
         && exists(/databases/$(database)/documents/hostProfiles/$(request.auth.uid))
         && validNewDraft();
       allow update: if request.auth != null
         && isOwner()
+        && eligibleHostAccount(request.auth.uid)
         && resource.data.status == 'draft'
         && validDraftUpdate();
       allow delete: if false;
@@ -605,6 +636,7 @@ service cloud.firestore {
 
     match /hostingRequests/{requestId} {
       allow read: if request.auth != null
+        && eligibleAccount(request.auth.uid)
         && (resource.data.travellerUid == request.auth.uid
           || resource.data.hostUid == request.auth.uid);
       allow write: if false;
@@ -623,17 +655,21 @@ service cloud.firestore {
 
     match /notifications/{notificationId} {
       allow get, list: if request.auth != null
+        && eligibleAccount(request.auth.uid)
         && resource.data.recipientUid == request.auth.uid;
       allow create, update, delete: if false;
     }
 
     match /notificationCounts/{userId} {
-      allow get: if request.auth != null && request.auth.uid == userId;
+      allow get: if request.auth != null
+        && request.auth.uid == userId
+        && eligibleAccount(userId);
       allow list, create, update, delete: if false;
     }
 
     match /stayReviews/{reviewId} {
       allow get, list: if request.auth != null
+        && eligibleAccount(request.auth.uid)
         && resource.data.authorUid == request.auth.uid;
       allow create, update, delete: if false;
     }
@@ -692,9 +728,60 @@ service cloud.firestore {
         && resource.data.keys().hasOnly(['reporterUid', 'status', 'createdAt'])
         && resource.data.keys().hasAll(['reporterUid', 'status', 'createdAt'])
         && resource.data.reporterUid == request.auth.uid
-        && resource.data.status == 'submitted'
+        && resource.data.status in ['submitted', 'under_review', 'resolved', 'closed']
         && resource.data.createdAt is timestamp;
       allow list, create, update, delete: if false;
+    }
+
+    match /staffRoles/{uid} {
+      allow read, write: if false;
+    }
+
+    match /staffRoleOperations/{operationId} {
+      allow read, write: if false;
+    }
+
+    match /moderationOperations/{operationId} {
+      allow read, write: if false;
+    }
+
+    match /moderationActions/{actionId} {
+      allow read, write: if false;
+    }
+
+    match /moderationCases/{caseId} {
+      allow read, write: if false;
+
+      match /{subcollection}/{documentId} {
+        allow read, write: if false;
+      }
+    }
+
+    match /userRestrictions/{uid} {
+      allow read, write: if false;
+
+      match /items/{restrictionId} {
+        allow read, write: if false;
+      }
+    }
+
+    match /auditLogs/{auditId} {
+      allow read, write: if false;
+    }
+
+    match /memberDiscoverySettings/{uid} {
+      allow read, write: if false;
+      match /events/{eventId} {
+        allow read, write: if false;
+      }
+    }
+
+    match /publicMemberDiscovery/{uid} {
+      allow read, write: if false;
+    }
+
+    match /discoveryConsentOperations/{operationId} {
+      allow read, write: if false;
     }
 
     match /{document=**} {

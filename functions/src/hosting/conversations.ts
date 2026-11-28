@@ -4,6 +4,11 @@ import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https
 import { HOST_PARTICIPATION_TERMS_DIGEST, HOST_PARTICIPATION_TERMS_VERSION } from './host-participation.js';
 import { isSafePublicText } from './public-listings.js';
 import { readBlockRelationship } from '../trust/blocking.js';
+import {
+  assertEligible,
+  assertEligibleOutsideTransaction,
+  summaryHasActiveRestriction,
+} from '../trust-safety/policy.js';
 
 const options = { region: 'us-central1', enforceAppCheck: process.env['FUNCTIONS_EMULATOR'] !== 'true' };
 const idPattern = /^[a-f0-9]{64}$/;
@@ -263,6 +268,10 @@ export async function getOrCreateConversation(
           || !eligibleTraveller(actorDoc)) {
         throw new HttpsError('failed-precondition', 'The conversation participants are not currently eligible.');
       }
+      await Promise.all([
+        assertEligible(tx, db, participants.hostUid, 'MESSAGING'),
+        assertEligible(tx, db, participants.travellerUid, 'MESSAGING'),
+      ]);
       const relationship = await readBlockRelationship(
         tx,
         db,
@@ -369,6 +378,10 @@ export async function sendMessage(
         || !eligibleParticipants(participants.hostUid, host, traveller, consent, lock)) {
       throw new HttpsError('failed-precondition', 'The conversation participants are not currently eligible.');
     }
+    await Promise.all([
+      assertEligible(tx, db, participants.hostUid, 'MESSAGING'),
+      assertEligible(tx, db, participants.travellerUid, 'MESSAGING'),
+    ]);
     if (existingMessage.exists) {
       const existing = existingMessage.data();
       if (existing?.['senderUid'] !== uid || existing['text'] !== text
@@ -422,6 +435,7 @@ export async function listParticipantConversations(
   const input = inputObject(request.data, ['cursor']);
   const cursor = await resolveConversationCursor(input['cursor'], uid, db);
   const actor = await db.doc(`users/${uid}`).get();
+  await assertEligibleOutsideTransaction(db, uid, 'MESSAGING');
   if (!eligibleTraveller(actor)) {
     throw new HttpsError('failed-precondition', 'Your account cannot access conversations.');
   }
@@ -453,12 +467,19 @@ export async function listParticipantConversations(
     }
     return hostUid === uid ? travellerUid : hostUid;
   }))];
-  const relatedProfiles = relatedUids.length
-    ? await db.getAll(...relatedUids.map((relatedUid) => db.doc(`users/${relatedUid}`)))
-    : [];
+  const [relatedProfiles, relatedRestrictions] = relatedUids.length
+    ? await Promise.all([
+      db.getAll(...relatedUids.map((relatedUid) => db.doc(`users/${relatedUid}`))),
+      db.getAll(...relatedUids.map((relatedUid) => db.doc(`userRestrictions/${relatedUid}`))),
+    ])
+    : [[], []];
   const profiles = new Map(
     [actor, ...relatedProfiles].map((profile) => [profile.id, profile]),
   );
+  const restrictions = new Map(relatedUids.map((relatedUid, index) => [
+    relatedUid,
+    relatedRestrictions[index],
+  ]));
   const hostUids = [...new Set(docs.map((doc) => doc.data()['hostUid'] as string))];
   const [consentDocs, lockDocs] = hostUids.length
     ? await Promise.all([
@@ -481,6 +502,10 @@ export async function listParticipantConversations(
     const consent = consents.get(hostUid);
     const lock = locks.get(hostUid);
     return host && traveller && consent && lock
+      && !summaryHasActiveRestriction(restrictions.get(hostUid)?.data(), hostUid, 'FULL_ACCOUNT')
+      && !summaryHasActiveRestriction(restrictions.get(hostUid)?.data(), hostUid, 'MESSAGING')
+      && !summaryHasActiveRestriction(restrictions.get(travellerUid)?.data(), travellerUid, 'FULL_ACCOUNT')
+      && !summaryHasActiveRestriction(restrictions.get(travellerUid)?.data(), travellerUid, 'MESSAGING')
       && eligibleParticipants(hostUid, host, traveller, consent, lock);
   });
   const items = eligibleDocs.map((doc) => {
@@ -548,6 +573,10 @@ export async function markRead(request: CallableRequest<unknown>, db: FirebaseFi
     if (!eligibleParticipants(participants.hostUid, host, traveller, consent, lock)) {
       throw new HttpsError('failed-precondition', 'The conversation participants are not currently eligible.');
     }
+    await Promise.all([
+      assertEligible(tx, db, participants.hostUid, 'MESSAGING'),
+      assertEligible(tx, db, participants.travellerUid, 'MESSAGING'),
+    ]);
     const unreadByUid = data['unreadByUid'];
     if (!unreadByUid || typeof unreadByUid !== 'object'
         || !Number.isInteger(unreadByUid[uid]) || unreadByUid[uid] < 0) {

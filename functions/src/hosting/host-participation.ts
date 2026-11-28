@@ -10,6 +10,7 @@ import {
   onCall,
 } from 'firebase-functions/v2/https';
 import { pausePublishedListings } from './listing-state.js';
+import { assertEligible } from '../trust-safety/policy.js';
 
 export const HOST_PARTICIPATION_TERMS_VERSION = 'host-participation-v1';
 const TERMS_TEXT =
@@ -106,6 +107,7 @@ export async function recordParticipationEvent(
       && !(accountStatus === 'suspended' && eventType === 'withdrawn'))) {
       throw new HttpsError('failed-precondition', 'This account cannot manage hosting consent.');
     }
+    if (eventType === 'accepted') await assertEligible(transaction, db, uid, 'HOSTING');
     if (eventType === 'accepted' && hasActiveWithdrawalLock(lockSnapshot.data())) {
       throw new HttpsError(
         'failed-precondition',

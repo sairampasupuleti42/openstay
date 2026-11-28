@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { FieldPath, FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
+import { assertEligibleOutsideTransaction } from '../trust-safety/policy.js';
 
 const region = 'us-central1';
 const options = { region, enforceAppCheck: process.env['FUNCTIONS_EMULATOR'] !== 'true' };
@@ -341,9 +342,7 @@ export async function processMessageNotification(
 
 async function activeCaller(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore): Promise<string> {
   const uid = caller(request);
-  if ((await db.doc(`users/${uid}`).get()).data()?.['accountStatus'] !== 'active') {
-    throw new HttpsError('failed-precondition', 'Your account cannot access notifications.');
-  }
+  await assertEligibleOutsideTransaction(db, uid, 'FULL_ACCOUNT');
   return uid;
 }
 
