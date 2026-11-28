@@ -6,6 +6,7 @@
     "start": "ng serve",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
+    "deploy": "npm run build && firebase deploy --only hosting,functions,firestore:rules,firestore:indexes",
     "test": "ng test --isolate",
     "test:rules": "firebase emulators:exec --only firestore --project demo-openstay \"node --test --test-concurrency=1 firebase/firestore.rules.test.mjs\"",
     "test:hosting": "npm --prefix functions run build && firebase emulators:exec --only firestore --project demo-openstay \"node --test --test-concurrency=1 functions/test/host-participation.test.mjs functions/test/listing-lifecycle.test.mjs functions/test/public-listings.test.mjs functions/test/hosting-requests.test.mjs functions/test/conversations.test.mjs functions/test/notifications.test.mjs functions/test/stay-completion.test.mjs functions/test/trust-foundations.test.mjs functions/test/trust-safety-policy.test.mjs functions/test/trust-safety-reports.test.mjs functions/test/trust-safety-appeals.test.mjs functions/test/trust-safety-discovery.test.mjs functions/test/trust-safety-retention.test.mjs\"",
