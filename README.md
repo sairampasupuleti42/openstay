@@ -16,9 +16,11 @@ M4.1 hosting requests, M4.2 host decisions and stays, M4.3 messaging and
 notifications, and M5.1 mutual stay completion and reviews. The request remains
 the authoritative stay record; separate bookings and availability calendars
 are not implemented. M5.2 adds participant blocking and private trust-feature
-foundations. Identity verification and report intake are unavailable; Openstay
-does not claim to verify identities or provide a staffed safety-response
-service.
+foundations. M5.3 adds private report intake, moderation, appeals, and staff
+authorization. Identity verification remains unavailable, and reports are not
+an emergency response service. See
+[M5.3 trust and safety policy and operations](docs/m5.3-trust-safety-architecture.md)
+for the approved report cap and SUPER_ADMIN bootstrap procedure.
 
 ## Current implementation
 
@@ -115,9 +117,10 @@ and in the M3.3 implementation record.
 - **Content safety:** Screening is heuristic and host confirmation is a
   self-attestation, not proof of review or independent moderation. Implement
   and staff independent moderation and abuse-handling processes before public
-  launch; sensitive or harmful text can still evade screening. M5.2 does not
-  provide report intake; reports are not an operational safety service until
-  M5.3 provides authorized staff and resolution workflows.
+  launch; sensitive or harmful text can still evade screening. M5.3 provides
+  report intake and resolution workflows, but does not provide an emergency
+  response service. Operational activation requires the documented staff
+  provisioning and coverage prerequisites.
 - **Discovery and future features:** Initial discovery supports exact country
   and city, accommodation type, and minimum guest filters with bounded
   pagination. Acceptance prevents overlapping confirmed stays, but there is
@@ -128,9 +131,9 @@ and in the M3.3 implementation record.
   anonymous ratings; optional review notes are private to the author. Review
   moderation and dispute resolution remain deferred to later safety work.
   M5.2 blocking prevents future interactions, preserves existing history, and
-  does not cancel accepted stays. Verification provider integration and
-  operational report handling are deferred; staff authorization remains M5.3
-  scope.
+  does not cancel accepted stays. Verification provider integration remains
+  deferred. M5.3 report handling and staff authorization are documented in
+  [the M5.3 trust and safety policy](docs/m5.3-trust-safety-architecture.md).
 - **Development deployment (2026-11-27):** Hosting, Firestore rules, and index
   definitions were deployed to `open-stay`; the listed composite indexes
   report `READY`. Functions deployment previously failed because required APIs

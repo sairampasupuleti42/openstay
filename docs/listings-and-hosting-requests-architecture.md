@@ -396,33 +396,35 @@ confirmed subcollection; its scale limitation is unchanged.
 
 ## M5.2 trust, verification foundations, and blocking
 
-M5.2 implements participant blocking and privacy boundaries for future trust
-features. It does not implement a public feed, member directory, staff console,
-staff registration, report intake, investigation, appeals, or an operational
-safety-response service. Staff authorization and moderation workflows remain
-M5.3 scope.
+M5.2 implemented participant blocking and privacy boundaries for future trust
+features. Its report schemas and deny-by-default rules did not provide report
+intake or operational safety response. M5.3 adds staff authorization,
+moderation, reports, and appeals; its approved report policy and trusted
+administrator provisioning procedure are documented in
+[M5.3 trust and safety architecture](./m5.3-trust-safety-architecture.md).
+This does not constitute an emergency response service.
 
 ### Identity-verification and report schemas
 
 `functions/src/trust/models.ts` defines provider-neutral TypeScript shapes for
 `verificationCases/{caseId}` and `verificationEvents/{eventId}`. These are
-schema and integration-boundary types only: M5.2 does not create records,
+schema and integration-boundary types only: M5.2 did not create records,
 accept verification requests, record provider outcomes, approve cases, or
-display verification status. No client-supplied state is trusted. Provider
-integration is deferred pending explicit approval of the provider, data
-processing, security, and retention terms. No identity documents, ID numbers,
-facial images, provider callbacks, or unnecessary sensitive attributes are
-collected or stored. A legacy `users/{uid}.verificationStatus` field may remain
-for profile-schema compatibility, but it is not evidence of verification and
-is never used as a badge or public trust claim.
+display verification status. M5.3 does not add identity verification.
+Provider integration is deferred pending explicit approval of the provider,
+data processing, security, and retention terms. No identity documents, ID
+numbers, facial images, provider callbacks, or unnecessary sensitive
+attributes are collected or stored. A legacy `users/{uid}.verificationStatus`
+field may remain for profile-schema compatibility, but it is not evidence of
+verification and is never used as a badge or public trust claim.
 
 The same file defines private report and reporter-status projection types for
-`reports/{reportId}` and `reportStatuses/{reportId}`. These types do not
-constitute an intake workflow: M5.2 has no report-submission callable or UI,
-target-validation policy, categories, duplicate handling, or rate limit.
-Report intake stays unavailable until M5.3 provides authorized, staffed
-resolution. Reports are not monitored or resolved by this release, and
-Openstay does not provide an emergency response service.
+`reports/{reportId}` and `reportStatuses/{reportId}`. M5.2 had no
+report-submission callable or UI. M5.3 adds report intake, target validation,
+categories, duplicate detection, a server-enforced rolling limit, and staff
+resolution workflows. See the [M5.3 trust and safety architecture](./m5.3-trust-safety-architecture.md)
+for the approved five-report policy, override audit, and operational
+prerequisites. Reports are not an emergency response service.
 
 Firestore Rules deny all client reads and writes to verification cases,
 verification events, and full report records. A `reportStatuses/{reportId}`
@@ -657,9 +659,9 @@ the asynchronous pause worker.
   Firestore rule behavior remains covered by
   `firebase/firestore.rules.test.mjs`.
 - Photo uploads, photo readiness requirements, date availability, message
-  edits/attachments, staff moderation and authorization, report intake and
-  resolution, verification workflows, retention jobs and payments remain
-  deferred.
+  edits/attachments, identity-verification workflows, and payments remain
+  deferred. M5.3 staff moderation, report intake, and resolution are
+  documented in the [M5.3 trust and safety architecture](./m5.3-trust-safety-architecture.md).
   The current M3.3.1 schema has no photo fields, so publication validates the
   existing listing fields and does not require photos.
 - Pausing is asynchronous; public reads are denied while the account is

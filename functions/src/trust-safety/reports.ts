@@ -43,6 +43,8 @@ const uidPattern = /^[^/]{1,128}$/;
 const idPattern = /^[a-f0-9]{64}$/;
 const idempotencyPattern = /^[A-Za-z0-9_-]{16,128}$/;
 const pageSize = 25;
+const reportRateWindowMs = 24 * 60 * 60 * 1000;
+const maxReportsPerWindow = 5;
 
 export const submitTrustReport = onCall(callableOptions, (request) =>
   submitReport(request, getFirestore()));
@@ -115,30 +117,107 @@ export async function submitReport(
   const reporterUid = caller(request);
   const input = inputObject(request.data, [
     'targetType', 'targetId', 'category', 'description', 'idempotencyKey',
+    'rateLimitOverrideReason',
   ]);
   const { targetType, targetId, category, description, idempotencyKey } = input;
+  const overrideReason = input['rateLimitOverrideReason'];
   if (!selectedTargetType(targetType)
       || !text(targetId, 256)
       || !selectedCategory(category)
       || !text(description, 2000)
       || typeof idempotencyKey !== 'string'
-      || !idempotencyPattern.test(idempotencyKey)) {
+      || !idempotencyPattern.test(idempotencyKey)
+      || (overrideReason !== undefined && !text(overrideReason, 500))) {
     throw new HttpsError('invalid-argument', 'The report details are invalid.');
   }
+  const normalizedDescription = description.trim();
+  const normalizedOverrideReason = typeof overrideReason === 'string'
+    ? overrideReason.trim()
+    : undefined;
   const reportId = digest(`report\0${reporterUid}\0${idempotencyKey}`);
   const reportRef = db.doc(`reports/${reportId}`);
   const statusRef = db.doc(`reportStatuses/${reportId}`);
   const caseId = digest(`case\0${targetType}\0${targetId}`);
   const caseRef = db.doc(`moderationCases/${caseId}`);
+  const rateRef = db.doc(`reportRateLimits/${digest(reporterUid)}`);
+  const auditRef = db.doc(`auditLogs/${randomUUID()}`);
   return db.runTransaction(async (transaction) => {
-    const existingReport = await transaction.get(reportRef);
+    const [existingReport, rateSnapshot] = await Promise.all([
+      transaction.get(reportRef),
+      transaction.get(rateRef),
+    ]);
     if (existingReport.exists) {
       const saved = existingReport.data();
       if (saved?.['targetType'] !== targetType || saved?.['targetId'] !== targetId
-          || saved?.['category'] !== category || saved?.['description'] !== description.trim()) {
+          || saved?.['category'] !== category || saved?.['description'] !== normalizedDescription) {
         throw new HttpsError('already-exists', 'This report key was used for different details.');
       }
-      return { reportId, caseId, status: 'submitted' as const };
+      if (typeof saved['caseId'] !== 'string' || typeof saved['status'] !== 'string') {
+        throw new HttpsError('failed-precondition', 'This report is missing its case or status.');
+      }
+      return { reportId, caseId: saved['caseId'], status: saved['status'] };
+    }
+    const now = Timestamp.now();
+    const cutoff = Timestamp.fromMillis(now.toMillis() - reportRateWindowMs);
+    const duplicateQuery = db.collection('reports')
+      .where('reporterUid', '==', reporterUid)
+      .where('targetType', '==', targetType)
+      .where('targetId', '==', targetId)
+      .where('category', '==', category)
+      .where('createdAt', '>', cutoff);
+    const duplicateReports = await transaction.get(duplicateQuery);
+    const duplicate = duplicateReports.docs.find((doc) =>
+      doc.data()['description'] === normalizedDescription);
+    if (duplicate) {
+      const duplicateCaseId = duplicate.data()['caseId'];
+      if (typeof duplicateCaseId !== 'string') {
+        throw new HttpsError('failed-precondition', 'This duplicate report is missing its case link.');
+      }
+      const duplicateStatus = duplicate.data()['status'];
+      if (typeof duplicateStatus !== 'string') {
+        throw new HttpsError('failed-precondition', 'This duplicate report is missing its status.');
+      }
+      return {
+        reportId: duplicate.id,
+        caseId: duplicateCaseId,
+        status: duplicateStatus,
+      };
+    }
+
+    let reportTimestamps: Timestamp[];
+    if (rateSnapshot.exists) {
+      const savedTimestamps = rateSnapshot.data()?.['reportTimestamps'];
+      if (!Array.isArray(savedTimestamps)
+          || !savedTimestamps.every((value) => value instanceof Timestamp)) {
+        throw new HttpsError('failed-precondition', 'The report limit state requires attention.');
+      }
+      reportTimestamps = savedTimestamps.filter((value: Timestamp) =>
+        value.toMillis() > cutoff.toMillis());
+    } else {
+      const recentReports = await transaction.get(db.collection('reports')
+        .where('reporterUid', '==', reporterUid)
+        .where('createdAt', '>', cutoff)
+        .orderBy('createdAt', 'desc')
+        .limit(maxReportsPerWindow));
+      reportTimestamps = recentReports.docs
+        .map((doc) => doc.data()['createdAt'])
+        .filter((value): value is Timestamp => value instanceof Timestamp);
+    }
+
+    let overrideRole: string | null = null;
+    if (overrideReason !== undefined) {
+      overrideRole = await assertStaffPermission(
+        transaction,
+        db,
+        reporterUid,
+        'staff.manage',
+      );
+      if (overrideRole !== 'SUPER_ADMIN') {
+        throw new HttpsError('permission-denied', 'Only a super administrator can override report limits.');
+      }
+    }
+    if (reportTimestamps.length >= maxReportsPerWindow && overrideRole === null) {
+      throw new HttpsError('resource-exhausted', 'You have reached the report limit. Please try again later.');
     }
     const target = await resolveReportTarget(
       transaction,
@@ -149,7 +228,6 @@ export async function submitReport(
     );
     if (!target) throw new HttpsError('not-found', 'This report target is unavailable.');
     const existingCase = await transaction.get(caseRef);
-    const now = Timestamp.now();
     transaction.create(reportRef, {
       reportId,
       reporterUid,
@@ -157,7 +235,7 @@ export async function submitReport(
       targetId,
       targetUid: target.targetUid,
       category,
-      description: description.trim(),
+      description: normalizedDescription,
       caseId,
       status: 'submitted',
       createdAt: now,
@@ -200,6 +278,27 @@ export async function submitReport(
           retentionAt: null,
         } : {}),
         updatedAt: now,
+      });
+    }
+    transaction.set(rateRef, {
+      uidDigest: digest(reporterUid),
+      reportTimestamps: [...reportTimestamps, now]
+        .sort((left, right) => right.toMillis() - left.toMillis())
+        .slice(0, maxReportsPerWindow),
+      updatedAt: now,
+    });
+    if (overrideRole !== null) {
+      transaction.create(auditRef, {
+        auditId: auditRef.id,
+        actorUid: reporterUid,
+        action: 'report_rate_limit_overridden',
+        reportId,
+        caseId,
+        reason: normalizedOverrideReason,
+        createdAt: now,
+        retentionAt: Timestamp.fromMillis(
+          now.toMillis() + TRUST_SAFETY_POLICY.securityAuditRetentionDays * 86_400_000,
+        ),
       });
     }
     return { reportId, caseId, status: 'submitted' as const };

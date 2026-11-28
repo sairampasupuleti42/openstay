@@ -90,25 +90,187 @@ test('reports require eligible relationships, validate category, and idempotentl
   const first = await submitReport(call(reporterUid, reportInput), db);
   const retry = await submitReport(call(reporterUid, reportInput), db);
   assert.deepEqual(retry, first);
+  await Promise.all([
+    db.doc(`reports/${first.reportId}`).update({ status: 'under_review' }),
+    db.doc(`reportStatuses/${first.reportId}`).update({ status: 'under_review' }),
+  ]);
+  assert.deepEqual(await submitReport(call(reporterUid, reportInput), db), {
+    ...first,
+    status: 'under_review',
+  });
   const secondReport = await submitReport(call(reporterUid, {
     ...reportInput,
     idempotencyKey: 'report-user-duplicate-linked-01',
   }), db);
-  assert.equal(secondReport.caseId, first.caseId);
+  assert.deepEqual(secondReport, { ...first, status: 'under_review' });
   const caseData = (await db.doc(`moderationCases/${first.caseId}`).get()).data();
-  assert.equal(caseData.reportCount, 2);
+  assert.equal(caseData.reportCount, 1);
   assert.deepEqual(caseData.reporterUids, [reporterUid]);
   const reports = await db.collection('reports').where('caseId', '==', first.caseId).get();
-  assert.equal(reports.size, 2);
+  assert.equal(reports.size, 1);
   assert.ok(reports.docs.every((report) =>
     report.data().reporterUid === reporterUid
     && report.data().description === reportInput.description));
+  await submitReport(call(reporterUid, {
+    ...reportInput,
+    description: 'A new report with materially different details.',
+    idempotencyKey: 'report-user-distinct-followup-01',
+  }), db);
+  assert.equal((await db.doc(`moderationCases/${first.caseId}`).get()).data().reportCount, 2);
   const statuses = await listReporterReports(call(reporterUid, { cursor: null }), db);
   assert.equal(statuses.items.length, 2);
-  assert.ok(statuses.items.every((report) => report.status === 'submitted'));
+  assert.ok(statuses.items.some((report) => report.status === 'under_review'));
+  assert.ok(statuses.items.some((report) => report.status === 'submitted'));
   await assert.rejects(listReporterReports(call(outsiderUid, { cursor: statuses.items[0].reportId }), db), {
     code: 'invalid-argument',
   });
+});
+
+test('report submissions enforce the rolling 24-hour limit and preserve accepted reports', async () => {
+  const reporterUid = uid('rate-limited-reporter');
+  const targetUid = uid('rate-limited-target');
+  const listingId = id('rate-limited-listing');
+  await Promise.all([seedMember(reporterUid), seedMember(targetUid)]);
+  await seedRequest(targetUid, reporterUid, listingId);
+
+  const submission = (index, overrides = {}) => ({
+    targetType: 'user',
+    targetId: targetUid,
+    category: 'SAFETY',
+    description: `Distinct report details ${index}.`,
+    idempotencyKey: `report-rate-limit-submission-${String(index).padStart(2, '0')}`,
+    ...overrides,
+  });
+  const accepted = [];
+  for (let index = 1; index <= 5; index += 1) {
+    accepted.push(await submitReport(call(reporterUid, submission(index)), db));
+  }
+  const duplicate = await submitReport(call(reporterUid, {
+    ...submission(1),
+    idempotencyKey: 'report-rate-limit-duplicate-0001',
+  }), db);
+  assert.deepEqual(duplicate, accepted[0]);
+  await assert.rejects(submitReport(call(reporterUid, submission(6, {
+    rateLimitOverrideReason: 'Member-supplied override attempt.',
+  })), db), { code: 'permission-denied' });
+  await assert.rejects(submitReport(call(reporterUid, submission(6)), db), {
+    code: 'resource-exhausted',
+  });
+  assert.equal(await db.collection('reports').where('reporterUid', '==', reporterUid).count().get()
+    .then((snapshot) => snapshot.data().count), 5);
+
+  const old = Timestamp.fromMillis(Date.now() - 24 * 60 * 60 * 1000 - 1);
+  const rateLimitId = createHash('sha256').update(reporterUid).digest('hex');
+  await db.doc(`reportRateLimits/${rateLimitId}`).update({
+    reportTimestamps: Array(5).fill(old),
+  });
+  await Promise.all(accepted.map(({ reportId }) =>
+    db.doc(`reports/${reportId}`).update({ createdAt: old })));
+  const afterWindow = await submitReport(call(reporterUid, submission(6)), db);
+  assert.ok(afterWindow.reportId);
+  assert.equal(await db.collection('reports').where('reporterUid', '==', reporterUid).count().get()
+    .then((snapshot) => snapshot.data().count), 6);
+});
+
+test('first use counts recent pre-existing reports without changing them', async () => {
+  const reporterUid = uid('existing-report-reporter');
+  const targetUid = uid('existing-report-target');
+  const listingId = id('existing-report-listing');
+  const caseId = id('existing-report-case');
+  await Promise.all([seedMember(reporterUid), seedMember(targetUid)]);
+  await seedRequest(targetUid, reporterUid, listingId);
+  const existingReports = Array.from({ length: 5 }, (_, index) => {
+    const reportId = id(`pre-existing-report-${index}`);
+    return {
+      reportId,
+      reporterUid,
+      targetType: 'user',
+      targetId: targetUid,
+      category: 'SAFETY',
+      description: `Existing distinct report ${index}.`,
+      caseId,
+      status: 'submitted',
+      createdAt: Timestamp.fromMillis(Date.now() - index * 1000),
+      retentionAt: null,
+    };
+  });
+  await Promise.all(existingReports.map((report) =>
+    db.doc(`reports/${report.reportId}`).set(report)));
+
+  await assert.rejects(submitReport(call(reporterUid, {
+    targetType: 'user',
+    targetId: targetUid,
+    category: 'SAFETY',
+    description: 'A new report beyond the approved limit.',
+    idempotencyKey: 'report-existing-limit-rejection-01',
+  }), db), { code: 'resource-exhausted' });
+  const remaining = await db.collection('reports').where('reporterUid', '==', reporterUid).get();
+  assert.equal(remaining.size, 5);
+  assert.ok(remaining.docs.every((doc) =>
+    doc.data().status === 'submitted' && doc.data().retentionAt === null));
+  assert.equal((await db.doc(`reportRateLimits/${createHash('sha256')
+    .update(reporterUid).digest('hex')}`).get()).exists, false);
+});
+
+test('SUPER_ADMIN report-limit overrides require a reason and create an audit record', async () => {
+  const reporterUid = uid('override-super-admin');
+  const targetUid = uid('override-target');
+  const listingId = id('override-listing');
+  await Promise.all([
+    seedMember(reporterUid, 'SUPER_ADMIN'),
+    seedMember(targetUid),
+  ]);
+  await seedRequest(targetUid, reporterUid, listingId);
+
+  const submission = (index, overrides = {}) => ({
+    targetType: 'user',
+    targetId: targetUid,
+    category: 'SAFETY',
+    description: `Override test report ${index}.`,
+    idempotencyKey: `report-override-submission-${String(index).padStart(2, '0')}`,
+    ...overrides,
+  });
+  for (let index = 1; index <= 5; index += 1) {
+    await submitReport(call(reporterUid, submission(index)), db);
+  }
+  await assert.rejects(submitReport(call(reporterUid, submission(6)), db), {
+    code: 'resource-exhausted',
+  });
+  const overridden = await submitReport(call(reporterUid, submission(6, {
+    rateLimitOverrideReason: 'Documented emergency review exception.',
+  })), db);
+  const audits = await db.collection('auditLogs')
+    .where('actorUid', '==', reporterUid)
+    .where('action', '==', 'report_rate_limit_overridden')
+    .get();
+  assert.equal(audits.size, 1);
+  assert.equal(audits.docs[0].data().reportId, overridden.reportId);
+  assert.equal(audits.docs[0].data().reason, 'Documented emergency review exception.');
+  assert.equal(await db.collection('reports').where('reporterUid', '==', reporterUid).count().get()
+    .then((snapshot) => snapshot.data().count), 6);
+});
+
+test('concurrent report submissions cannot exceed the member limit', async () => {
+  const reporterUid = uid('concurrent-rate-reporter');
+  const targetUid = uid('concurrent-rate-target');
+  const listingId = id('concurrent-rate-listing');
+  await Promise.all([seedMember(reporterUid), seedMember(targetUid)]);
+  await seedRequest(targetUid, reporterUid, listingId);
+
+  const attempts = Array.from({ length: 6 }, (_, index) => submitReport(call(reporterUid, {
+    targetType: 'user',
+    targetId: targetUid,
+    category: 'SAFETY',
+    description: `Concurrent report ${index + 1}.`,
+    idempotencyKey: `report-concurrent-limit-${String(index + 1).padStart(2, '0')}`,
+  }), db));
+  const outcomes = await Promise.allSettled(attempts);
+  assert.equal(outcomes.filter((result) => result.status === 'fulfilled').length, 5);
+  const rejected = outcomes.filter((result) => result.status === 'rejected');
+  assert.equal(rejected.length, 1);
+  assert.equal(rejected[0].reason.code, 'resource-exhausted');
+  assert.equal(await db.collection('reports').where('reporterUid', '==', reporterUid).count().get()
+    .then((snapshot) => snapshot.data().count), 5);
 });
 
 test('staff queues, case assignment and notes enforce current role and case independence', async () => {

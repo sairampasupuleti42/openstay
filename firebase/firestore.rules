@@ -722,6 +722,10 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    match /reportRateLimits/{uidDigest} {
+      allow read, write: if false;
+    }
+
     match /reportStatuses/{reportId} {
       allow get: if request.auth != null
         && request.auth.token.email_verified == true

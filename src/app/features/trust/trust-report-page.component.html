@@ -33,6 +33,21 @@
         <textarea matInput rows="5" maxlength="2000" formControlName="description"></textarea>
         <mat-hint align="end">{{ form.controls.description.value.length }}/2000</mat-hint>
       </mat-form-field>
+      @if (canOverrideRateLimit()) {
+        <mat-form-field appearance="outline">
+          <mat-label>SUPER_ADMIN override reason (optional)</mat-label>
+          <textarea matInput rows="3" maxlength="500" formControlName="rateLimitOverrideReason"></textarea>
+          <mat-hint>
+            Providing a reason requests an audited exception to the five-report limit.
+          </mat-hint>
+        </mat-form-field>
+      }
+      @if (staffAccessError()) {
+        <p class="muted" role="alert">
+          Staff access could not be checked. The report limit will remain enforced:
+          {{ staffAccessError() }}
+        </p>
+      }
       @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
       @if (success()) { <p role="status">{{ success() }}</p> }
       <div class="actions">

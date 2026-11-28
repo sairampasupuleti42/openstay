@@ -19,6 +19,7 @@ export interface TrustReportInput {
   category: TrustReportCategory;
   description: string;
   idempotencyKey: string;
+  rateLimitOverrideReason?: string;
 }
 
 export interface ReporterReport {
