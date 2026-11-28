@@ -9,6 +9,7 @@ import {
   processRequestCreatedNotification,
   processRequestTransitionNotification,
   readOneNotification,
+  deleteExpiredNotifications,
 } from '../lib/hosting/notifications.js';
 
 if (!process.env.FIRESTORE_EMULATOR_HOST || process.env.GCLOUD_PROJECT !== 'demo-openstay') {
@@ -231,6 +232,7 @@ test('notification read operations are owner-only, idempotent and count-consiste
   }), db), { code: 'invalid-argument' });
   await readOneNotification(call(travellerUid, { notificationId: notificationId(paths[0]) }), db);
   await readOneNotification(call(travellerUid, { notificationId: notificationId(paths[0]) }), db);
+  assert.equal((await db.doc(`notifications/${notificationId(paths[0])}`).get()).exists, false);
   assert.equal((await db.doc(`notificationCounts/${travellerUid}`).get()).data().unreadCount, 1);
 
   const results = await Promise.all([
@@ -244,4 +246,79 @@ test('notification read operations are owner-only, idempotent and count-consiste
     .where('read', '==', false)
     .get();
   assert.equal(unread.size, 0);
+  assert.equal((await db.collection('notifications').where('recipientUid', '==', travellerUid).get()).size, 0);
+});
+
+test('deleted notifications do not reappear when an event is retried', async () => {
+  const { hostUid, travellerUid } = await seedUsers('replay');
+  const reqId = requestId('replay');
+  const event = { requestId: reqId, data: { requestId: reqId, hostUid, travellerUid, status: 'pending' } };
+  await processRequestCreatedNotification(event, db);
+  const id = notificationId(`hostingRequests/${reqId}`);
+  await readOneNotification(call(hostUid, { notificationId: id }), db);
+  await processRequestCreatedNotification(event, db);
+  assert.equal((await db.doc(`notifications/${id}`).get()).exists, false);
+  assert.equal((await db.doc(`notificationCounts/${hostUid}`).get()).data().unreadCount, 0);
+  await assert.rejects(readOneNotification(call(travellerUid, { notificationId: id }), db), {
+    code: 'not-found',
+  });
+  const legacyRequest = requestId('legacy-replay');
+  const legacyId = notificationId(`hostingRequests/${legacyRequest}`);
+  const legacyEvent = {
+    requestId: legacyRequest,
+    data: { requestId: legacyRequest, hostUid, travellerUid, status: 'pending' },
+  };
+  await db.doc(`notifications/${legacyId}`).set({
+    recipientUid: hostUid, createdAt: Timestamp.now(), read: false,
+  });
+  await db.doc(`notificationCounts/${hostUid}`).update({ unreadCount: 1 });
+  await readOneNotification(call(hostUid, { notificationId: legacyId }), db);
+  await processRequestCreatedNotification(legacyEvent, db);
+  assert.equal((await db.doc(`notifications/${legacyId}`).get()).exists, false);
+  assert.equal((await db.doc(`notificationCounts/${hostUid}`).get()).data().unreadCount, 0);
+});
+
+test('cleanup deletes notifications at 24 hours and legacy read records without corrupting counts', async () => {
+  const { hostUid } = await seedUsers('expiry');
+  const now = Timestamp.fromMillis(Date.now());
+  const make = async (label, age, read) => {
+    const id = notificationId(`expiry-${label}`);
+    await db.doc(`notifications/${id}`).set({
+      notificationId: id,
+      recipientUid: hostUid,
+      createdAt: Timestamp.fromMillis(now.toMillis() - age),
+      read,
+    });
+    return id;
+  };
+  const expired = await make('expired', 24 * 60 * 60 * 1000, false);
+  const fresh = await make('fresh', 24 * 60 * 60 * 1000 - 1, false);
+  const legacyRead = await make('read', 1, true);
+  await db.doc(`notificationCounts/${hostUid}`).set({ recipientUid: hostUid, unreadCount: 2 });
+  await deleteExpiredNotifications(db, now);
+  assert.equal((await db.doc(`notifications/${expired}`).get()).exists, false);
+  assert.equal((await db.doc(`notifications/${legacyRead}`).get()).exists, false);
+  assert.equal((await db.doc(`notifications/${fresh}`).get()).exists, true);
+  assert.equal((await db.doc(`notificationCounts/${hostUid}`).get()).data().unreadCount, 1);
+  await readOneNotification(call(hostUid, { notificationId: expired }), db);
+  await deleteExpiredNotifications(db, now);
+  assert.equal((await db.doc(`notificationCounts/${hostUid}`).get()).data().unreadCount, 1);
+});
+
+test('concurrent read and expiry decrement the unread count only once', async () => {
+  const { hostUid } = await seedUsers('expiry-race');
+  const id = notificationId('expiry-race');
+  const now = Timestamp.now();
+  await db.doc(`notifications/${id}`).set({
+    recipientUid: hostUid,
+    createdAt: Timestamp.fromMillis(now.toMillis() - 24 * 60 * 60 * 1000),
+    read: false,
+  });
+  await db.doc(`notificationCounts/${hostUid}`).set({ recipientUid: hostUid, unreadCount: 1 });
+  await Promise.all([
+    readOneNotification(call(hostUid, { notificationId: id }), db),
+    deleteExpiredNotifications(db, now),
+  ]);
+  assert.equal((await db.doc(`notifications/${id}`).get()).exists, false);
+  assert.equal((await db.doc(`notificationCounts/${hostUid}`).get()).data().unreadCount, 0);
 });

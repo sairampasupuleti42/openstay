@@ -318,6 +318,10 @@ test('conversation and notification data is participant- or recipient-only and n
   await assertFails(setDoc(doc(traveller, 'notifications/forged'), {
     notificationId: 'forged', recipientUid: travellerUid, type: 'new_message',
   }));
+  await assertFails(setDoc(doc(traveller, `notificationEvents/${notificationId}`), {
+    recipientUid: travellerUid,
+  }));
+  await assertFails(getDoc(doc(traveller, `notificationEvents/${notificationId}`)));
   await assertFails(updateDoc(doc(traveller, `notifications/${notificationId}`), { read: true }));
   await assertFails(setDoc(doc(traveller, `notificationCounts/${travellerUid}`), {
     recipientUid: travellerUid, unreadCount: 0,

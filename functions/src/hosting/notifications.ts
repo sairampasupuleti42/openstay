@@ -2,13 +2,16 @@ import { createHash } from 'node:crypto';
 import { FieldPath, FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
+import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { error as logError } from 'firebase-functions/logger';
 import { enforceAppCheck } from '../app-check.js';
 import { assertEligibleOutsideTransaction } from '../trust-safety/policy.js';
 
 const region = 'us-central1';
 const options = { region, enforceAppCheck };
 const idPattern = /^[a-f0-9]{64}$/;
-const pageSize = 400;
+const pageSize = 200;
+const notificationLifetimeMs = 24 * 60 * 60 * 1000;
 
 type NotificationType =
   | 'host_request_received'
@@ -135,6 +138,10 @@ export const notifyNewConversationMessage = onDocumentCreated(
 
 export const markNotificationRead = onCall(options, (request) => readOneNotification(request, getFirestore()));
 export const markAllNotificationsRead = onCall(options, (request) => readAllNotifications(request, getFirestore()));
+export const purgeExpiredNotifications = onSchedule(
+  { region, schedule: 'every 5 minutes', timeoutSeconds: 540 },
+  async () => { await deleteExpiredNotifications(getFirestore()); },
+);
 
 function caller(request: CallableRequest<unknown>): string {
   const uid = request.auth?.uid;
@@ -171,10 +178,20 @@ async function createNotification(
 ): Promise<void> {
   const id = notificationId(sourcePath);
   const notificationRef = db.doc(`notifications/${id}`);
+  const markerRef = db.doc(`notificationEvents/${id}`);
   const countRef = db.doc(`notificationCounts/${recipientUid}`);
   await db.runTransaction(async (tx) => {
-    const [existing, count] = await Promise.all([tx.get(notificationRef), tx.get(countRef)]);
-    if (existing.exists) return;
+    const [existing, marker, count] = await Promise.all([
+      tx.get(notificationRef), tx.get(markerRef), tx.get(countRef),
+    ]);
+    if (marker.exists) return;
+    if (existing.exists) {
+      if (existing.data()?.['recipientUid'] !== recipientUid) {
+        throw new Error('The notification recipient requires attention.');
+      }
+      tx.create(markerRef, { recipientUid });
+      return;
+    }
     const currentCount = count.data()?.['unreadCount'] ?? 0;
     if (!Number.isInteger(currentCount) || currentCount < 0) {
       throw new Error('The notification unread count requires attention.');
@@ -190,6 +207,7 @@ async function createNotification(
       createdAt: FieldValue.serverTimestamp(),
       read: false,
     });
+    tx.create(markerRef, { recipientUid });
     tx.set(countRef, {
       recipientUid,
       unreadCount: currentCount + 1,
@@ -358,20 +376,29 @@ export async function readOneNotification(
     throw new HttpsError('invalid-argument', 'The notification ID is invalid.');
   }
   const notificationRef = db.doc(`notifications/${id}`);
+  const markerRef = db.doc(`notificationEvents/${id}`);
   const countRef = db.doc(`notificationCounts/${uid}`);
   await db.runTransaction(async (tx) => {
-    const [notification, count] = await Promise.all([tx.get(notificationRef), tx.get(countRef)]);
+    const [notification, marker, count] = await Promise.all([
+      tx.get(notificationRef), tx.get(markerRef), tx.get(countRef),
+    ]);
     const data = notification.data();
+    if (!notification.exists && marker.data()?.['recipientUid'] === uid) return;
     if (!notification.exists || data?.['recipientUid'] !== uid) {
       throw new HttpsError('not-found', 'This notification could not be found.');
     }
-    if (data['read'] === true) return;
-    const unreadCount = count.data()?.['unreadCount'];
-    if (!Number.isInteger(unreadCount) || (unreadCount as number) < 1) {
-      throw new HttpsError('internal', 'The notification unread count requires attention.');
+    if (data['read'] !== true && data['read'] !== false) {
+      throw new HttpsError('internal', 'The notification state requires attention.');
     }
-    tx.update(notificationRef, { read: true, readAt: FieldValue.serverTimestamp() });
-    tx.update(countRef, { unreadCount: (unreadCount as number) - 1, updatedAt: FieldValue.serverTimestamp() });
+    if (!marker.exists) tx.create(markerRef, { recipientUid: uid });
+    tx.delete(notificationRef);
+    if (data['read'] === false) {
+      const unreadCount = count.data()?.['unreadCount'];
+      if (!Number.isInteger(unreadCount) || (unreadCount as number) < 1) {
+        throw new HttpsError('internal', 'The notification unread count requires attention.');
+      }
+      tx.update(countRef, { unreadCount: (unreadCount as number) - 1, updatedAt: FieldValue.serverTimestamp() });
+    }
   });
   return { read: true };
 }
@@ -387,7 +414,6 @@ export async function readAllNotifications(
   while (true) {
     const snapshot = await db.collection('notifications')
       .where('recipientUid', '==', uid)
-      .where('read', '==', false)
       .orderBy(FieldPath.documentId())
       .limit(pageSize)
       .get();
@@ -397,25 +423,85 @@ export async function readAllNotifications(
         tx.get(countRef),
         ...snapshot.docs.map((doc) => tx.get(doc.ref)),
       ]);
-      const unread = notifications.filter((notification) =>
+      const owned = notifications.filter((notification) =>
         notification.exists
-        && notification.data()?.['recipientUid'] === uid
-        && notification.data()?.['read'] === false);
-      if (unread.length === 0) return 0;
+        && notification.data()?.['recipientUid'] === uid);
+      if (owned.length === 0) return 0;
+      if (owned.some((notification) => typeof notification.data()?.['read'] !== 'boolean')) {
+        throw new HttpsError('internal', 'The notification state requires attention.');
+      }
+      const unread = owned.filter((notification) => notification.data()?.['read'] === false);
       const currentCount = count.data()?.['unreadCount'];
-      if (!Number.isInteger(currentCount) || (currentCount as number) < unread.length) {
+      if (unread.length > 0
+          && (!Number.isInteger(currentCount) || (currentCount as number) < unread.length)) {
         throw new HttpsError('internal', 'The notification unread count requires attention.');
       }
-      const readAt = FieldValue.serverTimestamp();
-      for (const notification of unread) {
-        tx.update(notification.ref, { read: true, readAt });
+      for (const notification of owned) {
+        tx.set(db.doc(`notificationEvents/${notification.id}`), { recipientUid: uid });
+        tx.delete(notification.ref);
       }
-      tx.update(countRef, {
-        unreadCount: (currentCount as number) - unread.length,
-        updatedAt: FieldValue.serverTimestamp(),
-      });
+      if (unread.length > 0) {
+        tx.update(countRef, {
+          unreadCount: (currentCount as number) - unread.length,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
       return unread.length;
     });
   }
   return { markedRead };
+}
+
+export async function deleteExpiredNotifications(
+  db: FirebaseFirestore.Firestore,
+  now: Timestamp = Timestamp.now(),
+): Promise<void> {
+  const cutoff = Timestamp.fromMillis(now.toMillis() - notificationLifetimeMs);
+  let failures = 0;
+  for (const query of [
+    db.collection('notifications').where('createdAt', '<=', cutoff).orderBy('createdAt'),
+    db.collection('notifications').where('read', '==', true).orderBy(FieldPath.documentId()),
+  ]) {
+    let cursor: FirebaseFirestore.QueryDocumentSnapshot | undefined;
+    for (let page = 0; page < 10; page++) {
+      const snapshot = await (cursor ? query.startAfter(cursor) : query).limit(100).get();
+      for (const doc of snapshot.docs) {
+        try {
+          await db.runTransaction(async (tx) => {
+            const notification = await tx.get(doc.ref);
+            const data = notification.data();
+            if (!data) return;
+            if (data['read'] !== true
+                && (!(data['createdAt'] instanceof Timestamp)
+                  || data['createdAt'].toMillis() > cutoff.toMillis())) return;
+            const uid = data['recipientUid'];
+            if (!validUid(uid) || typeof data['read'] !== 'boolean') {
+              throw new Error('The notification state requires attention.');
+            }
+            const countRef = db.doc(`notificationCounts/${uid}`);
+            const count = data['read'] === false ? await tx.get(countRef) : null;
+            const unreadCount = count?.data()?.['unreadCount'];
+            if (data['read'] === false
+                && (!Number.isInteger(unreadCount) || (unreadCount as number) < 1)) {
+              throw new Error('The notification unread count requires attention.');
+            }
+            tx.set(db.doc(`notificationEvents/${doc.id}`), { recipientUid: uid });
+            tx.delete(doc.ref);
+            if (data['read'] === false) {
+              tx.update(countRef, {
+                unreadCount: (unreadCount as number) - 1,
+                updatedAt: FieldValue.serverTimestamp(),
+              });
+            }
+          });
+        } catch (error) {
+          failures++;
+          logError('Unable to delete an expired notification.', { notificationId: doc.id, error });
+        }
+      }
+      if (snapshot.size < 100) break;
+      cursor = snapshot.docs[snapshot.docs.length - 1];
+    }
+  }
+  if (failures > 0) throw new Error(`Failed to delete ${failures} notification(s).`);
 }

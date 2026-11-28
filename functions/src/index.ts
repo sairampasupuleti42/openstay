@@ -43,6 +43,7 @@ export {
   notifyNewConversationMessage,
   markNotificationRead,
   markAllNotificationsRead,
+  purgeExpiredNotifications,
 } from './hosting/notifications.js';
 export {
   blockUser,
