@@ -196,6 +196,13 @@ test('first use counts recent pre-existing reports without changing them', async
   });
   await Promise.all(existingReports.map((report) =>
     db.doc(`reports/${report.reportId}`).set(report)));
+  const before = await db.collection('reports').where('reporterUid', '==', reporterUid).get();
+  const reportValues = (snapshot) => snapshot.docs.map((doc) => ({
+    reportId: doc.id,
+    ...doc.data(),
+    createdAt: doc.data().createdAt.toMillis(),
+  }));
+  const existingReportValues = reportValues(before);
 
   await assert.rejects(submitReport(call(reporterUid, {
     targetType: 'user',
@@ -206,6 +213,7 @@ test('first use counts recent pre-existing reports without changing them', async
   }), db), { code: 'resource-exhausted' });
   const remaining = await db.collection('reports').where('reporterUid', '==', reporterUid).get();
   assert.equal(remaining.size, 5);
+  assert.deepEqual(reportValues(remaining), existingReportValues);
   assert.ok(remaining.docs.every((doc) =>
     doc.data().status === 'submitted' && doc.data().retentionAt === null));
   assert.equal((await db.doc(`reportRateLimits/${createHash('sha256')
@@ -236,9 +244,15 @@ test('SUPER_ADMIN report-limit overrides require a reason and create an audit re
   await assert.rejects(submitReport(call(reporterUid, submission(6)), db), {
     code: 'resource-exhausted',
   });
+  await assert.rejects(submitReport(call(reporterUid, submission(6, {
+    rateLimitOverrideReason: '   ',
+  })), db), { code: 'invalid-argument' });
   const overridden = await submitReport(call(reporterUid, submission(6, {
     rateLimitOverrideReason: 'Documented emergency review exception.',
   })), db);
+  assert.deepEqual(await submitReport(call(reporterUid, submission(6, {
+    rateLimitOverrideReason: 'Documented emergency review exception.',
+  })), db), overridden);
   const audits = await db.collection('auditLogs')
     .where('actorUid', '==', reporterUid)
     .where('action', '==', 'report_rate_limit_overridden')
