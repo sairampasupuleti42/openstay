@@ -1,0 +1,28 @@
+<button
+  mat-stroked-button
+  class="language-switcher-trigger"
+  type="button"
+  [matMenuTriggerFor]="languageMenu"
+  aria-label="Select application language"
+>
+  <span class="material-symbols-outlined language-icon" aria-hidden="true">language</span>
+  <span class="language-label">{{ currentLanguageLabel() }}</span>
+  <span class="material-symbols-outlined dropdown-chevron" aria-hidden="true">arrow_drop_down</span>
+</button>
+
+<mat-menu #languageMenu="matMenu" class="language-dropdown-menu">
+  @for (lang of languages; track lang.code) {
+    <button
+      mat-menu-item
+      type="button"
+      [class.active-language]="getCurrentLang() === lang.code"
+      (click)="selectLanguage(lang.code)"
+    >
+      <span class="language-native">{{ lang.nativeLabel }}</span>
+      <span class="language-english">({{ lang.label }})</span>
+      @if (getCurrentLang() === lang.code) {
+        <mat-icon aria-hidden="true" class="check-icon">check</mat-icon>
+      }
+    </button>
+  }
+</mat-menu>
