@@ -12,6 +12,7 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { RouterLink } from '@angular/router';
+import { TranslatePipe } from '@ngx-translate/core';
 import { AuthService } from '../../../core/auth/auth.service';
 import {
   HOST_PARTICIPATION_TERMS_TEXT,
@@ -33,6 +34,7 @@ const LANGUAGE_CODE = /^[a-z]{2,3}(?:-[A-Z]{2})?$/;
     MatCheckboxModule,
     MatFormFieldModule,
     MatInputModule,
+    TranslatePipe,
   ],
   templateUrl: './host-onboarding.component.html',
   styleUrl: './host-onboarding.component.scss',

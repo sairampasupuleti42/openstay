@@ -9,9 +9,9 @@ export class LanguageService {
   constructor(private translate: TranslateService) { }
 
   setInitialAppLanguage() {
-    this.translate.setDefaultLang('en');
+    this.translate.setFallbackLang('en');
     const browserLang = this.translate.getBrowserLang();
-    this.translate.use(browserLang.match(/en|fr|es|de|it|ar|zh-Hans|ja|kn|ml|ta|te|hi|en-GB|en-IN/) ? browserLang : 'en');
+    this.translate.use(browserLang?.match(/en|fr|es|de|it|ar|zh-Hans|ja|kn|ml|ta|te|hi|en-GB|en-IN/) ? browserLang : 'en');
   }
 
   changeLanguage(language: string) {

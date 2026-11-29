@@ -138,7 +138,7 @@
   <span>Stay local. Connect globally.</span>
   <div class="language-selector">
     <label for="language-select">{{ 'LANGUAGE_PREFERENCE' | translate }}</label>
-    <select id="language-select" (change)="changeLanguage($event.target.value)">
+    <select id="language-select" (change)="changeLanguage($any($event.target).value)">
       <option value="en">English</option>
       <option value="fr">Français</option>
       <option value="es">Español</option>

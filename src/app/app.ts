@@ -7,7 +7,7 @@ import { map } from 'rxjs';
 import { AuthService } from './core/auth/auth.service';
 import { BrowserNotificationService } from './core/services/browser-notification.service';
 import { LanguageService } from './services/language.service';
-import { TranslateModule } from '@ngx-translate/core';
+import { TranslatePipe } from '@ngx-translate/core';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
@@ -22,7 +22,7 @@ interface BeforeInstallPromptEvent extends Event {
     RouterLinkActive,
     MatButtonModule,
     MatToolbarModule,
-    TranslateModule,
+    TranslatePipe,
   ],
   selector: 'app-root',
   styleUrl: './app.scss',

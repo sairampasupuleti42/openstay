@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "scripts": {
     "ng": "ng",
+    "dev": "ng serve --host 0.0.0.0 --port 3000",
     "start": "ng serve",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
@@ -18,7 +19,6 @@
     "seed:demo": "node -e \"if (require('node:fs').existsSync('.firebase/demo-seed')) { console.error('Demo export already exists; preserve or move it before creating another.'); process.exit(1); }\" && npm --prefix functions run build && firebase emulators:exec --only auth,firestore --project demo-openstay --export-on-exit .firebase/demo-seed \"node functions/scripts/seed-demo.mjs\""
   },
   "private": true,
-  "packageManager": "npm@11.19.1",
   "dependencies": {
     "@angular/cdk": "^22.3.0",
     "@angular/common": "^22.3.0",
@@ -30,7 +30,9 @@
     "@angular/platform-browser": "^22.3.0",
     "@angular/router": "^22.3.0",
     "@angular/service-worker": "^22.3.0",
+    "@ngx-translate/core": "^18.1.0",
     "firebase": "^13.4.0",
+    "ngx-translate-multi-http-loader": "^20.0.0",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0"
   },

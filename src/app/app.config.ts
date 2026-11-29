@@ -4,7 +4,6 @@ import {
   provideBrowserGlobalErrorListeners,
   provideEnvironmentInitializer,
   isDevMode,
-  importProvidersFrom,
 } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import { routes } from './app.routes';
@@ -17,8 +16,8 @@ import { AppCheck, provideAppCheck } from '@angular/fire/app-check';
 import { initializeApp } from 'firebase/app';
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import { environment } from '../environments/environment';
-import { HttpClient, HttpClientModule } from '@angular/common/http';
-import { TranslateLoader, TranslateModule } from '@ngx-translate/core';
+import { HttpBackend, provideHttpClient } from '@angular/common/http';
+import { provideTranslateLoader, provideTranslateService } from '@ngx-translate/core';
 import { MultiTranslateHttpLoader } from 'ngx-translate-multi-http-loader';
 
 function initializeConfiguredFirebase() {
@@ -40,25 +39,17 @@ function initializeConfiguredFirebase() {
   return initializeApp(environment.firebase);
 }
 
-export function HttpLoaderFactory(http: HttpClient) {
-  return new MultiTranslateHttpLoader(http, [
-    { prefix: './assets/i18n/', suffix: '.json' },
-    { prefix: './assets/i18n/hosting/onboarding/', suffix: '.json' },
-  ]);
-}
-
 export const appConfig: ApplicationConfig = {
   providers: [
-    importProvidersFrom(
-      HttpClientModule,
-      TranslateModule.forRoot({
-        loader: {
-          provide: TranslateLoader,
-          useFactory: HttpLoaderFactory,
-          deps: [HttpClient]
-        }
-      })
-    ),
+    provideHttpClient(),
+    provideTranslateService({
+      fallbackLang: 'en',
+      loader: provideTranslateLoader(() =>
+        new MultiTranslateHttpLoader(inject(HttpBackend), [
+          { prefix: './assets/i18n/', suffix: '.json' },
+        ]),
+      ),
+    }),
     provideBrowserGlobalErrorListeners(),
     provideRouter(routes),
     provideFirebaseApp(() => initializeConfiguredFirebase()),
