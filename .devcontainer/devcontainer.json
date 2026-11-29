@@ -1,0 +1,10 @@
+{
+  "name": "OpenStay Codespace",
+  "image": "mcr.microsoft.com/devcontainers/universal:2",
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "24"
+    }
+  },
+  "postCreateCommand": "npm install -g firebase-tools"
+}
