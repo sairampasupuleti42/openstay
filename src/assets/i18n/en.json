@@ -49,6 +49,16 @@
   },
   "LANGUAGE_PREFERENCE": "Language preference",
   "FOOTER": {
-    "TAGLINE": "Stay local. Connect globally."
+    "TAGLINE": "Stay local. Connect globally.",
+    "PRIVACY_POLICY": "Privacy Policy",
+    "TERMS_OF_SERVICE": "Terms of Service",
+    "ALL_RIGHTS_RESERVED": "All rights reserved.",
+    "MISSION": "Connecting travelers and local hosts for authentic cultural exchange and community hospitality.",
+    "EXPLORE_COMMUNITY": "Explore & Community",
+    "LEGAL_POLICIES": "Legal & Policies",
+    "CONNECT_WITH_US": "Connect With Us",
+    "HOST_A_STAY": "Host a Stay",
+    "SAFETY_GUIDELINES": "Trust & Safety",
+    "COMMUNITY_STANDARDS": "Community Standards"
   }
 }

@@ -49,6 +49,16 @@
   },
   "LANGUAGE_PREFERENCE": "Preferencia de idioma",
   "FOOTER": {
-    "TAGLINE": "Quédate local. Conecta globalmente."
+    "TAGLINE": "Quédate local. Conecta globalmente.",
+    "PRIVACY_POLICY": "Política de privacidad",
+    "TERMS_OF_SERVICE": "Condiciones del servicio",
+    "ALL_RIGHTS_RESERVED": "Todos los derechos reservados.",
+    "MISSION": "Conectando viajeros y anfitriones locales para un intercambio cultural auténtico y hospitalidad comunitaria.",
+    "EXPLORE_COMMUNITY": "Explorar y Comunidad",
+    "LEGAL_POLICIES": "Legal y Políticas",
+    "CONNECT_WITH_US": "Conéctate con nosotros",
+    "HOST_A_STAY": "Hospeda una estancia",
+    "SAFETY_GUIDELINES": "Confianza y Seguridad",
+    "COMMUNITY_STANDARDS": "Normas de la comunidad"
   }
 }

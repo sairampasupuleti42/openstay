@@ -23,6 +23,16 @@
     "CLOSE": "إغلاق"
   },
   "FOOTER": {
-    "TAGLINE": "أقم محلياً. وتواصل عالمياً."
+    "TAGLINE": "أقم محلياً. وتواصل عالمياً.",
+    "PRIVACY_POLICY": "سياسة الخصوصية",
+    "TERMS_OF_SERVICE": "شروط الخدمة",
+    "ALL_RIGHTS_RESERVED": "جميع الحقوق محفوظة.",
+    "MISSION": "ربط المسافرين بالمضيفين المحليين لتبادل ثقافي أصيل وضيافة مجتمعية.",
+    "EXPLORE_COMMUNITY": "الاستكشاف والمجتمع",
+    "LEGAL_POLICIES": "الشؤون القانونية والسياسات",
+    "CONNECT_WITH_US": "تواصل معنا",
+    "HOST_A_STAY": "استضف مسافراً",
+    "SAFETY_GUIDELINES": "الثقة والأمان",
+    "COMMUNITY_STANDARDS": "معايير المجتمع"
   }
 }

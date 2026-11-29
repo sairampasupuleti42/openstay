@@ -23,6 +23,16 @@
     "CLOSE": "Schließen"
   },
   "FOOTER": {
-    "TAGLINE": "Lokal wohnen. Global verbinden."
+    "TAGLINE": "Lokal wohnen. Global verbinden.",
+    "PRIVACY_POLICY": "Datenschutzerklärung",
+    "TERMS_OF_SERVICE": "Nutzungsbedingungen",
+    "ALL_RIGHTS_RESERVED": "Alle Rechte vorbehalten.",
+    "MISSION": "Verbindung von Reisenden und lokalen Gastgebern für echten kulturellen Austausch und herzliche Gastfreundschaft.",
+    "EXPLORE_COMMUNITY": "Entdecken & Gemeinschaft",
+    "LEGAL_POLICIES": "Rechtliches & Richtlinien",
+    "CONNECT_WITH_US": "Mit uns verbinden",
+    "HOST_A_STAY": "Gastgeber werden",
+    "SAFETY_GUIDELINES": "Vertrauen & Sicherheit",
+    "COMMUNITY_STANDARDS": "Gemeinschaftsstandards"
   }
 }

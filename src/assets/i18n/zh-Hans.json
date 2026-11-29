@@ -49,6 +49,16 @@
   },
   "LANGUAGE_PREFERENCE": "语言偏好",
   "FOOTER": {
-    "TAGLINE": "立足本地，连接全球。"
+    "TAGLINE": "立足本地，连接全球。",
+    "PRIVACY_POLICY": "隐私政策",
+    "TERMS_OF_SERVICE": "服务条款",
+    "ALL_RIGHTS_RESERVED": "保留所有权利。",
+    "MISSION": "连接旅行者与当地房东，促进真实的文化交流与社区好客之道。",
+    "EXPLORE_COMMUNITY": "探索与社区",
+    "LEGAL_POLICIES": "法律与政策",
+    "CONNECT_WITH_US": "联系我们",
+    "HOST_A_STAY": "成为房东",
+    "SAFETY_GUIDELINES": "信任与安全",
+    "COMMUNITY_STANDARDS": "社区准则"
   }
 }

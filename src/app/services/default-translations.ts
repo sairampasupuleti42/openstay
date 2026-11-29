@@ -19,8 +19,200 @@ export interface NavigationTranslations {
   readonly LANGUAGE_PREFERENCE: string;
   readonly FOOTER: {
     readonly TAGLINE: string;
+    readonly PRIVACY_POLICY: string;
+    readonly TERMS_OF_SERVICE: string;
+    readonly ALL_RIGHTS_RESERVED: string;
+    readonly MISSION: string;
+    readonly EXPLORE_COMMUNITY: string;
+    readonly LEGAL_POLICIES: string;
+    readonly CONNECT_WITH_US: string;
+    readonly HOST_A_STAY: string;
+    readonly SAFETY_GUIDELINES: string;
+    readonly COMMUNITY_STANDARDS: string;
   };
 }
+
+const footerEn = {
+  TAGLINE: 'Stay local. Connect globally.',
+  PRIVACY_POLICY: 'Privacy Policy',
+  TERMS_OF_SERVICE: 'Terms of Service',
+  ALL_RIGHTS_RESERVED: 'All rights reserved.',
+  MISSION: 'Connecting travelers and local hosts for authentic cultural exchange and community hospitality.',
+  EXPLORE_COMMUNITY: 'Explore & Community',
+  LEGAL_POLICIES: 'Legal & Policies',
+  CONNECT_WITH_US: 'Connect With Us',
+  HOST_A_STAY: 'Host a Stay',
+  SAFETY_GUIDELINES: 'Trust & Safety',
+  COMMUNITY_STANDARDS: 'Community Standards',
+};
+
+const footerEs = {
+  TAGLINE: 'Quédate local. Conecta globalmente.',
+  PRIVACY_POLICY: 'Política de privacidad',
+  TERMS_OF_SERVICE: 'Condiciones del servicio',
+  ALL_RIGHTS_RESERVED: 'Todos los derechos reservados.',
+  MISSION: 'Conectando viajeros y anfitriones locales para un intercambio cultural auténtico y hospitalidad comunitaria.',
+  EXPLORE_COMMUNITY: 'Explorar y Comunidad',
+  LEGAL_POLICIES: 'Legal y Políticas',
+  CONNECT_WITH_US: 'Conéctate con nosotros',
+  HOST_A_STAY: 'Hospeda una estancia',
+  SAFETY_GUIDELINES: 'Confianza y Seguridad',
+  COMMUNITY_STANDARDS: 'Normas de la comunidad',
+};
+
+const footerFr = {
+  TAGLINE: 'Restez local. Connectez mondialement.',
+  PRIVACY_POLICY: 'Politique de confidentialité',
+  TERMS_OF_SERVICE: "Conditions d'utilisation",
+  ALL_RIGHTS_RESERVED: 'Tous droits réservés.',
+  MISSION: 'Connecter les voyageurs et les hôtes locaux pour un échange culturel authentique et une hospitalité communautaire.',
+  EXPLORE_COMMUNITY: 'Explorer et Communauté',
+  LEGAL_POLICIES: 'Légal et Politiques',
+  CONNECT_WITH_US: 'Rejoignez-nous',
+  HOST_A_STAY: 'Devenir hôte',
+  SAFETY_GUIDELINES: 'Confiance et Sécurité',
+  COMMUNITY_STANDARDS: 'Règles communautaires',
+};
+
+const footerDe = {
+  TAGLINE: 'Lokal wohnen. Global verbinden.',
+  PRIVACY_POLICY: 'Datenschutzerklärung',
+  TERMS_OF_SERVICE: 'Nutzungsbedingungen',
+  ALL_RIGHTS_RESERVED: 'Alle Rechte vorbehalten.',
+  MISSION: 'Verbindung von Reisenden und lokalen Gastgebern für echten kulturellen Austausch und herzliche Gastfreundschaft.',
+  EXPLORE_COMMUNITY: 'Entdecken & Gemeinschaft',
+  LEGAL_POLICIES: 'Rechtliches & Richtlinien',
+  CONNECT_WITH_US: 'Mit uns verbinden',
+  HOST_A_STAY: 'Gastgeber werden',
+  SAFETY_GUIDELINES: 'Vertrauen & Sicherheit',
+  COMMUNITY_STANDARDS: 'Gemeinschaftsstandards',
+};
+
+const footerIt = {
+  TAGLINE: 'Vivi locale. Connettiti a livello globale.',
+  PRIVACY_POLICY: 'Informativa sulla privacy',
+  TERMS_OF_SERVICE: 'Termini di servizio',
+  ALL_RIGHTS_RESERVED: 'Tutti i diritti riservati.',
+  MISSION: 'Connettere viaggiatori e host locali per un autentico scambio culturale e ospitalità comunitaria.',
+  EXPLORE_COMMUNITY: 'Esplora e Community',
+  LEGAL_POLICIES: 'Note legali e Policy',
+  CONNECT_WITH_US: 'Connettiti con noi',
+  HOST_A_STAY: 'Ospita un soggiorno',
+  SAFETY_GUIDELINES: 'Fiducia e Sicurezza',
+  COMMUNITY_STANDARDS: 'Standard della community',
+};
+
+const footerAr = {
+  TAGLINE: 'أقم محلياً. وتواصل عالمياً.',
+  PRIVACY_POLICY: 'سياسة الخصوصية',
+  TERMS_OF_SERVICE: 'شروط الخدمة',
+  ALL_RIGHTS_RESERVED: 'جميع الحقوق محفوظة.',
+  MISSION: 'ربط المسافرين بالمضيفين المحليين لتبادل ثقافي أصيل وضيافة مجتمعية.',
+  EXPLORE_COMMUNITY: 'الاستكشاف والمجتمع',
+  LEGAL_POLICIES: 'الشؤون القانونية والسياسات',
+  CONNECT_WITH_US: 'تواصل معنا',
+  HOST_A_STAY: 'استضف مسافراً',
+  SAFETY_GUIDELINES: 'الثقة والأمان',
+  COMMUNITY_STANDARDS: 'معايير المجتمع',
+};
+
+const footerZh = {
+  TAGLINE: '立足本地，连接全球。',
+  PRIVACY_POLICY: '隐私政策',
+  TERMS_OF_SERVICE: '服务条款',
+  ALL_RIGHTS_RESERVED: '保留所有权利。',
+  MISSION: '连接旅行者与当地房东，促进真实的文化交流与社区好客之道。',
+  EXPLORE_COMMUNITY: '探索与社区',
+  LEGAL_POLICIES: '法律与政策',
+  CONNECT_WITH_US: '联系我们',
+  HOST_A_STAY: '成为房东',
+  SAFETY_GUIDELINES: '信任与安全',
+  COMMUNITY_STANDARDS: '社区准则',
+};
+
+const footerJa = {
+  TAGLINE: 'ローカルに滞在し、世界とつながる。',
+  PRIVACY_POLICY: 'プライバシーポリシー',
+  TERMS_OF_SERVICE: '利用規約',
+  ALL_RIGHTS_RESERVED: '無断転載を禁じます。',
+  MISSION: '本物の文化交流とコミュニティの温かいおもてなしのために、旅行者と地元のホストをつなぎます。',
+  EXPLORE_COMMUNITY: '見つける＆コミュニティ',
+  LEGAL_POLICIES: '法規・ポリシー',
+  CONNECT_WITH_US: 'フォローする',
+  HOST_A_STAY: 'ホストになる',
+  SAFETY_GUIDELINES: '信頼と安全',
+  COMMUNITY_STANDARDS: 'コミュニティ基準',
+};
+
+const footerHi = {
+  TAGLINE: 'स्थानीय रहें। विश्व से जुड़ें।',
+  PRIVACY_POLICY: 'गोपनीयता नीति',
+  TERMS_OF_SERVICE: 'सेवा की शर्तें',
+  ALL_RIGHTS_RESERVED: 'सर्वाधिकार सुरक्षित।',
+  MISSION: 'प्रामाणिक सांस्कृतिक आदान-प्रदान और सामुदायिक आतिथ्य के लिए यात्रियों और स्थानीय मेज़बानों को जोड़ना।',
+  EXPLORE_COMMUNITY: 'एक्सप्लोर और समुदाय',
+  LEGAL_POLICIES: 'कानूनी और नीतियां',
+  CONNECT_WITH_US: 'हमसे जुड़ें',
+  HOST_A_STAY: 'मेज़बान बनें',
+  SAFETY_GUIDELINES: 'विश्वास और सुरक्षा',
+  COMMUNITY_STANDARDS: 'सामुदायिक मानक',
+};
+
+const footerKn = {
+  TAGLINE: 'ಸ್ಥಳೀಯವಾಗಿ ಇರಿ. ಜಾಗತಿಕವಾಗಿ ಸಂಪರ್ಕಿಸಿ.',
+  PRIVACY_POLICY: 'ಗೌಪ್ಯತೆ ನೀತಿ',
+  TERMS_OF_SERVICE: 'ಸೇವಾ ನಿಯಮಗಳು',
+  ALL_RIGHTS_RESERVED: 'ಎಲ್ಲಾ ಹಕ್ಕುಗಳನ್ನು ಕಾಯ್ದಿರಿಸಲಾಗಿದೆ.',
+  MISSION: 'ಅಧಿಕೃತ ಸಾಂಸ್ಕೃತಿಕ ವಿನಿಮಯಕ್ಕಾಗಿ ಪ್ರಯಾಣಿಕರು ಮತ್ತು ಸ್ಥಳೀಯ ಆತಿಥ್ಯಕಾರರನ್ನು ಸಂಪರ್ಕಿಸುವುದು.',
+  EXPLORE_COMMUNITY: 'ಅನ್ವೇಷಣೆ ಮತ್ತು ಸಮುದಾಯ',
+  LEGAL_POLICIES: 'ಕಾನೂನು ಮತ್ತು ನೀತಿಗಳು',
+  CONNECT_WITH_US: 'ನಮ್ಮೊಂದಿಗೆ ಸಂಪರ್ಕದಲ್ಲಿರಿ',
+  HOST_A_STAY: 'ಆತಿಥ್ಯ ವಹಿಸಿ',
+  SAFETY_GUIDELINES: 'ವಿಶ್ವಾಸ ಮತ್ತು ಭದ್ರತೆ',
+  COMMUNITY_STANDARDS: 'ಸಮುದಾಯ ಮಾನದಂಡಗಳು',
+};
+
+const footerMl = {
+  TAGLINE: 'പ്രാദേശികമായി താമസിക്കൂ. ആഗോളമായി ബന്ധപ്പെടൂ.',
+  PRIVACY_POLICY: 'സ്വകാര്യതാ നയം',
+  TERMS_OF_SERVICE: 'സേവന നിബന്ധനകൾ',
+  ALL_RIGHTS_RESERVED: 'എല്ലാ അവകാശങ്ങളും നിക്ഷിപ്തം.',
+  MISSION: 'യഥാർത്ഥ സാംസ്കാരിക കൈമാറ്റത്തിനായി യാത്രക്കാരെയും പ്രദേശവാസികളെയും ബന്ധിപ്പിക്കുന്നു.',
+  EXPLORE_COMMUNITY: 'കണ്ടെത്തലും കൂട്ടായ്മയും',
+  LEGAL_POLICIES: 'നിയമപരവും നയങ്ങളും',
+  CONNECT_WITH_US: 'ഞങ്ങളുമായി ബന്ധപ്പെടുക',
+  HOST_A_STAY: 'ആതിഥേയത്വം വഹിക്കുക',
+  SAFETY_GUIDELINES: 'വിശ്വാസവും സുരക്ഷയും',
+  COMMUNITY_STANDARDS: 'കമ്മ്യൂണിറ്റി മാനദണ്ഡങ്ങൾ',
+};
+
+const footerTa = {
+  TAGLINE: 'உள்ளூரில் தங்கிடுங்கள். உலகளவில் இணையுங்கள்.',
+  PRIVACY_POLICY: 'தனியுரிமைக் கொள்கை',
+  TERMS_OF_SERVICE: 'சேவை விதிமுறைகள்',
+  ALL_RIGHTS_RESERVED: 'அனைத்து உரிமைகளும் பாதுகாக்கப்பட்டவை.',
+  MISSION: 'உண்மையான கலாச்சார பரிமாற்றத்திற்கு பயணிகளையும் உள்ளூர் புரவலர்களையும் இணைக்கிறது.',
+  EXPLORE_COMMUNITY: 'ஆராய்வு & சமூகம்',
+  LEGAL_POLICIES: 'சட்டம் & கொள்கைகள்',
+  CONNECT_WITH_US: 'எங்களுடன் இணையுங்கள்',
+  HOST_A_STAY: 'ஹோஸ்ட் ஆகுங்கள்',
+  SAFETY_GUIDELINES: 'நம்பிக்கை & பாதுகாப்பு',
+  COMMUNITY_STANDARDS: 'சமூக வழிகாட்டுதல்கள்',
+};
+
+const footerTe = {
+  TAGLINE: 'స్థానికంగా ఉండండి. ప్రపంచవ్యాప్తంగా కనెక్ట్ అవ్వండి.',
+  PRIVACY_POLICY: 'గోప్యతా విధానం',
+  TERMS_OF_SERVICE: 'సేవా నిబంధనలు',
+  ALL_RIGHTS_RESERVED: 'అన్ని హక్కులూ ప్రత్యేకించబడ్డాయి.',
+  MISSION: 'నిజమైన సాంస్కృతిక మార్పిడి మరియు సమాజ ఆతిథ్యం కోసం ప్రయాణికులను మరియు స్థానిక హోస్ట్‌లను కలుపుతోంది.',
+  EXPLORE_COMMUNITY: 'అన్వేషణ & సంఘం',
+  LEGAL_POLICIES: 'చట్టపరమైన & విధానాలు',
+  CONNECT_WITH_US: 'మమ్మల్ని కలవండి',
+  HOST_A_STAY: 'హోస్ట్ అవ్వండి',
+  SAFETY_GUIDELINES: 'నమ్మకం & భద్రత',
+  COMMUNITY_STANDARDS: 'సమాజ ప్రమాణాలు',
+};
 
 export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
   en: {
@@ -42,9 +234,7 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       CLOSE: 'Close',
     },
     LANGUAGE_PREFERENCE: 'Language preference',
-    FOOTER: {
-      TAGLINE: 'Stay local. Connect globally.',
-    },
+    FOOTER: footerEn,
   },
   'en-GB': {
     NAV: {
@@ -65,9 +255,7 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       CLOSE: 'Close',
     },
     LANGUAGE_PREFERENCE: 'Language preference',
-    FOOTER: {
-      TAGLINE: 'Stay local. Connect globally.',
-    },
+    FOOTER: footerEn,
   },
   'en-IN': {
     NAV: {
@@ -88,9 +276,7 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       CLOSE: 'Close',
     },
     LANGUAGE_PREFERENCE: 'Language preference',
-    FOOTER: {
-      TAGLINE: 'Stay local. Connect globally.',
-    },
+    FOOTER: footerEn,
   },
   'en-US': {
     NAV: {
@@ -111,9 +297,7 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       CLOSE: 'Close',
     },
     LANGUAGE_PREFERENCE: 'Language preference',
-    FOOTER: {
-      TAGLINE: 'Stay local. Connect globally.',
-    },
+    FOOTER: footerEn,
   },
   es: {
     NAV: {
@@ -134,9 +318,7 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       CLOSE: 'Cerrar',
     },
     LANGUAGE_PREFERENCE: 'Preferencia de idioma',
-    FOOTER: {
-      TAGLINE: 'Quédate local. Conecta globalmente.',
-    },
+    FOOTER: footerEs,
   },
   fr: {
     NAV: {
@@ -151,15 +333,13 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       SIGN_IN: 'Se connecter',
       JOIN_OPENSTAY: 'Rejoindre Openstay',
       JOIN: 'Rejoindre',
-      INSTALL_APP: 'Installer l\'app',
-      INSTALL_APP_ARIA: 'Installer l\'application Openstay',
+      INSTALL_APP: "Installer l'app",
+      INSTALL_APP_ARIA: "Installer l'application Openstay",
       SKIP_TO_CONTENT: 'Passer au contenu',
       CLOSE: 'Fermer',
     },
     LANGUAGE_PREFERENCE: 'Préférence de langue',
-    FOOTER: {
-      TAGLINE: 'Restez local. Connectez mondialement.',
-    },
+    FOOTER: footerFr,
   },
   de: {
     NAV: {
@@ -180,9 +360,7 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       CLOSE: 'Schließen',
     },
     LANGUAGE_PREFERENCE: 'Spracheinstellung',
-    FOOTER: {
-      TAGLINE: 'Lokal wohnen. Global verbinden.',
-    },
+    FOOTER: footerDe,
   },
   it: {
     NAV: {
@@ -198,14 +376,12 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       JOIN_OPENSTAY: 'Unisciti a Openstay',
       JOIN: 'Unisciti',
       INSTALL_APP: 'Installa app',
-      INSTALL_APP_ARIA: 'Installa l\'app Openstay',
+      INSTALL_APP_ARIA: "Installa l'app Openstay",
       SKIP_TO_CONTENT: 'Vai al contenuto',
       CLOSE: 'Chiudi',
     },
     LANGUAGE_PREFERENCE: 'Preferenza lingua',
-    FOOTER: {
-      TAGLINE: 'Vivi locale. Connettiti a livello globale.',
-    },
+    FOOTER: footerIt,
   },
   ar: {
     NAV: {
@@ -226,9 +402,7 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       CLOSE: 'إغلاق',
     },
     LANGUAGE_PREFERENCE: 'تفضيل اللغة',
-    FOOTER: {
-      TAGLINE: 'أقم محلياً. وتواصل عالمياً.',
-    },
+    FOOTER: footerAr,
   },
   'zh-Hans': {
     NAV: {
@@ -249,9 +423,7 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       CLOSE: '关闭',
     },
     LANGUAGE_PREFERENCE: '语言偏好',
-    FOOTER: {
-      TAGLINE: '立足本地，连接全球。',
-    },
+    FOOTER: footerZh,
   },
   ja: {
     NAV: {
@@ -272,9 +444,7 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       CLOSE: '閉じる',
     },
     LANGUAGE_PREFERENCE: '言語設定',
-    FOOTER: {
-      TAGLINE: 'ローカルに滞在し、世界とつながる。',
-    },
+    FOOTER: footerJa,
   },
   hi: {
     NAV: {
@@ -295,9 +465,7 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       CLOSE: 'बंद करें',
     },
     LANGUAGE_PREFERENCE: 'भाषा प्राथमिकता',
-    FOOTER: {
-      TAGLINE: 'स्थानीय रहें। विश्व से जुड़ें।',
-    },
+    FOOTER: footerHi,
   },
   kn: {
     NAV: {
@@ -318,9 +486,7 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       CLOSE: 'ಮುಚ್ಚಿ',
     },
     LANGUAGE_PREFERENCE: 'ಭಾಷೆಯ ಆದ್ಯತೆ',
-    FOOTER: {
-      TAGLINE: 'ಸ್ಥಳೀಯವಾಗಿ ಇರಿ. ಜಾಗತಿಕವಾಗಿ ಸಂಪರ್ಕಿಸಿ.',
-    },
+    FOOTER: footerKn,
   },
   ml: {
     NAV: {
@@ -341,9 +507,7 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       CLOSE: 'അടയ്ക്കുക',
     },
     LANGUAGE_PREFERENCE: 'ഭാഷാ മുൻഗണന',
-    FOOTER: {
-      TAGLINE: 'പ്രാദേശികമായി താമസിക്കൂ. ആഗോളമായി ബന്ധപ്പെടൂ.',
-    },
+    FOOTER: footerMl,
   },
   ta: {
     NAV: {
@@ -364,9 +528,7 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       CLOSE: 'மூடு',
     },
     LANGUAGE_PREFERENCE: 'மொழி முன்னுரிமை',
-    FOOTER: {
-      TAGLINE: 'உள்ளூரில் தங்கிடுங்கள். உலகளவில் இணையுங்கள்.',
-    },
+    FOOTER: footerTa,
   },
   te: {
     NAV: {
@@ -387,8 +549,6 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       CLOSE: 'మూసివేయి',
     },
     LANGUAGE_PREFERENCE: 'భాష ప్రాధాన్యత',
-    FOOTER: {
-      TAGLINE: 'స్థానికంగా ఉండండి. ప్రపంచవ్యాప్తంగా కనెక్ట్ అవ్వండి.',
-    },
+    FOOTER: footerTe,
   },
 };

@@ -166,5 +166,19 @@ export const routes: Routes = [
         (module) => module.DashboardPageComponent,
       ),
   },
+  {
+    path: 'privacy',
+    loadComponent: () =>
+      import('./features/legal/privacy-policy-page.component').then(
+        (module) => module.PrivacyPolicyPageComponent,
+      ),
+  },
+  {
+    path: 'terms',
+    loadComponent: () =>
+      import('./features/legal/terms-of-service-page.component').then(
+        (module) => module.TermsOfServicePageComponent,
+      ),
+  },
   { path: '**', redirectTo: '' },
 ];

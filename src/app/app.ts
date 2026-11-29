@@ -15,6 +15,7 @@ import { ChatbotPanelComponent } from './shared/components/chatbot-panel/chatbot
 import { LanguageSwitcher } from './shared/components/language-switcher/language-switcher';
 import { OfflineIndicator } from './shared/components/offline-indicator/offline-indicator';
 import { ThemeToggle } from './shared/components/theme-toggle/theme-toggle';
+import { AppFooter } from './shared/components/app-footer/app-footer.component';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
@@ -35,6 +36,7 @@ interface BeforeInstallPromptEvent extends Event {
     LanguageSwitcher,
     OfflineIndicator,
     ThemeToggle,
+    AppFooter,
   ],
   selector: 'app-root',
   styleUrl: './app.scss',

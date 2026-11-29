@@ -3,7 +3,9 @@
   class="language-switcher-trigger"
   type="button"
   [matMenuTriggerFor]="languageMenu"
-  aria-label="Select application language"
+  [attr.aria-label]="'Select application language (' + currentLanguageLabel() + ' selected)'"
+  [attr.title]="'Select application language (' + currentLanguageLabel() + ' selected)'"
+  aria-haspopup="menu"
 >
   <span class="material-symbols-outlined language-icon" aria-hidden="true">language</span>
   <span class="language-label">{{ currentLanguageLabel() }}</span>
@@ -15,6 +17,8 @@
     <button
       mat-menu-item
       type="button"
+      [attr.aria-label]="lang.nativeLabel + ' (' + lang.label + ')'"
+      [attr.title]="'Switch language to ' + lang.nativeLabel + ' (' + lang.label + ')'"
       [class.active-language]="getCurrentLang() === lang.code"
       (click)="selectLanguage(lang.code)"
     >

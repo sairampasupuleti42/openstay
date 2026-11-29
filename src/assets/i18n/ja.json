@@ -49,6 +49,16 @@
   },
   "LANGUAGE_PREFERENCE": "言語設定",
   "FOOTER": {
-    "TAGLINE": "ローカルに滞在し、世界とつながる。"
+    "TAGLINE": "ローカルに滞在し、世界とつながる。",
+    "PRIVACY_POLICY": "プライバシーポリシー",
+    "TERMS_OF_SERVICE": "利用規約",
+    "ALL_RIGHTS_RESERVED": "無断転載を禁じます。",
+    "MISSION": "本物の文化交流とコミュニティの温かいおもてなしのために、旅行者と地元のホストをつなぎます。",
+    "EXPLORE_COMMUNITY": "見つける＆コミュニティ",
+    "LEGAL_POLICIES": "法規・ポリシー",
+    "CONNECT_WITH_US": "フォローする",
+    "HOST_A_STAY": "ホストになる",
+    "SAFETY_GUIDELINES": "信頼と安全",
+    "COMMUNITY_STANDARDS": "コミュニティ基準"
   }
 }

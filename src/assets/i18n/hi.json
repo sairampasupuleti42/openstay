@@ -49,6 +49,16 @@
   },
   "LANGUAGE_PREFERENCE": "भाषा प्राथमिकता",
   "FOOTER": {
-    "TAGLINE": "स्थानीय रहें। विश्व से जुड़ें।"
+    "TAGLINE": "स्थानीय रहें। विश्व से जुड़ें।",
+    "PRIVACY_POLICY": "गोपनीयता नीति",
+    "TERMS_OF_SERVICE": "सेवा की शर्तें",
+    "ALL_RIGHTS_RESERVED": "सर्वाधिकार सुरक्षित।",
+    "MISSION": "प्रामाणिक सांस्कृतिक आदान-प्रदान और सामुदायिक आतिथ्य के लिए यात्रियों और स्थानीय मेज़बानों को जोड़ना।",
+    "EXPLORE_COMMUNITY": "एक्सप्लोर और समुदाय",
+    "LEGAL_POLICIES": "कानूनी और नीतियां",
+    "CONNECT_WITH_US": "हमसे जुड़ें",
+    "HOST_A_STAY": "मेज़बान बनें",
+    "SAFETY_GUIDELINES": "विश्वास और सुरक्षा",
+    "COMMUNITY_STANDARDS": "सामुदायिक मानक"
   }
 }
