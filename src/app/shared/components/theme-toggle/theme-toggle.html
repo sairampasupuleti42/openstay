@@ -1,0 +1,11 @@
+<button
+  mat-icon-button
+  class="theme-toggle-btn"
+  type="button"
+  [attr.aria-label]="themeService.isDarkMode() ? 'Switch to light theme' : 'Switch to dark theme'"
+  (click)="toggle()"
+>
+  <span class="material-symbols-outlined" aria-hidden="true">
+    {{ themeService.isDarkMode() ? 'light_mode' : 'dark_mode' }}
+  </span>
+</button>
