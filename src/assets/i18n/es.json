@@ -29,5 +29,26 @@
   "AGREE_TERMS_CONTINUE_ERROR": "Para continuar, acepta las condiciones de participación para anfitriones.",
   "SAVING_PROFILE": "Guardando tu perfil de anfitrión…",
   "START_HOSTING": "Comenzar a hospedar",
-  "NOT_NOW": "Ahora no, volver a la experiencia como viajero"
+  "NOT_NOW": "Ahora no, volver a la experiencia como viajero",
+  "NAV": {
+    "HOME": "Inicio",
+    "EXPLORE": "Explorar",
+    "GUIDE": "Guía",
+    "MESSAGES": "Mensajes",
+    "NOTIFICATIONS": "Notificaciones",
+    "DASHBOARD": "Panel",
+    "SIGN_OUT": "Cerrar sesión",
+    "SIGNING_OUT": "Cerrando sesión…",
+    "SIGN_IN": "Iniciar sesión",
+    "JOIN_OPENSTAY": "Únete a Openstay",
+    "JOIN": "Unirse",
+    "INSTALL_APP": "Instalar app",
+    "INSTALL_APP_ARIA": "Instalar aplicación Openstay",
+    "SKIP_TO_CONTENT": "Saltar al contenido",
+    "CLOSE": "Cerrar"
+  },
+  "LANGUAGE_PREFERENCE": "Preferencia de idioma",
+  "FOOTER": {
+    "TAGLINE": "Quédate local. Conecta globalmente."
+  }
 }

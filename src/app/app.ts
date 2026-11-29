@@ -44,7 +44,7 @@ export class App {
   readonly auth = inject(AuthService);
   readonly pwa = inject(PwaStatusService);
   private readonly router = inject(Router);
-  private readonly languageService = inject(LanguageService);
+  readonly languageService = inject(LanguageService);
   readonly session$ = this.auth.user$.pipe(map((user) => ({ user })));
   readonly isInstalled = signal(this.isRunningStandalone());
   readonly isMobileNavOpen = signal(false);

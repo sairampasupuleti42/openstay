@@ -4,5 +4,25 @@
   "LANGUAGES_ERROR": "Verwenden Sie bis zu 10 eindeutige Sprachcodes wie en oder mi.",
   "PUBLIC_HOST_NAME_ERROR": "Geben Sie einen öffentlichen Hostnamen mit bis zu 100 Zeichen ein.",
   "INTRODUCTION_ERROR": "Die Einleitung darf höchstens 500 Zeichen lang sein.",
-  "LANGUAGE_PREFERENCE": "Spracheinstellung"
+  "LANGUAGE_PREFERENCE": "Spracheinstellung",
+  "NAV": {
+    "HOME": "Startseite",
+    "EXPLORE": "Entdecken",
+    "GUIDE": "Leitfaden",
+    "MESSAGES": "Nachrichten",
+    "NOTIFICATIONS": "Benachrichtigungen",
+    "DASHBOARD": "Dashboard",
+    "SIGN_OUT": "Abmelden",
+    "SIGNING_OUT": "Wird abgemeldet…",
+    "SIGN_IN": "Anmelden",
+    "JOIN_OPENSTAY": "Openstay beitreten",
+    "JOIN": "Beitreten",
+    "INSTALL_APP": "App installieren",
+    "INSTALL_APP_ARIA": "Openstay App installieren",
+    "SKIP_TO_CONTENT": "Zum Inhalt springen",
+    "CLOSE": "Schließen"
+  },
+  "FOOTER": {
+    "TAGLINE": "Lokal wohnen. Global verbinden."
+  }
 }

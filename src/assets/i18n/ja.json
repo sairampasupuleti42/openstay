@@ -29,5 +29,26 @@
   "AGREE_TERMS_CONTINUE_ERROR": "続行するには、ホスト参加条件に同意してください。",
   "SAVING_PROFILE": "ホスト プロフィールを保存しています…",
   "START_HOSTING": "ホスティングを開始する",
-  "NOT_NOW": "今はしない — 旅行者の体験に戻る"
+  "NOT_NOW": "今はしない — 旅行者の体験に戻る",
+  "NAV": {
+    "HOME": "ホーム",
+    "EXPLORE": "見つける",
+    "GUIDE": "ガイド",
+    "MESSAGES": "メッセージ",
+    "NOTIFICATIONS": "通知",
+    "DASHBOARD": "ダッシュボード",
+    "SIGN_OUT": "ログアウト",
+    "SIGNING_OUT": "ログアウト中…",
+    "SIGN_IN": "ログイン",
+    "JOIN_OPENSTAY": "Openstayに参加",
+    "JOIN": "参加",
+    "INSTALL_APP": "アプリをインストール",
+    "INSTALL_APP_ARIA": "Openstayアプリをインストール",
+    "SKIP_TO_CONTENT": "コンテンツへスキップ",
+    "CLOSE": "閉じる"
+  },
+  "LANGUAGE_PREFERENCE": "言語設定",
+  "FOOTER": {
+    "TAGLINE": "ローカルに滞在し、世界とつながる。"
+  }
 }

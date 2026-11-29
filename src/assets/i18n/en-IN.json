@@ -4,5 +4,25 @@
   "LANGUAGES_ERROR": "Use up to 10 unique language codes such as en or mi.",
   "PUBLIC_HOST_NAME_ERROR": "Enter a public host name of up to 100 characters.",
   "INTRODUCTION_ERROR": "The introduction must be 500 characters or fewer.",
-  "LANGUAGE_PREFERENCE": "Language Preference"
+  "LANGUAGE_PREFERENCE": "Language preference",
+  "NAV": {
+    "HOME": "Home",
+    "EXPLORE": "Explore",
+    "GUIDE": "Guide",
+    "MESSAGES": "Messages",
+    "NOTIFICATIONS": "Notifications",
+    "DASHBOARD": "Dashboard",
+    "SIGN_OUT": "Sign out",
+    "SIGNING_OUT": "Signing out…",
+    "SIGN_IN": "Sign in",
+    "JOIN_OPENSTAY": "Join Openstay",
+    "JOIN": "Join",
+    "INSTALL_APP": "Install app",
+    "INSTALL_APP_ARIA": "Install Openstay app",
+    "SKIP_TO_CONTENT": "Skip to content",
+    "CLOSE": "Close"
+  },
+  "FOOTER": {
+    "TAGLINE": "Stay local. Connect globally."
+  }
 }

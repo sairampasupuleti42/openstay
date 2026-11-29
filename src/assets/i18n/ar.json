@@ -4,5 +4,25 @@
   "LANGUAGES_ERROR": "استخدم ما يصل إلى 10 رموز لغة فريدة مثل en أو mi.",
   "PUBLIC_HOST_NAME_ERROR": "أدخل اسم مضيف عام يصل إلى 100 حرف.",
   "INTRODUCTION_ERROR": "يجب أن تكون المقدمة 500 حرف أو أقل.",
-  "LANGUAGE_PREFERENCE": "تفضيل اللغة"
+  "LANGUAGE_PREFERENCE": "تفضيل اللغة",
+  "NAV": {
+    "HOME": "الرئيسية",
+    "EXPLORE": "استكشف",
+    "GUIDE": "الدليل",
+    "MESSAGES": "الرسائل",
+    "NOTIFICATIONS": "الإشعارات",
+    "DASHBOARD": "لوحة التحكم",
+    "SIGN_OUT": "تسجيل الخروج",
+    "SIGNING_OUT": "جارٍ تسجيل الخروج…",
+    "SIGN_IN": "تسجيل الدخول",
+    "JOIN_OPENSTAY": "الانضمام إلى Openstay",
+    "JOIN": "انضمام",
+    "INSTALL_APP": "تثبيت التطبيق",
+    "INSTALL_APP_ARIA": "تثبيت تطبيق Openstay",
+    "SKIP_TO_CONTENT": "الانتقال إلى المحتوى",
+    "CLOSE": "إغلاق"
+  },
+  "FOOTER": {
+    "TAGLINE": "أقم محلياً. وتواصل عالمياً."
+  }
 }

@@ -3,7 +3,7 @@ name: Deploy to Firebase Hosting
 on:
   push:
     branches:
-      - beta
+      - main
 
 jobs:
   build_and_deploy:

@@ -29,5 +29,26 @@
   "AGREE_TERMS_CONTINUE_ERROR": "Veuillez accepter les conditions de participation de l'hôte pour continuer.",
   "SAVING_PROFILE": "Enregistrement de votre profil d'hôte…",
   "START_HOSTING": "Commencer à héberger",
-  "NOT_NOW": "Pas maintenant — retour à l'expérience de voyageur"
+  "NOT_NOW": "Pas maintenant — retour à l'expérience de voyageur",
+  "NAV": {
+    "HOME": "Accueil",
+    "EXPLORE": "Explorer",
+    "GUIDE": "Guide",
+    "MESSAGES": "Messages",
+    "NOTIFICATIONS": "Notifications",
+    "DASHBOARD": "Tableau de bord",
+    "SIGN_OUT": "Se déconnecter",
+    "SIGNING_OUT": "Déconnexion…",
+    "SIGN_IN": "Se connecter",
+    "JOIN_OPENSTAY": "Rejoindre Openstay",
+    "JOIN": "Rejoindre",
+    "INSTALL_APP": "Installer l'app",
+    "INSTALL_APP_ARIA": "Installer l'application Openstay",
+    "SKIP_TO_CONTENT": "Passer au contenu",
+    "CLOSE": "Fermer"
+  },
+  "LANGUAGE_PREFERENCE": "Préférence de langue",
+  "FOOTER": {
+    "TAGLINE": "Restez local. Connectez mondialement."
+  }
 }

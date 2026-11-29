@@ -1,11 +1,14 @@
 import { Injectable, signal } from '@angular/core';
 import { TranslateService } from '@ngx-translate/core';
+import { APP_TRANSLATIONS } from './default-translations';
 
 export interface LanguageOption {
   readonly code: string;
   readonly label: string;
   readonly nativeLabel: string;
 }
+
+export const LANGUAGE_STORAGE_KEY = 'openstay_language';
 
 export const SUPPORTED_LANGUAGES: readonly LanguageOption[] = [
   { code: 'en', label: 'English', nativeLabel: 'English' },
@@ -32,25 +35,61 @@ export class LanguageService {
   readonly supportedLanguages = SUPPORTED_LANGUAGES;
   readonly currentLang = signal<string>('en');
 
-  constructor(private translate: TranslateService) {
+  constructor(private readonly translate: TranslateService) {
+    // Synchronously preload default translations so translations resolve immediately in tests, SSR, and before HTTP fetches complete
+    Object.entries(APP_TRANSLATIONS).forEach(([code, translations]) => {
+      this.translate.setTranslation(code, translations as any, true);
+    });
+
     this.translate.onLangChange.subscribe((event) => {
       this.currentLang.set(event.lang);
     });
   }
 
-  setInitialAppLanguage() {
-    this.translate.setFallbackLang('en');
-    const browserLang = this.translate.getBrowserLang();
-    const resolved = browserLang?.match(/en|fr|es|de|it|ar|zh-Hans|ja|kn|ml|ta|te|hi|en-GB|en-IN/)
-      ? browserLang
-      : 'en';
-    this.translate.use(resolved);
-    this.currentLang.set(resolved);
+  isSupported(code: string): boolean {
+    return this.supportedLanguages.some((lang) => lang.code === code);
   }
 
-  changeLanguage(language: string) {
+  setInitialAppLanguage(): void {
+    this.translate.setFallbackLang('en');
+    let initial = 'en';
+
+    if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
+      try {
+        const stored = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
+        if (stored && this.isSupported(stored)) {
+          initial = stored;
+        }
+      } catch {
+        // Ignore localStorage access failures (e.g. storage disabled or quota exceeded)
+      }
+    }
+
+    if (initial === 'en') {
+      const browserLang = this.translate.getBrowserLang();
+      if (browserLang && this.isSupported(browserLang)) {
+        initial = browserLang;
+      }
+    }
+
+    this.translate.use(initial);
+    this.currentLang.set(initial);
+  }
+
+  changeLanguage(language: string): void {
+    if (!this.isSupported(language)) {
+      return;
+    }
+
+    if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
+      try {
+        window.localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
+      } catch {
+        // Ignore localStorage write failures
+      }
+    }
+
     this.translate.use(language);
     this.currentLang.set(language);
   }
 }
-

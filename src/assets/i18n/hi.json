@@ -29,5 +29,26 @@
   "AGREE_TERMS_CONTINUE_ERROR": "जारी रखने के लिए कृपया मेजबान भागीदारी शर्तों से सहमत हों।",
   "SAVING_PROFILE": "आपकी होस्ट प्रोफ़ाइल सहेजी जा रही है…",
   "START_HOSTING": "मेजबानी शुरू करें",
-  "NOT_NOW": "अभी नहीं — यात्री अनुभव पर वापस जाएं"
+  "NOT_NOW": "अभी नहीं — यात्री अनुभव पर वापस जाएं",
+  "NAV": {
+    "HOME": "होम",
+    "EXPLORE": "एक्सप्लोर करें",
+    "GUIDE": "मार्गदर्शिका",
+    "MESSAGES": "संदेश",
+    "NOTIFICATIONS": "सूचनाएं",
+    "DASHBOARD": "डैशबोर्ड",
+    "SIGN_OUT": "साइन आउट",
+    "SIGNING_OUT": "साइन आउट हो रहा है…",
+    "SIGN_IN": "साइन इन",
+    "JOIN_OPENSTAY": "Openstay से जुड़ें",
+    "JOIN": "जुड़ें",
+    "INSTALL_APP": "ऐप इंस्टॉल करें",
+    "INSTALL_APP_ARIA": "Openstay ऐप इंस्टॉल करें",
+    "SKIP_TO_CONTENT": "मुख्य सामग्री पर जाएं",
+    "CLOSE": "बंद करें"
+  },
+  "LANGUAGE_PREFERENCE": "भाषा प्राथमिकता",
+  "FOOTER": {
+    "TAGLINE": "स्थानीय रहें। विश्व से जुड़ें।"
+  }
 }

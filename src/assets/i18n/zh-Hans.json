@@ -29,5 +29,26 @@
   "AGREE_TERMS_CONTINUE_ERROR": "请同意房东参与条款以继续。",
   "SAVING_PROFILE": "正在保存您的房东个人资料…",
   "START_HOSTING": "开始托管",
-  "NOT_NOW": "现在不了——回到旅行者体验"
+  "NOT_NOW": "现在不了——回到旅行者体验",
+  "NAV": {
+    "HOME": "首页",
+    "EXPLORE": "探索",
+    "GUIDE": "指南",
+    "MESSAGES": "消息",
+    "NOTIFICATIONS": "通知",
+    "DASHBOARD": "控制面板",
+    "SIGN_OUT": "退出登录",
+    "SIGNING_OUT": "正在退出…",
+    "SIGN_IN": "登录",
+    "JOIN_OPENSTAY": "加入 Openstay",
+    "JOIN": "加入",
+    "INSTALL_APP": "安装应用",
+    "INSTALL_APP_ARIA": "安装 Openstay 应用",
+    "SKIP_TO_CONTENT": "跳转到内容",
+    "CLOSE": "关闭"
+  },
+  "LANGUAGE_PREFERENCE": "语言偏好",
+  "FOOTER": {
+    "TAGLINE": "立足本地，连接全球。"
+  }
 }

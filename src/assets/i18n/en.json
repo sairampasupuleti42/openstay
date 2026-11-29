@@ -29,5 +29,26 @@
   "AGREE_TERMS_CONTINUE_ERROR": "Please agree to the host participation terms to continue.",
   "SAVING_PROFILE": "Saving your host profile…",
   "START_HOSTING": "Start hosting",
-  "NOT_NOW": "Not now — back to the traveler experience"
+  "NOT_NOW": "Not now — back to the traveler experience",
+  "NAV": {
+    "HOME": "Home",
+    "EXPLORE": "Explore",
+    "GUIDE": "Guide",
+    "MESSAGES": "Messages",
+    "NOTIFICATIONS": "Notifications",
+    "DASHBOARD": "Dashboard",
+    "SIGN_OUT": "Sign out",
+    "SIGNING_OUT": "Signing out…",
+    "SIGN_IN": "Sign in",
+    "JOIN_OPENSTAY": "Join Openstay",
+    "JOIN": "Join",
+    "INSTALL_APP": "Install app",
+    "INSTALL_APP_ARIA": "Install Openstay app",
+    "SKIP_TO_CONTENT": "Skip to content",
+    "CLOSE": "Close"
+  },
+  "LANGUAGE_PREFERENCE": "Language preference",
+  "FOOTER": {
+    "TAGLINE": "Stay local. Connect globally."
+  }
 }

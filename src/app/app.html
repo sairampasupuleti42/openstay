@@ -1,4 +1,4 @@
-<a class="skip-link" href="#main-content">Skip to content</a>
+<a class="skip-link" href="#main-content">{{ 'NAV.SKIP_TO_CONTENT' | translate }}</a>
 <mat-toolbar class="app-toolbar" [class.mobile-menu-open]="isMobileNavOpen()">
   <a class="brand" routerLink="/" aria-label="Openstay home">
     <img
@@ -37,7 +37,7 @@
       [routerLinkActiveOptions]="{ exact: true }"
       (click)="closeMobileNav()"
     >
-      Home
+      {{ 'NAV.HOME' | translate }}
     </a>
     <a
       mat-button
@@ -45,7 +45,7 @@
       routerLinkActive="active"
       (click)="closeMobileNav()"
     >
-      Explore
+      {{ 'NAV.EXPLORE' | translate }}
     </a>
     <a
       mat-button
@@ -53,21 +53,21 @@
       routerLinkActive="active"
       (click)="closeMobileNav()"
     >
-      Guide
+      {{ 'NAV.GUIDE' | translate }}
     </a>
     @if (session$ | async; as session) {
       @if (session.user) {
         <a mat-button routerLink="/messages" routerLinkActive="active" (click)="closeMobileNav()">
-          Messages
+          {{ 'NAV.MESSAGES' | translate }}
         </a>
         <a mat-button routerLink="/notifications" routerLinkActive="active" (click)="closeMobileNav()">
-          Notifications
+          {{ 'NAV.NOTIFICATIONS' | translate }}
         </a>
         <a mat-button routerLink="/dashboard" routerLinkActive="active" (click)="closeMobileNav()">
-          Dashboard
+          {{ 'NAV.DASHBOARD' | translate }}
         </a>
         <button mat-button class="signout-link" type="button" [disabled]="isSigningOut()" (click)="signOut()">
-          {{ isSigningOut() ? 'Signing out…' : 'Sign out' }}
+          {{ isSigningOut() ? ('NAV.SIGNING_OUT' | translate) : ('NAV.SIGN_OUT' | translate) }}
         </button>
       } @else {
         <a
@@ -76,17 +76,17 @@
           routerLink="/auth/login"
           (click)="closeMobileNav()"
         >
-          Sign in
+          {{ 'NAV.SIGN_IN' | translate }}
         </a>
         <a
           mat-flat-button
           class="join-link"
           routerLink="/auth/register"
-          aria-label="Join Openstay"
+          [attr.aria-label]="'NAV.JOIN_OPENSTAY' | translate"
           (click)="closeMobileNav()"
         >
-          <span class="join-label-full">Join Openstay</span>
-          <span class="join-label-short" aria-hidden="true">Join</span>
+          <span class="join-label-full">{{ 'NAV.JOIN_OPENSTAY' | translate }}</span>
+          <span class="join-label-short" aria-hidden="true">{{ 'NAV.JOIN' | translate }}</span>
         </a>
       }
     }
@@ -95,13 +95,13 @@
         mat-stroked-button
         class="install-link"
         type="button"
-        aria-label="Install Openstay app"
+        [attr.aria-label]="'NAV.INSTALL_APP_ARIA' | translate"
         (click)="closeMobileNav(); installApp()"
       >
         <span class="material-symbols-outlined install-icon" aria-hidden="true">
           download
         </span>
-        <span class="install-label">Install app</span>
+        <span class="install-label">{{ 'NAV.INSTALL_APP' | translate }}</span>
       </button>
     }
     <app-language-switcher />
@@ -173,10 +173,10 @@
 
 <footer class="app-footer">
   <span>Openstay</span>
-  <span>Stay local. Connect globally.</span>
+  <span>{{ 'FOOTER.TAGLINE' | translate }}</span>
   <div class="language-selector">
     <label for="language-select">{{ 'LANGUAGE_PREFERENCE' | translate }}</label>
-    <select id="language-select" (change)="changeLanguage($any($event.target).value)">
+    <select id="language-select" [value]="languageService.currentLang()" (change)="changeLanguage($any($event.target).value)">
       <option value="en">English</option>
       <option value="fr">Français</option>
       <option value="es">Español</option>
@@ -199,26 +199,26 @@
 <nav class="bottom-nav" aria-label="Mobile navigation">
   <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" ariaCurrentWhenActive="page" (click)="closeMobileNav()">
     <span class="material-symbols-outlined" aria-hidden="true">home</span>
-    <span>Home</span>
+    <span>{{ 'NAV.HOME' | translate }}</span>
   </a>
   <a routerLink="/explore" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNav()">
     <span class="material-symbols-outlined" aria-hidden="true">explore</span>
-    <span>Explore</span>
+    <span>{{ 'NAV.EXPLORE' | translate }}</span>
   </a>
   @if (session$ | async; as session) {
     @if (session.user) {
       <a routerLink="/messages" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNav()">
         <span class="material-symbols-outlined" aria-hidden="true">chat_bubble</span>
-        <span>Messages</span>
+        <span>{{ 'NAV.MESSAGES' | translate }}</span>
       </a>
       <a routerLink="/dashboard" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNav()">
         <span class="material-symbols-outlined" aria-hidden="true">person</span>
-        <span>Dashboard</span>
+        <span>{{ 'NAV.DASHBOARD' | translate }}</span>
       </a>
     } @else {
       <a routerLink="/auth/login" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNav()">
         <span class="material-symbols-outlined" aria-hidden="true">person</span>
-        <span>Sign in</span>
+        <span>{{ 'NAV.SIGN_IN' | translate }}</span>
       </a>
     }
   }
@@ -245,7 +245,7 @@
       (click)="toggleChat()"
     >
       <mat-icon>{{ isChatOpen() ? 'close' : 'voice_chat' }}</mat-icon>
-      <span>{{ isChatOpen() ? 'Close' : 'Guide' }}</span>
+      <span>{{ isChatOpen() ? ('NAV.CLOSE' | translate) : ('NAV.GUIDE' | translate) }}</span>
     </button>
   </div>
 }
