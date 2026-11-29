@@ -47,6 +47,14 @@
     >
       Explore
     </a>
+    <a
+      mat-button
+      routerLink="/assistant"
+      routerLinkActive="active"
+      (click)="closeMobileNav()"
+    >
+      Guide
+    </a>
     @if (session$ | async; as session) {
       @if (session.user) {
         <a mat-button routerLink="/messages" routerLinkActive="active" (click)="closeMobileNav()">
@@ -185,3 +193,30 @@
     }
   }
 </nav>
+
+@if (!isAssistantPage()) {
+  <div class="chat-launcher-region">
+    @if (isChatOpen()) {
+      <div class="chat-drawer" role="dialog" aria-label="Openstay Guide chat">
+        <app-chatbot-panel
+          [compact]="true"
+          [showExpandLink]="true"
+          (closeRequested)="closeChat()"
+        />
+      </div>
+    }
+    <button
+      mat-fab
+      extended
+      type="button"
+      class="chat-fab"
+      [attr.aria-expanded]="isChatOpen()"
+      [attr.aria-label]="isChatOpen() ? 'Close Openstay Guide' : 'Open Openstay Guide'"
+      (click)="toggleChat()"
+    >
+      <mat-icon>{{ isChatOpen() ? 'close' : 'voice_chat' }}</mat-icon>
+      <span>{{ isChatOpen() ? 'Close' : 'Guide' }}</span>
+    </button>
+  </div>
+}
+

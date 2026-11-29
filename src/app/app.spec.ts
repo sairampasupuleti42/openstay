@@ -1,5 +1,7 @@
+import { provideHttpClient } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
+import { provideTranslateService } from '@ngx-translate/core';
 import { App } from './app';
 import { routes } from './app.routes';
 import { vi } from 'vitest';
@@ -18,6 +20,8 @@ describe('App', () => {
     await TestBed.configureTestingModule({
       imports: [App],
       providers: [
+        provideHttpClient(),
+        provideTranslateService({ fallbackLang: 'en' }),
         provideRouter(routes),
         { provide: BrowserNotificationService, useValue: {} },
         {

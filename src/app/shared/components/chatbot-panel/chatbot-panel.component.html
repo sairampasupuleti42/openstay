@@ -1,0 +1,150 @@
+<section
+  class="chatbot-shell"
+  [class.compact]="compact()"
+  aria-label="Openstay AI Guide"
+>
+  <header class="chatbot-header">
+    <div class="chatbot-title-group">
+      <div class="chatbot-badge" aria-hidden="true">
+        <mat-icon>voice_chat</mat-icon>
+      </div>
+      <div>
+        <h2 class="chatbot-title">Openstay Guide</h2>
+        <p class="chatbot-subtitle">{{ chat.activeRole().description }}</p>
+      </div>
+    </div>
+    <div class="chatbot-header-actions">
+      <button
+        mat-stroked-button
+        type="button"
+        class="header-action-btn"
+        [disabled]="chat.messages().length === 0 || chat.isSending()"
+        (click)="clearChat()"
+      >
+        <mat-icon>refresh</mat-icon>
+        <span>New chat</span>
+      </button>
+      @if (showExpandLink()) {
+        <a
+          mat-icon-button
+          routerLink="/assistant"
+          aria-label="Open full Openstay Guide page"
+          (click)="closeRequested.emit()"
+        >
+          <mat-icon>open_in_new</mat-icon>
+        </a>
+      }
+      @if (compact()) {
+        <button
+          mat-icon-button
+          type="button"
+          aria-label="Close Openstay Guide"
+          (click)="closeRequested.emit()"
+        >
+          <mat-icon>close</mat-icon>
+        </button>
+      }
+    </div>
+  </header>
+
+  <div class="role-switcher" role="group" aria-label="Assistant role">
+    @for (role of chat.roles; track role.id) {
+      <button
+        type="button"
+        class="role-tab"
+        [class.active]="chat.activeRoleId() === role.id"
+        [attr.aria-pressed]="chat.activeRoleId() === role.id"
+        (click)="selectRole(role.id)"
+      >
+        <span class="role-name">{{ role.name }}</span>
+        <span class="role-badge">{{ role.badge }}</span>
+      </button>
+    }
+  </div>
+
+  <div
+    #threadScroll
+    class="message-thread"
+    role="log"
+    aria-live="polite"
+    aria-label="Conversation history"
+    tabindex="0"
+    data-testid="chat-thread"
+  >
+    @if (chat.messages().length === 0 && !chat.isSending()) {
+      <div class="empty-thread">
+        <p class="empty-eyebrow">{{ chat.activeRole().name }}</p>
+        <p class="empty-copy">
+          Ask a question or pick a starter below. Conversation history stays
+          active while you switch pages.
+        </p>
+        <div class="starter-list">
+          @for (starter of chat.activeRole().starterPrompts; track starter) {
+            <button
+              type="button"
+              class="starter-chip"
+              (click)="useStarterPrompt(starter)"
+            >
+              <mat-icon>arrow_forward</mat-icon>
+              <span>{{ starter }}</span>
+            </button>
+          }
+        </div>
+      </div>
+    } @else {
+      @for (msg of chat.messages(); track msg.id) {
+        <article
+          class="message-row"
+          [class.user]="msg.role === 'user'"
+          [class.model]="msg.role === 'model'"
+        >
+          <div class="message-meta">
+            <span class="message-author">
+              {{ msg.role === 'user' ? 'You' : chat.activeRole().name }}
+            </span>
+            <time class="message-time" [attr.datetime]="msg.createdAt">
+              {{ msg.createdAt | date: 'shortTime' }}
+            </time>
+          </div>
+          <div class="message-bubble">{{ msg.text }}</div>
+        </article>
+      }
+    }
+
+    @if (chat.isSending()) {
+      <div class="message-row model typing-row" role="status">
+        <div class="message-meta">
+          <span class="message-author">{{ chat.activeRole().name }}</span>
+        </div>
+        <div class="message-bubble typing-bubble">Thinking…</div>
+      </div>
+    }
+  </div>
+
+  @if (chat.errorMessage()) {
+    <p class="chat-error" role="alert">{{ chat.errorMessage() }}</p>
+  }
+
+  <form class="chat-composer" [formGroup]="chatForm" (ngSubmit)="submitMessage()" novalidate>
+    <label class="visually-hidden" [attr.for]="compact() ? 'drawer-chat-input' : 'page-chat-input'">
+      Message {{ chat.activeRole().name }}
+    </label>
+    <textarea
+      [id]="compact() ? 'drawer-chat-input' : 'page-chat-input'"
+      rows="2"
+      [maxlength]="maxLength"
+      formControlName="prompt"
+      [placeholder]="'Ask ' + chat.activeRole().name + '…'"
+      (keydown)="handleKeydown($event)"
+    ></textarea>
+    <button
+      mat-flat-button
+      type="submit"
+      class="send-btn"
+      [disabled]="chat.isSending() || promptControl.invalid"
+    >
+      <mat-icon>send</mat-icon>
+      <span>Send</span>
+    </button>
+  </form>
+</section>

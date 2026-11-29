@@ -28,6 +28,13 @@ export const routes: Routes = [
       ),
   },
   {
+    path: 'assistant',
+    loadComponent: () =>
+      import('./features/assistant/assistant-page.component').then(
+        (module) => module.AssistantPageComponent,
+      ),
+  },
+  {
     path: 'listings/:listingId',
     loadComponent: () =>
       import('./features/discovery/public-listing-detail-page.component').then(

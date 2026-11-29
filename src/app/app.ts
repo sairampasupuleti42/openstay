@@ -1,13 +1,16 @@
 import { AsyncPipe } from '@angular/common';
 import { Component, HostListener, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
+import { MatIconModule, MatIconRegistry } from '@angular/material/icon';
 import { MatToolbarModule } from '@angular/material/toolbar';
-import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { map } from 'rxjs';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { filter, map } from 'rxjs';
 import { AuthService } from './core/auth/auth.service';
 import { BrowserNotificationService } from './core/services/browser-notification.service';
 import { LanguageService } from './services/language.service';
 import { TranslatePipe } from '@ngx-translate/core';
+import { ChatbotPanelComponent } from './shared/components/chatbot-panel/chatbot-panel.component';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
@@ -21,8 +24,10 @@ interface BeforeInstallPromptEvent extends Event {
     RouterLink,
     RouterLinkActive,
     MatButtonModule,
+    MatIconModule,
     MatToolbarModule,
     TranslatePipe,
+    ChatbotPanelComponent,
   ],
   selector: 'app-root',
   styleUrl: './app.scss',
@@ -35,14 +40,37 @@ export class App {
   readonly session$ = this.auth.user$.pipe(map((user) => ({ user })));
   readonly isInstalled = signal(this.isRunningStandalone());
   readonly isMobileNavOpen = signal(false);
+  readonly isChatOpen = signal(false);
+  readonly isAssistantPage = signal(this.router.url.startsWith('/assistant'));
   readonly isSigningOut = signal(false);
   readonly signOutError = signal('');
   installMessage = '';
   private installPrompt: BeforeInstallPromptEvent | null = null;
 
   constructor() {
+    inject(MatIconRegistry).setDefaultFontSetClass('material-symbols-outlined');
     inject(BrowserNotificationService);
     this.languageService.setInitialAppLanguage();
+    this.router.events
+      .pipe(
+        filter((event): event is NavigationEnd => event instanceof NavigationEnd),
+        takeUntilDestroyed(),
+      )
+      .subscribe((event) => {
+        const onAssistant = event.urlAfterRedirects.startsWith('/assistant');
+        this.isAssistantPage.set(onAssistant);
+        if (onAssistant) {
+          this.closeChat();
+        }
+      });
+  }
+
+  toggleChat(): void {
+    this.isChatOpen.update((isOpen) => !isOpen);
+  }
+
+  closeChat(): void {
+    this.isChatOpen.set(false);
   }
 
   changeLanguage(lang: string) {
@@ -74,7 +102,10 @@ export class App {
 
   @HostListener('document:keydown', ['$event'])
   closeMobileNavOnEscape(event: KeyboardEvent): void {
-    if (event.key === 'Escape') this.closeMobileNav();
+    if (event.key === 'Escape') {
+      this.closeMobileNav();
+      this.closeChat();
+    }
   }
 
   @HostListener('window:beforeinstallprompt', ['$event'])
