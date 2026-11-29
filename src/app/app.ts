@@ -12,6 +12,7 @@ import { PwaStatusService } from './core/services/pwa-status.service';
 import { LanguageService } from './services/language.service';
 import { TranslatePipe } from '@ngx-translate/core';
 import { ChatbotPanelComponent } from './shared/components/chatbot-panel/chatbot-panel.component';
+import { OfflineIndicator } from './shared/components/offline-indicator/offline-indicator';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
@@ -29,6 +30,7 @@ interface BeforeInstallPromptEvent extends Event {
     MatToolbarModule,
     TranslatePipe,
     ChatbotPanelComponent,
+    OfflineIndicator,
   ],
   selector: 'app-root',
   styleUrl: './app.scss',

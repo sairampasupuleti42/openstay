@@ -85,4 +85,22 @@ describe('PwaStatusService', () => {
     window.dispatchEvent(new Event('online'));
     expect(checkForUpdate).toHaveBeenCalled();
   });
+
+  it('verifies live reachability via checkConnection and sets PWA cache badge when SW enabled', async () => {
+    const service = TestBed.inject(PwaStatusService);
+    expect(service.hasServiceWorker()).toBe(true);
+
+    window.dispatchEvent(new Event('offline'));
+    expect(service.connectivityBanner()?.badgeLabel).toBe('Offline · PWA cache active');
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue({ ok: true } as Response);
+    expect(await service.checkConnection()).toBe(true);
+    expect(fetchSpy).toHaveBeenCalledWith('/favicon.ico?ngsw-bypass=true', {
+      method: 'HEAD',
+      cache: 'no-store',
+    });
+    expect(service.isOnline()).toBe(true);
+  });
 });

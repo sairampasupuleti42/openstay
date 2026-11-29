@@ -137,33 +137,7 @@
   <p class="auth-error" role="alert">{{ signOutError() }}</p>
 }
 
-@if (pwa.connectivityBanner(); as banner) {
-  <div
-    class="status-banner"
-    [class.status-banner--offline]="banner.tone === 'offline'"
-    [class.status-banner--reconnected]="banner.tone === 'reconnected'"
-    role="status"
-    aria-live="polite"
-  >
-    <div class="status-banner__content">
-      <mat-icon aria-hidden="true">{{ banner.icon }}</mat-icon>
-      <div class="status-banner__copy">
-        <strong>{{ banner.title }}</strong>
-        <span>{{ banner.detail }}</span>
-      </div>
-    </div>
-    @if (banner.dismissible) {
-      <button
-        mat-button
-        type="button"
-        class="status-banner__action"
-        (click)="pwa.dismissReconnected()"
-      >
-        Dismiss
-      </button>
-    }
-  </div>
-}
+<app-offline-indicator />
 
 @if (pwa.updateBanner(); as update) {
   <div
@@ -185,7 +159,8 @@
       [disabled]="pwa.isActivatingUpdate()"
       (click)="pwa.activateUpdate()"
     >
-      {{ update.actionLabel }}
+      <mat-icon aria-hidden="true">refresh</mat-icon>
+      <span>{{ update.actionLabel }}</span>
     </button>
   </div>
 }

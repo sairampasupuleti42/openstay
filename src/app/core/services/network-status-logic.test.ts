@@ -21,12 +21,18 @@ test('getConnectivityBanner returns offline guidance when offline and hides stea
   const offline = getConnectivityBanner('offline', false);
   assert.ok(offline);
   assert.equal(offline.tone, 'offline');
+  assert.equal(offline.badgeLabel, 'Offline');
   assert.equal(offline.dismissible, false);
   assert.match(offline.detail, /Cached pages and navigation remain available/);
+
+  const offlinePwa = getConnectivityBanner('offline', false, true);
+  assert.ok(offlinePwa);
+  assert.equal(offlinePwa.badgeLabel, 'Offline · PWA cache active');
 
   const reconnected = getConnectivityBanner('reconnected', false);
   assert.ok(reconnected);
   assert.equal(reconnected.tone, 'reconnected');
+  assert.equal(reconnected.badgeLabel, 'Online');
   assert.equal(reconnected.dismissible, true);
 
   assert.equal(getConnectivityBanner('reconnected', true), null);

@@ -109,14 +109,6 @@
   border-bottom: 1px solid var(--openstay-border);
   font-size: 14px;
 }
-.status-banner--offline {
-  background: #fdf6e9;
-  color: #5c3d0c;
-}
-.status-banner--reconnected {
-  background: var(--openstay-sage);
-  color: var(--openstay-forest-dark);
-}
 .status-banner--update {
   background: var(--openstay-cream);
   color: var(--openstay-forest-dark);

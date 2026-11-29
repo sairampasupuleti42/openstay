@@ -32,6 +32,8 @@ export class PwaStatusService {
   readonly isOnline = signal(this.readInitialOnlineState());
   readonly wasEverOffline = signal(!this.isOnline());
   readonly reconnectedDismissed = signal(false);
+  readonly hasServiceWorker = signal(this.readInitialSwState());
+  readonly isCheckingConnection = signal(false);
   readonly updateAvailable = signal(false);
   readonly updateUnrecoverable = signal(false);
   readonly isCheckingUpdate = signal(false);
@@ -41,7 +43,11 @@ export class PwaStatusService {
     deriveConnectionState(this.isOnline(), this.wasEverOffline()),
   );
   readonly connectivityBanner = computed(() =>
-    getConnectivityBanner(this.connectionState(), this.reconnectedDismissed()),
+    getConnectivityBanner(
+      this.connectionState(),
+      this.reconnectedDismissed(),
+      this.hasServiceWorker(),
+    ),
   );
   readonly updateBanner = computed(() =>
     getUpdateBanner(this.updateAvailable(), this.updateUnrecoverable()),
@@ -56,16 +62,7 @@ export class PwaStatusService {
     }
 
     const handleOnline = () => {
-      this.isOnline.set(true);
-      if (this.wasEverOffline()) {
-        this.reconnectedDismissed.set(false);
-        this.clearReconnectTimer();
-        this.reconnectTimer = setTimeout(() => {
-          this.reconnectedDismissed.set(true);
-          this.reconnectTimer = null;
-        }, RECONNECTED_BANNER_AUTO_DISMISS_MS);
-      }
-      void this.checkForUpdate();
+      this.markOnline();
     };
 
     const handleOffline = () => {
@@ -77,6 +74,14 @@ export class PwaStatusService {
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      void navigator.serviceWorker.ready
+        .then(() => {
+          this.hasServiceWorker.set(true);
+        })
+        .catch(() => undefined);
+    }
 
     this.destroyRef.onDestroy(() => {
       window.removeEventListener('online', handleOnline);
@@ -99,7 +104,8 @@ export class PwaStatusService {
         });
 
       this.swUpdate.unrecoverable
-        .pipe(takeUntilDestroyed(this.destroyRef))
+        .pipe(takeUntilDestroyed(this.destroyRef),
+        )
         .subscribe(() => {
           this.updateUnrecoverable.set(true);
         });
@@ -118,6 +124,37 @@ export class PwaStatusService {
   dismissReconnected(): void {
     this.clearReconnectTimer();
     this.reconnectedDismissed.set(true);
+  }
+
+  async checkConnection(): Promise<boolean> {
+    if (!this.isBrowser || this.isCheckingConnection()) {
+      return this.isOnline();
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this.isOnline.set(false);
+      this.wasEverOffline.set(true);
+      return false;
+    }
+
+    this.isCheckingConnection.set(true);
+    try {
+      const response = await fetch('/favicon.ico?ngsw-bypass=true', {
+        method: 'HEAD',
+        cache: 'no-store',
+      });
+      if (response.ok) {
+        this.markOnline();
+        return true;
+      }
+      return this.isOnline();
+    } catch {
+      this.isOnline.set(false);
+      this.wasEverOffline.set(true);
+      this.reconnectedDismissed.set(false);
+      return false;
+    } finally {
+      this.isCheckingConnection.set(false);
+    }
   }
 
   async checkForUpdate(): Promise<boolean> {
@@ -155,11 +192,33 @@ export class PwaStatusService {
     }
   }
 
+  private markOnline(): void {
+    this.isOnline.set(true);
+    if (this.wasEverOffline()) {
+      this.reconnectedDismissed.set(false);
+      this.clearReconnectTimer();
+      this.reconnectTimer = setTimeout(() => {
+        this.reconnectedDismissed.set(true);
+        this.reconnectTimer = null;
+      }, RECONNECTED_BANNER_AUTO_DISMISS_MS);
+    }
+    void this.checkForUpdate();
+  }
+
   private readInitialOnlineState(): boolean {
     if (!this.isBrowser || typeof navigator === 'undefined') {
       return true;
     }
     return navigator.onLine !== false;
+  }
+
+  private readInitialSwState(): boolean {
+    if (!this.isBrowser) {
+      return false;
+    }
+    const controlled =
+      typeof navigator !== 'undefined' && Boolean(navigator.serviceWorker?.controller);
+    return controlled || Boolean(this.swUpdate?.isEnabled);
   }
 
   private clearReconnectTimer(): void {

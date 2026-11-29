@@ -217,25 +217,26 @@ describe('App', () => {
       .toContain('Add to Home Screen');
   });
 
-  it('displays an offline banner when connection drops and announces when back online', () => {
+  it('renders the OfflineIndicator component inside App shell when connection changes', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
 
+    expect(fixture.nativeElement.querySelector('app-offline-indicator')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('.status-banner')).toBeNull();
 
     window.dispatchEvent(new Event('offline'));
     fixture.detectChanges();
 
-    const offlineBanner = fixture.nativeElement.querySelector('.status-banner--offline') as HTMLElement | null;
-    expect(offlineBanner).toBeTruthy();
-    expect(offlineBanner?.textContent).toContain('You are offline');
-    expect(offlineBanner?.textContent).toContain('Cached pages and navigation remain available');
+    const offlineIndicator = fixture.nativeElement.querySelector('app-offline-indicator .status-banner--offline') as HTMLElement | null;
+    expect(offlineIndicator).toBeTruthy();
+    expect(offlineIndicator?.textContent).toContain('You are offline');
+    expect(offlineIndicator?.textContent).toContain('Retry connection');
 
     window.dispatchEvent(new Event('online'));
     fixture.detectChanges();
 
-    const reconnectedBanner = fixture.nativeElement.querySelector('.status-banner--reconnected') as HTMLElement | null;
-    expect(reconnectedBanner).toBeTruthy();
-    expect(reconnectedBanner?.textContent).toContain('Back online');
+    const reconnectedIndicator = fixture.nativeElement.querySelector('app-offline-indicator .status-banner--reconnected') as HTMLElement | null;
+    expect(reconnectedIndicator).toBeTruthy();
+    expect(reconnectedIndicator?.textContent).toContain('Back online');
   });
 });

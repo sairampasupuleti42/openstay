@@ -3,6 +3,7 @@ export type ConnectionState = 'online' | 'offline' | 'reconnected';
 export interface ConnectivityBanner {
   readonly tone: 'offline' | 'reconnected';
   readonly icon: 'wifi_off' | 'wifi';
+  readonly badgeLabel: string;
   readonly title: string;
   readonly detail: string;
   readonly dismissible: boolean;
@@ -29,11 +30,13 @@ export function deriveConnectionState(
 export function getConnectivityBanner(
   state: ConnectionState,
   reconnectedDismissed: boolean,
+  hasServiceWorker = false,
 ): ConnectivityBanner | null {
   if (state === 'offline') {
     return {
       tone: 'offline',
       icon: 'wifi_off',
+      badgeLabel: hasServiceWorker ? 'Offline · PWA cache active' : 'Offline',
       title: 'You are offline',
       detail:
         'Cached pages and navigation remain available. Live messaging, search, and Openstay Guide replies will resume once your connection returns.',
@@ -45,6 +48,7 @@ export function getConnectivityBanner(
     return {
       tone: 'reconnected',
       icon: 'wifi',
+      badgeLabel: 'Online',
       title: 'Back online',
       detail: 'Connection restored. Live updates and Openstay Guide are available again.',
       dismissible: true,
