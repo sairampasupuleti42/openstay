@@ -1,9 +1,18 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { provideTranslateLoader, provideTranslateService, TranslateLoader } from '@ngx-translate/core';
+import { of } from 'rxjs';
 import { vi } from 'vitest';
+import enTranslations from '../../../../assets/i18n/en.json';
 import { AuthService } from '../../../core/auth/auth.service';
 import { HostProfileService } from '../../../core/services/host-profile.service';
 import { HostOnboardingComponent } from './host-onboarding.component';
+
+class StaticEnTranslateLoader implements TranslateLoader {
+  getTranslation() {
+    return of(enTranslations);
+  }
+}
 
 describe('HostOnboardingComponent', () => {
   const acceptParticipation = vi.fn();
@@ -28,6 +37,11 @@ describe('HostOnboardingComponent', () => {
     await TestBed.configureTestingModule({
       imports: [HostOnboardingComponent],
       providers: [
+        provideTranslateService({
+          lang: 'en',
+          fallbackLang: 'en',
+          loader: provideTranslateLoader(StaticEnTranslateLoader),
+        }),
         provideRouter([]),
         {
           provide: AuthService,

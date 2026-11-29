@@ -8,6 +8,7 @@ import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } fro
 import { filter, map } from 'rxjs';
 import { AuthService } from './core/auth/auth.service';
 import { BrowserNotificationService } from './core/services/browser-notification.service';
+import { PwaStatusService } from './core/services/pwa-status.service';
 import { LanguageService } from './services/language.service';
 import { TranslatePipe } from '@ngx-translate/core';
 import { ChatbotPanelComponent } from './shared/components/chatbot-panel/chatbot-panel.component';
@@ -35,6 +36,7 @@ interface BeforeInstallPromptEvent extends Event {
 })
 export class App {
   readonly auth = inject(AuthService);
+  readonly pwa = inject(PwaStatusService);
   private readonly router = inject(Router);
   private readonly languageService = inject(LanguageService);
   readonly session$ = this.auth.user$.pipe(map((user) => ({ user })));

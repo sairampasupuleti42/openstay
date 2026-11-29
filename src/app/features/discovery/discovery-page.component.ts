@@ -11,6 +11,7 @@ import {
   PublicListingSummary,
 } from '../../core/models/listing.model';
 import { ListingService } from '../../core/services/listing.service';
+import { getOfflineActionNotice } from '../../core/services/network-status-logic';
 import { PublicListingCardComponent } from '../../shared/components/public-listing-card/public-listing-card.component';
 
 const ACCOMMODATION_OPTIONS: { value: AccommodationType; label: string }[] = [
@@ -119,6 +120,13 @@ export class DiscoveryPageComponent implements OnInit {
   }
 
   private async searchListings(append: boolean): Promise<void> {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this.isLoading.set(false);
+      this.isLoadingMore.set(false);
+      this.errorMessage.set(getOfflineActionNotice('Published stay search'));
+      return;
+    }
+
     const generation = ++this.searchGeneration;
     const cursor = append ? this.nextCursor() : null;
     if (append) this.isLoadingMore.set(true);
@@ -136,7 +144,13 @@ export class DiscoveryPageComponent implements OnInit {
       this.hasMore.set(page.hasMore);
     } catch (error) {
       if (generation !== this.searchGeneration) return;
-      this.errorMessage.set(this.service.getErrorMessage(error));
+      const isOffline =
+        typeof navigator !== 'undefined' && navigator.onLine === false;
+      this.errorMessage.set(
+        isOffline
+          ? getOfflineActionNotice('Published stay search')
+          : this.service.getErrorMessage(error),
+      );
     } finally {
       if (generation === this.searchGeneration) {
         this.isLoading.set(false);

@@ -31,6 +31,7 @@ import {
 } from '../models/listing.model';
 import { environment } from '../../../environments/environment';
 import { backendErrorMessage } from '../errors/backend-error-message';
+import { OperationType, rethrowFirestoreError } from '../errors/firestore-error';
 
 const FUNCTIONS_REGION = 'us-central1';
 type LifecycleCallableName =
@@ -73,24 +74,33 @@ export class ListingService {
     const validated = validateListingInput(input);
     const listingRef = doc(collection(this.firestore, 'listings'));
 
-    await setDoc(listingRef, {
-      listingId: listingRef.id,
-      hostUid: uid,
-      ...validated,
-      status: 'draft',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-      publishedAt: null,
-      pausedAt: null,
-      archivedAt: null,
-    });
+    try {
+      await setDoc(listingRef, {
+        listingId: listingRef.id,
+        hostUid: uid,
+        ...validated,
+        status: 'draft',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        publishedAt: null,
+        pausedAt: null,
+        archivedAt: null,
+      });
+    } catch (error) {
+      rethrowFirestoreError(this.auth, error, OperationType.CREATE, `listings/${listingRef.id}`);
+    }
 
     return listingRef.id;
   }
 
   async getOwnListing(listingId: string): Promise<Listing | null> {
     const uid = this.requireCurrentUid();
-    const snapshot = await getDoc(doc(this.firestore, 'listings', listingId));
+    let snapshot;
+    try {
+      snapshot = await getDoc(doc(this.firestore, 'listings', listingId));
+    } catch (error) {
+      rethrowFirestoreError(this.auth, error, OperationType.GET, `listings/${listingId}`);
+    }
 
     if (!snapshot.exists()) return null;
 
@@ -118,7 +128,12 @@ export class ListingService {
     }
 
     const q = query(collection(this.firestore, 'listings'), ...constraints);
-    const snapshot = await getDocs(q);
+    let snapshot;
+    try {
+      snapshot = await getDocs(q);
+    } catch (error) {
+      rethrowFirestoreError(this.auth, error, OperationType.LIST, 'listings');
+    }
 
     return snapshot.docs
       .slice(0, pageSize)
@@ -129,7 +144,12 @@ export class ListingService {
     const uid = this.requireCurrentUid();
 
     // Verify ownership first
-    const snapshot = await getDoc(doc(this.firestore, 'listings', listingId));
+    let snapshot;
+    try {
+      snapshot = await getDoc(doc(this.firestore, 'listings', listingId));
+    } catch (error) {
+      rethrowFirestoreError(this.auth, error, OperationType.GET, `listings/${listingId}`);
+    }
     if (!snapshot.exists()) {
       throw new Error('NO_SUCH_LISTING');
     }
@@ -303,7 +323,11 @@ export class ListingService {
 
     safeUpdates['updatedAt'] = serverTimestamp();
 
-    await updateDoc(doc(this.firestore, 'listings', listingId), safeUpdates);
+    try {
+      await updateDoc(doc(this.firestore, 'listings', listingId), safeUpdates);
+    } catch (error) {
+      rethrowFirestoreError(this.auth, error, OperationType.UPDATE, `listings/${listingId}`);
+    }
   }
 
   publishListing(

@@ -204,4 +204,20 @@ describe('DiscoveryPageComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('No published stays yet');
     expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
   });
+
+  it('shows an offline error notice immediately when navigator.onLine is false', async () => {
+    const onLineSpy = vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+    try {
+      const fixture = TestBed.createComponent(DiscoveryPageComponent);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(searchPublishedListings).not.toHaveBeenCalled();
+      expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent)
+        .toContain('You appear to be offline');
+    } finally {
+      onLineSpy.mockRestore();
+    }
+  });
 });

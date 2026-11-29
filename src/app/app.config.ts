@@ -1,5 +1,7 @@
+import { isPlatformBrowser } from '@angular/common';
 import {
   ApplicationConfig,
+  PLATFORM_ID,
   inject,
   provideBrowserGlobalErrorListeners,
   provideEnvironmentInitializer,
@@ -10,7 +12,14 @@ import { routes } from './app.routes';
 import { provideServiceWorker } from '@angular/service-worker';
 import { FirebaseApp, provideFirebaseApp } from '@angular/fire/app';
 import { provideAuth, connectAuthEmulator, getAuth } from '@angular/fire/auth';
-import { provideFirestore, connectFirestoreEmulator, getFirestore } from '@angular/fire/firestore';
+import {
+  Firestore,
+  provideFirestore,
+  connectFirestoreEmulator,
+  doc,
+  getDocFromServer,
+  getFirestore,
+} from '@angular/fire/firestore';
 import { provideStorage, connectStorageEmulator, getStorage } from '@angular/fire/storage';
 import { AppCheck, provideAppCheck } from '@angular/fire/app-check';
 import { initializeApp } from 'firebase/app';
@@ -23,7 +32,7 @@ import { MultiTranslateHttpLoader } from 'ngx-translate-multi-http-loader';
 function initializeConfiguredFirebase() {
   if (!environment.useEmulators) {
     const missingOptions = Object.entries(environment.firebase)
-      .filter(([, value]) => !value.trim())
+      .filter(([, value]) => typeof value !== 'string' || !value.trim())
       .map(([key]) => key);
     if (missingOptions.length > 0) {
       throw new Error(
@@ -37,6 +46,16 @@ function initializeConfiguredFirebase() {
     }
   }
   return initializeApp(environment.firebase);
+}
+
+async function testConnection(firestore: Firestore): Promise<void> {
+  try {
+    await getDocFromServer(doc(firestore, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+    }
+  }
 }
 
 export const appConfig: ApplicationConfig = {
@@ -63,7 +82,10 @@ export const appConfig: ApplicationConfig = {
       return auth;
     }),
     provideFirestore(() => {
-      const firestore = getFirestore(inject(FirebaseApp));
+      const app = inject(FirebaseApp);
+      const firestore = environment.firestoreDatabaseId
+        ? getFirestore(app, environment.firestoreDatabaseId)
+        : getFirestore(app);
       if (environment.useEmulators) {
         connectFirestoreEmulator(firestore, '127.0.0.1', 8080);
       }
@@ -75,6 +97,12 @@ export const appConfig: ApplicationConfig = {
         connectStorageEmulator(storage, '127.0.0.1', 9199);
       }
       return storage;
+    }),
+    provideEnvironmentInitializer(() => {
+      if (!isPlatformBrowser(inject(PLATFORM_ID)) || environment.useEmulators) {
+        return;
+      }
+      void testConnection(inject(Firestore));
     }),
     ...(environment.useEmulators || !environment.appCheckSiteKey.trim()
       ? []
@@ -91,7 +119,7 @@ export const appConfig: ApplicationConfig = {
         ]),
     provideServiceWorker('ngsw-worker.js', {
       enabled: !isDevMode(),
-      registrationStrategy: 'registerWhenStable:30000',
+      registrationStrategy: 'registerWhenStable:5000',
     }),
   ],
 };

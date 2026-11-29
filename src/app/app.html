@@ -137,6 +137,59 @@
   <p class="auth-error" role="alert">{{ signOutError() }}</p>
 }
 
+@if (pwa.connectivityBanner(); as banner) {
+  <div
+    class="status-banner"
+    [class.status-banner--offline]="banner.tone === 'offline'"
+    [class.status-banner--reconnected]="banner.tone === 'reconnected'"
+    role="status"
+    aria-live="polite"
+  >
+    <div class="status-banner__content">
+      <mat-icon aria-hidden="true">{{ banner.icon }}</mat-icon>
+      <div class="status-banner__copy">
+        <strong>{{ banner.title }}</strong>
+        <span>{{ banner.detail }}</span>
+      </div>
+    </div>
+    @if (banner.dismissible) {
+      <button
+        mat-button
+        type="button"
+        class="status-banner__action"
+        (click)="pwa.dismissReconnected()"
+      >
+        Dismiss
+      </button>
+    }
+  </div>
+}
+
+@if (pwa.updateBanner(); as update) {
+  <div
+    class="status-banner status-banner--update"
+    role="status"
+    aria-live="polite"
+  >
+    <div class="status-banner__content">
+      <mat-icon aria-hidden="true">{{ update.icon }}</mat-icon>
+      <div class="status-banner__copy">
+        <strong>{{ update.title }}</strong>
+        <span>{{ update.detail }}</span>
+      </div>
+    </div>
+    <button
+      mat-stroked-button
+      type="button"
+      class="status-banner__action"
+      [disabled]="pwa.isActivatingUpdate()"
+      (click)="pwa.activateUpdate()"
+    >
+      {{ update.actionLabel }}
+    </button>
+  </div>
+}
+
 <main id="main-content" class="app-main" tabindex="-1">
   <router-outlet />
 </main>

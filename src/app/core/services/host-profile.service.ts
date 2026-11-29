@@ -11,6 +11,7 @@ import {
   setDoc,
 } from '@angular/fire/firestore';
 import { environment } from '../../../environments/environment';
+import { OperationType, rethrowFirestoreError } from '../errors/firestore-error';
 import {
   HostProfile,
   HostProfileInput,
@@ -38,7 +39,12 @@ export class HostProfileService {
   private readonly firestore = inject(Firestore);
 
   async getProfile(uid: string): Promise<HostProfile | null> {
-    const snapshot = await getDoc(doc(this.firestore, 'hostProfiles', uid));
+    let snapshot;
+    try {
+      snapshot = await getDoc(doc(this.firestore, 'hostProfiles', uid));
+    } catch (error) {
+      rethrowFirestoreError(this.auth, error, OperationType.GET, `hostProfiles/${uid}`);
+    }
     if (!snapshot.exists()) return null;
     return validateHostProfileData(snapshot.data(), snapshot.id);
   }
@@ -49,7 +55,12 @@ export class HostProfileService {
 
   async getOwnConsentState(): Promise<HostPrivateProfile | null> {
     const uid = this.requireCurrentUid();
-    const snapshot = await getDocFromServer(doc(this.firestore, 'hostPrivate', uid));
+    let snapshot;
+    try {
+      snapshot = await getDocFromServer(doc(this.firestore, 'hostPrivate', uid));
+    } catch (error) {
+      rethrowFirestoreError(this.auth, error, OperationType.GET, `hostPrivate/${uid}`);
+    }
     if (!snapshot.exists()) return null;
     const data = snapshot.data();
     if (
@@ -111,13 +122,17 @@ export class HostProfileService {
   async createProfile(input: HostProfileInput): Promise<void> {
     const uid = this.requireCurrentUid();
     const profile = validateHostProfileInput(input);
-    await setDoc(doc(this.firestore, 'hostProfiles', uid), {
-      uid,
-      ...profile,
-      visibility: 'private',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    try {
+      await setDoc(doc(this.firestore, 'hostProfiles', uid), {
+        uid,
+        ...profile,
+        visibility: 'private',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      rethrowFirestoreError(this.auth, error, OperationType.CREATE, `hostProfiles/${uid}`);
+    }
   }
 
   async updateOwnProfile(updates: HostProfileUpdates): Promise<void> {
@@ -145,11 +160,15 @@ export class HostProfileService {
       safeUpdates.visibility = updates.visibility;
     }
 
-    await setDoc(
-      doc(this.firestore, 'hostProfiles', uid),
-      { ...safeUpdates, updatedAt: serverTimestamp() },
-      { merge: true },
-    );
+    try {
+      await setDoc(
+        doc(this.firestore, 'hostProfiles', uid),
+        { ...safeUpdates, updatedAt: serverTimestamp() },
+        { merge: true },
+      );
+    } catch (error) {
+      rethrowFirestoreError(this.auth, error, OperationType.UPDATE, `hostProfiles/${uid}`);
+    }
   }
 
   private requireCurrentUid(): string {

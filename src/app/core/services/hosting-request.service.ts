@@ -1,8 +1,14 @@
 import { Injectable, inject } from '@angular/core';
 import { FirebaseApp } from '@angular/fire/app';
+import { Auth } from '@angular/fire/auth';
 import { Firestore, collection, limit, onSnapshot, query, where } from '@angular/fire/firestore';
 import { environment } from '../../../environments/environment';
 import { backendErrorMessage } from '../errors/backend-error-message';
+import {
+  OperationType,
+  handleFirestoreError,
+  isFirestorePermissionError,
+} from '../errors/firestore-error';
 import {
   HostingRequestDetails,
   HostingRequestInput,
@@ -13,6 +19,7 @@ import {
 @Injectable({ providedIn: 'root' })
 export class HostingRequestService {
   private readonly app = inject(FirebaseApp);
+  private readonly auth = inject(Auth, { optional: true });
   private readonly firestore = inject(Firestore);
   private functions?: ReturnType<typeof import('firebase/functions').getFunctions>;
 
@@ -29,7 +36,21 @@ export class HostingRequestService {
       where('status', '==', 'accepted'),
       limit(1),
     );
-    return onSnapshot(accepted, (snapshot) => next(snapshot.docs[0]?.id ?? null), error);
+    return onSnapshot(
+      accepted,
+      (snapshot) => next(snapshot.docs[0]?.id ?? null),
+      (snapshotError) => {
+        if (isFirestorePermissionError(snapshotError)) {
+          try {
+            handleFirestoreError(this.auth, snapshotError, OperationType.LIST, 'hostingRequests');
+          } catch (formattedError) {
+            error(formattedError);
+          }
+          return;
+        }
+        error(snapshotError);
+      },
+    );
   }
 
   async create(input: HostingRequestInput): Promise<{ requestId: string }> {

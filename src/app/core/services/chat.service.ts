@@ -7,6 +7,7 @@ import {
   ChatTurn,
   getChatRoleConfig,
 } from '../chat/chat-logic';
+import { getOfflineActionNotice } from './network-status-logic';
 
 type MessagesByRole = Record<ChatRoleId, ChatMessage[]>;
 
@@ -53,6 +54,11 @@ export class ChatService {
   async sendMessage(rawText: string): Promise<boolean> {
     const message = rawText.trim();
     if (!message || this.isSending()) return false;
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this.errorMessage.set(getOfflineActionNotice('Openstay Guide'));
+      return false;
+    }
 
     const roleId = this.activeRoleId();
     const priorMessages = this.messagesByRole()[roleId];
@@ -112,8 +118,11 @@ export class ChatService {
       }));
       return true;
     } catch (error) {
-      const msg =
-        error instanceof Error && error.message.trim()
+      const isOffline =
+        typeof navigator !== 'undefined' && navigator.onLine === false;
+      const msg = isOffline
+        ? getOfflineActionNotice('Openstay Guide')
+        : error instanceof Error && error.message.trim()
           ? error.message
           : 'Unable to reach Openstay Guide right now. Please try again.';
       this.errorMessage.set(msg);

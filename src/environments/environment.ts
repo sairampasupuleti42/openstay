@@ -1,14 +1,20 @@
+import firebaseAppletConfig from '../../firebase-applet-config.json';
+
 export const environment = {
   production: true,
   useEmulators: false,
-  appCheckSiteKey: '6LfrpTEuAAAAAJuulxCQXy0BdgqlAidWEh17tjcK',
+  appCheckSiteKey: firebaseAppletConfig.recaptchaSiteKey || '',
+  firestoreDatabaseId: firebaseAppletConfig.firestoreDatabaseId,
   firebase: {
-    apiKey: 'AIzaSyBAhWdn4N28dknFCulzN0wVy7Mj57L3v5Q',
-    authDomain: 'open-stay.firebaseapp.com',
-    projectId: 'open-stay',
-    storageBucket: 'open-stay.firebasestorage.app',
-    messagingSenderId: '1016869601145',
-    appId: '1:1016869601145:web:28f313b7246c6a661d79a8',
-    measurementId: 'G-KTKYMJR8XY',
+    apiKey: firebaseAppletConfig.apiKey,
+    authDomain: firebaseAppletConfig.authDomain,
+    projectId: firebaseAppletConfig.projectId,
+    storageBucket: firebaseAppletConfig.storageBucket,
+    messagingSenderId: firebaseAppletConfig.messagingSenderId,
+    appId: firebaseAppletConfig.appId,
+    ...(firebaseAppletConfig.measurementId
+      ? { measurementId: firebaseAppletConfig.measurementId }
+      : {}),
   },
 };
+

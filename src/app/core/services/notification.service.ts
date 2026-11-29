@@ -1,6 +1,13 @@
 import { Injectable, inject } from '@angular/core';
 import { FirebaseApp } from '@angular/fire/app';
+import { Auth } from '@angular/fire/auth';
 import { backendErrorMessage } from '../errors/backend-error-message';
+import {
+  OperationType,
+  handleFirestoreError,
+  isFirestorePermissionError,
+  rethrowFirestoreError,
+} from '../errors/firestore-error';
 import {
   DocumentData,
   Firestore,
@@ -41,6 +48,7 @@ const notificationTypes: NotificationType[] = [
 @Injectable({ providedIn: 'root' })
 export class NotificationService {
   private readonly app = inject(FirebaseApp);
+  private readonly auth = inject(Auth, { optional: true });
   private readonly firestore = inject(Firestore);
   private functions?: ReturnType<typeof import('firebase/functions').getFunctions>;
 
@@ -56,17 +64,31 @@ export class NotificationService {
       orderBy('createdAt', 'desc'),
       limit(itemLimit),
     );
-    return onSnapshot(notificationQuery, (snapshot) => {
-      try {
-        next({
-          items: snapshot.docs.map((item) => this.notification(item, uid)),
-          cursor: snapshot.docs.at(-1) ?? null,
-          hasOlder: snapshot.docs.length === itemLimit,
-        });
-      } catch (validationError) {
-        error(validationError);
-      }
-    }, error);
+    return onSnapshot(
+      notificationQuery,
+      (snapshot) => {
+        try {
+          next({
+            items: snapshot.docs.map((item) => this.notification(item, uid)),
+            cursor: snapshot.docs.at(-1) ?? null,
+            hasOlder: snapshot.docs.length === itemLimit,
+          });
+        } catch (validationError) {
+          error(validationError);
+        }
+      },
+      (snapshotError) => {
+        if (isFirestorePermissionError(snapshotError)) {
+          try {
+            handleFirestoreError(this.auth, snapshotError, OperationType.LIST, 'notifications');
+          } catch (formattedError) {
+            error(formattedError);
+          }
+          return;
+        }
+        error(snapshotError);
+      },
+    );
   }
 
   watchNew(
@@ -83,29 +105,44 @@ export class NotificationService {
     let initialized = false;
     let oldestInitial: Timestamp | null = null;
     const seen = new Set<string>();
-    return onSnapshot(notificationQuery, { includeMetadataChanges: true }, (snapshot) => {
-      if (!initialized && snapshot.metadata.fromCache) return;
-      try {
-        if (!initialized) {
-          snapshot.docs.forEach((item) => seen.add(item.id));
-          if (snapshot.docs.length === 100) {
-            const oldest = snapshot.docs.at(-1)?.data()['createdAt'];
-            if (!(oldest instanceof Timestamp)) throw new Error('A saved notification is invalid.');
-            oldestInitial = oldest;
+    return onSnapshot(
+      notificationQuery,
+      { includeMetadataChanges: true },
+      (snapshot) => {
+        if (!initialized && snapshot.metadata.fromCache) return;
+        try {
+          if (!initialized) {
+            snapshot.docs.forEach((item) => seen.add(item.id));
+            if (snapshot.docs.length === 100) {
+              const oldest = snapshot.docs.at(-1)?.data()['createdAt'];
+              if (!(oldest instanceof Timestamp)) throw new Error('A saved notification is invalid.');
+              oldestInitial = oldest;
+            }
+            initialized = true;
+            return;
           }
-          initialized = true;
+          for (const change of snapshot.docChanges()) {
+            if (change.type !== 'added' || seen.has(change.doc.id)) continue;
+            seen.add(change.doc.id);
+            const item = this.notification(change.doc, uid);
+            if (!oldestInitial || item.createdAt.toMillis() > oldestInitial.toMillis()) next(item);
+          }
+        } catch (validationError) {
+          error(validationError);
+        }
+      },
+      (snapshotError) => {
+        if (isFirestorePermissionError(snapshotError)) {
+          try {
+            handleFirestoreError(this.auth, snapshotError, OperationType.LIST, 'notifications');
+          } catch (formattedError) {
+            error(formattedError);
+          }
           return;
         }
-        for (const change of snapshot.docChanges()) {
-          if (change.type !== 'added' || seen.has(change.doc.id)) continue;
-          seen.add(change.doc.id);
-          const item = this.notification(change.doc, uid);
-          if (!oldestInitial || item.createdAt.toMillis() > oldestInitial.toMillis()) next(item);
-        }
-      } catch (validationError) {
-        error(validationError);
-      }
-    }, error);
+        error(snapshotError);
+      },
+    );
   }
 
   watchUnreadCount(
@@ -113,24 +150,48 @@ export class NotificationService {
     next: (count: number) => void,
     error: (error: unknown) => void,
   ): () => void {
-    return onSnapshot(doc(this.firestore, 'notificationCounts', uid), (snapshot) => {
-      if (!snapshot.exists()) {
-        next(0);
-        return;
-      }
-      const data = snapshot.data();
-      if (data['recipientUid'] !== uid
-          || !Number.isInteger(data['unreadCount'])
-          || data['unreadCount'] < 0) {
-        error(new Error('The saved notification count is invalid.'));
-        return;
-      }
-      next(data['unreadCount']);
-    }, error);
+    return onSnapshot(
+      doc(this.firestore, 'notificationCounts', uid),
+      (snapshot) => {
+        if (!snapshot.exists()) {
+          next(0);
+          return;
+        }
+        const data = snapshot.data();
+        if (data['recipientUid'] !== uid
+            || !Number.isInteger(data['unreadCount'])
+            || data['unreadCount'] < 0) {
+          error(new Error('The saved notification count is invalid.'));
+          return;
+        }
+        next(data['unreadCount']);
+      },
+      (snapshotError) => {
+        if (isFirestorePermissionError(snapshotError)) {
+          try {
+            handleFirestoreError(
+              this.auth,
+              snapshotError,
+              OperationType.GET,
+              `notificationCounts/${uid}`,
+            );
+          } catch (formattedError) {
+            error(formattedError);
+          }
+          return;
+        }
+        error(snapshotError);
+      },
+    );
   }
 
   async unreadCount(uid: string): Promise<number> {
-    const snapshot = await getDoc(doc(this.firestore, 'notificationCounts', uid));
+    let snapshot;
+    try {
+      snapshot = await getDoc(doc(this.firestore, 'notificationCounts', uid));
+    } catch (err) {
+      rethrowFirestoreError(this.auth, err, OperationType.GET, `notificationCounts/${uid}`);
+    }
     if (!snapshot.exists()) return 0;
     const data = snapshot.data();
     if (data['recipientUid'] !== uid

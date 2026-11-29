@@ -1,10 +1,25 @@
 {
   "$schema": "./node_modules/@angular/service-worker/config/schema.json",
-  "index": "/index.html",
+  "appData": {
+    "name": "Openstay",
+    "offlineNavigation": true
+  },
+  "index": "/index.csr.html",
+  "navigationUrls": [
+    "/**",
+    "!/**/*.*",
+    "!/**/*__*",
+    "!/**/*__*/**",
+    "!/api/**",
+    "!/__/auth/**",
+    "!/__/firebase/**"
+  ],
+  "navigationRequestStrategy": "performance",
   "assetGroups": [
     {
       "name": "app",
       "installMode": "prefetch",
+      "updateMode": "prefetch",
       "resources": {
         "files": [
           "/favicon.ico",
@@ -17,6 +32,29 @@
       }
     },
     {
+      "name": "critical-assets",
+      "installMode": "prefetch",
+      "updateMode": "prefetch",
+      "resources": {
+        "files": [
+          "/logo-primary-COQDrkLb.png",
+          "/icons/icon-192x192.png",
+          "/icons/icon-512x512.png",
+          "/assets/i18n/en.json"
+        ]
+      }
+    },
+    {
+      "name": "i18n-locales",
+      "installMode": "lazy",
+      "updateMode": "prefetch",
+      "resources": {
+        "files": [
+          "/assets/i18n/*.json"
+        ]
+      }
+    },
+    {
       "name": "assets",
       "installMode": "lazy",
       "updateMode": "prefetch",
@@ -24,6 +62,33 @@
         "files": [
           "/**/*.(svg|cur|jpg|jpeg|png|apng|webp|avif|gif|otf|ttf|woff|woff2)"
         ]
+      }
+    }
+  ],
+  "dataGroups": [
+    {
+      "name": "google-fonts-stylesheets",
+      "urls": [
+        "https://fonts.googleapis.com/**"
+      ],
+      "cacheConfig": {
+        "maxSize": 20,
+        "maxAge": "30d",
+        "timeout": "3s",
+        "strategy": "freshness",
+        "cacheOpaqueResponses": true
+      }
+    },
+    {
+      "name": "google-fonts-webfonts",
+      "urls": [
+        "https://fonts.gstatic.com/**"
+      ],
+      "cacheConfig": {
+        "maxSize": 40,
+        "maxAge": "365d",
+        "strategy": "performance",
+        "cacheOpaqueResponses": true
       }
     }
   ]

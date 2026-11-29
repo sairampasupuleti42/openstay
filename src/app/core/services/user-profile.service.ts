@@ -8,7 +8,8 @@ import {
   serverTimestamp,
   setDoc,
 } from '@angular/fire/firestore';
-import { User } from '@angular/fire/auth';
+import { Auth, User } from '@angular/fire/auth';
+import { OperationType, rethrowFirestoreError } from '../errors/firestore-error';
 import { UserPrivateProfile, UserProfile } from '../models/user.model';
 
 export type UserProfileUpdates = Partial<
@@ -29,10 +30,16 @@ export type UserPrivateProfileUpdates = Partial<
 
 @Injectable({ providedIn: 'root' })
 export class UserProfileService {
+  private readonly auth = inject(Auth, { optional: true });
   private readonly firestore = inject(Firestore);
 
   async getProfile(uid: string): Promise<UserProfile | null> {
-    const snapshot = await getDoc(doc(this.firestore, 'users', uid));
+    let snapshot;
+    try {
+      snapshot = await getDoc(doc(this.firestore, 'users', uid));
+    } catch (error) {
+      rethrowFirestoreError(this.auth, error, OperationType.GET, `users/${uid}`);
+    }
     if (!snapshot.exists()) return null;
 
     const data = snapshot.data();
@@ -66,7 +73,12 @@ export class UserProfileService {
   }
 
   async getPrivateProfile(uid: string): Promise<UserPrivateProfile | null> {
-    const snapshot = await getDoc(doc(this.firestore, 'userPrivate', uid));
+    let snapshot;
+    try {
+      snapshot = await getDoc(doc(this.firestore, 'userPrivate', uid));
+    } catch (error) {
+      rethrowFirestoreError(this.auth, error, OperationType.GET, `userPrivate/${uid}`);
+    }
     if (!snapshot.exists()) return null;
 
     return validatePrivateProfileData(snapshot.data(), snapshot.id);
@@ -339,11 +351,15 @@ export class UserProfileService {
 
   async updateProfile(uid: string, updates: UserProfileUpdates): Promise<void> {
     this.assertNoProtectedPublicFields(updates);
-    await setDoc(
-      doc(this.firestore, 'users', uid),
-      { ...updates, updatedAt: serverTimestamp() },
-      { merge: true },
-    );
+    try {
+      await setDoc(
+        doc(this.firestore, 'users', uid),
+        { ...updates, updatedAt: serverTimestamp() },
+        { merge: true },
+      );
+    } catch (error) {
+      rethrowFirestoreError(this.auth, error, OperationType.UPDATE, `users/${uid}`);
+    }
   }
 
   async updatePrivateProfile(
@@ -351,11 +367,15 @@ export class UserProfileService {
     updates: UserPrivateProfileUpdates,
   ): Promise<void> {
     this.assertNoProtectedPrivateFields(updates);
-    await setDoc(
-      doc(this.firestore, 'userPrivate', uid),
-      { ...updates, updatedAt: serverTimestamp() },
-      { merge: true },
-    );
+    try {
+      await setDoc(
+        doc(this.firestore, 'userPrivate', uid),
+        { ...updates, updatedAt: serverTimestamp() },
+        { merge: true },
+      );
+    } catch (error) {
+      rethrowFirestoreError(this.auth, error, OperationType.UPDATE, `userPrivate/${uid}`);
+    }
   }
 
   async reserveUsername(uid: string, username: string): Promise<void> {

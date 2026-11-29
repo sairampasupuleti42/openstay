@@ -216,4 +216,26 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('[role="status"]')?.textContent)
       .toContain('Add to Home Screen');
   });
+
+  it('displays an offline banner when connection drops and announces when back online', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.status-banner')).toBeNull();
+
+    window.dispatchEvent(new Event('offline'));
+    fixture.detectChanges();
+
+    const offlineBanner = fixture.nativeElement.querySelector('.status-banner--offline') as HTMLElement | null;
+    expect(offlineBanner).toBeTruthy();
+    expect(offlineBanner?.textContent).toContain('You are offline');
+    expect(offlineBanner?.textContent).toContain('Cached pages and navigation remain available');
+
+    window.dispatchEvent(new Event('online'));
+    fixture.detectChanges();
+
+    const reconnectedBanner = fixture.nativeElement.querySelector('.status-banner--reconnected') as HTMLElement | null;
+    expect(reconnectedBanner).toBeTruthy();
+    expect(reconnectedBanner?.textContent).toContain('Back online');
+  });
 });

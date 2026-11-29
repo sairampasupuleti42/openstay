@@ -1,6 +1,13 @@
 import { Injectable, inject } from '@angular/core';
 import { FirebaseApp } from '@angular/fire/app';
+import { Auth } from '@angular/fire/auth';
 import { backendErrorMessage } from '../errors/backend-error-message';
+import {
+  OperationType,
+  handleFirestoreError,
+  isFirestorePermissionError,
+  rethrowFirestoreError,
+} from '../errors/firestore-error';
 import {
   DocumentData,
   Firestore,
@@ -27,6 +34,7 @@ const messagePageSize = 50;
 @Injectable({ providedIn: 'root' })
 export class ConversationService {
   private readonly app = inject(FirebaseApp);
+  private readonly auth = inject(Auth, { optional: true });
   private readonly firestore = inject(Firestore);
   private functions?: ReturnType<typeof import('firebase/functions').getFunctions>;
 
@@ -82,18 +90,37 @@ export class ConversationService {
       orderBy('createdAt', 'desc'),
       limit(messagePageSize + 1),
     );
-    return onSnapshot(messageQuery, (snapshot) => {
-      try {
-        const page = snapshot.docs.slice(0, messagePageSize);
-        next({
-          items: page.map((item) => this.message(item, requestId)).reverse(),
-          cursor: page.at(-1) ?? null,
-          hasOlder: snapshot.docs.length > messagePageSize,
-        });
-      } catch (validationError) {
-        error(validationError);
-      }
-    }, error);
+    return onSnapshot(
+      messageQuery,
+      (snapshot) => {
+        try {
+          const page = snapshot.docs.slice(0, messagePageSize);
+          next({
+            items: page.map((item) => this.message(item, requestId)).reverse(),
+            cursor: page.at(-1) ?? null,
+            hasOlder: snapshot.docs.length > messagePageSize,
+          });
+        } catch (validationError) {
+          error(validationError);
+        }
+      },
+      (snapshotError) => {
+        if (isFirestorePermissionError(snapshotError)) {
+          try {
+            handleFirestoreError(
+              this.auth,
+              snapshotError,
+              OperationType.LIST,
+              `conversations/${requestId}/messages`,
+            );
+          } catch (formattedError) {
+            error(formattedError);
+          }
+          return;
+        }
+        error(snapshotError);
+      },
+    );
   }
 
   async loadOlder(
@@ -107,7 +134,17 @@ export class ConversationService {
       limit(messagePageSize + 1),
     );
     const { getDocs } = await import('@angular/fire/firestore');
-    const snapshot = await getDocs(olderQuery);
+    let snapshot;
+    try {
+      snapshot = await getDocs(olderQuery);
+    } catch (err) {
+      rethrowFirestoreError(
+        this.auth,
+        err,
+        OperationType.LIST,
+        `conversations/${requestId}/messages`,
+      );
+    }
     const page = snapshot.docs.slice(0, messagePageSize);
     return {
       items: page.map((item) => this.message(item, requestId)).reverse(),
