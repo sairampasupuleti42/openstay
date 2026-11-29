@@ -1,25 +1,24 @@
 <section class="onboarding-page">
   <div class="onboarding-panel">
     @if (isLoadingProfile()) {
-      <p class="intro" role="status">Loading your host profile…</p>
+      <p class="intro" role="status">{{ 'LOADING_PROFILE' | translate }}</p>
     } @else if (isComplete()) {
-      <p class="eyebrow">You’re all set</p>
-      <h1>Welcome to hosting.</h1>
+      <p class="eyebrow">{{ 'ALL_SET' | translate }}</p>
+      <h1>{{ 'WELCOME' | translate }}</h1>
       <p class="intro" role="status">
-        Your host profile has been created privately. You can continue using
-        Openstay as a traveller.
+        {{ 'PROFILE_CREATED' | translate }}
       </p>
       @if (isWithdrawn()) {
         <section class="consent" aria-labelledby="resume-heading">
-          <h2 id="resume-heading">Resume hosting</h2>
+          <h2 id="resume-heading">{{ 'RESUME_HOSTING' | translate }}</h2>
           <p>{{ termsText }}</p>
           <p class="privacy-note">{{ privacyWarning }}</p>
           <mat-checkbox [formControl]="form.controls.consent">
-            I agree to the current host participation terms ({{ termsVersion }}).
+            {{ 'AGREE_TERMS' | translate: { termsVersion: termsVersion } }}
           </mat-checkbox>
           @if (form.controls.consent.touched && form.controls.consent.invalid) {
             <p class="field-error" role="alert">
-              Please agree to the terms before resuming hosting.
+              {{ 'AGREE_TERMS_ERROR' | translate }}
             </p>
           }
           <button
@@ -28,7 +27,7 @@
             [disabled]="isResuming()"
             (click)="resumeHosting()"
           >
-            {{ isResuming() ? 'Resuming…' : 'Agree and resume hosting' }}
+            {{ isResuming() ? ('RESUMING' | translate) : ('AGREE_AND_RESUME' | translate) }}
           </button>
         </section>
       }
@@ -39,31 +38,29 @@
           [disabled]="isWithdrawing()"
           (click)="withdrawConsent()"
         >
-          {{ isWithdrawing() ? 'Withdrawing…' : 'Withdraw host participation consent' }}
+          {{ isWithdrawing() ? ('WITHDRAWING' | translate) : ('WITHDRAW_CONSENT' | translate) }}
         </button>
       }
       @if (errorMessage()) {
         <p class="form-error" role="alert">{{ errorMessage() }}</p>
       }
       <a mat-stroked-button routerLink="/hosting/listings">
-        Manage your listings
+        {{ 'MANAGE_LISTINGS' | translate }}
       </a>
       <a mat-flat-button class="submit-button" routerLink="/dashboard">
-        Back to your traveller experience
+        {{ 'BACK_TO_TRAVELLER' | translate }}
       </a>
     } @else {
-      <p class="eyebrow">A different way to connect</p>
-      <h1>Make room for a meaningful stay.</h1>
+      <p class="eyebrow">{{ 'DIFFERENT_WAY' | translate }}</p>
+      <h1>{{ 'MAKE_ROOM' | translate }}</h1>
       <p class="intro">
-        Hosting is a chance to welcome travellers and share a little of
-        what makes your community special. It’s completely voluntary and
-        free to participate—there’s no pressure to host.
+        {{ 'HOSTING_CHANCE' | translate }}
       </p>
       <p class="privacy-note">{{ privacyWarning }}</p>
 
       <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
         <mat-form-field appearance="outline">
-          <mat-label>Public host name</mat-label>
+          <mat-label>{{ 'PUBLIC_HOST_NAME' | translate }}</mat-label>
           <input
             matInput
             formControlName="displayName"
@@ -73,52 +70,52 @@
             aria-describedby="display-name-error"
           />
           @if (form.controls.displayName.touched && form.controls.displayName.invalid) {
-            <mat-error id="display-name-error">Enter a name of up to 100 characters.</mat-error>
+            <mat-error id="display-name-error">{{ 'PUBLIC_HOST_NAME_ERROR' | translate }}</mat-error>
           }
         </mat-form-field>
 
         <mat-form-field appearance="outline">
-          <mat-label>Introduction</mat-label>
+          <mat-label>{{ 'INTRODUCTION' | translate }}</mat-label>
           <textarea
             matInput
             formControlName="introduction"
             rows="4"
             maxlength="500"
             aria-describedby="introduction-count introduction-error"
-            placeholder="What would you enjoy sharing with a traveller?"
+            [placeholder]="'INTRODUCTION_PLACEHOLDER' | translate"
           ></textarea>
           <mat-hint id="introduction-count" align="end">
             {{ form.controls.introduction.value.length }}/500
           </mat-hint>
           @if (form.controls.introduction.touched && form.controls.introduction.invalid) {
-            <mat-error id="introduction-error">Keep your introduction to 500 characters or fewer.</mat-error>
+            <mat-error id="introduction-error">{{ 'INTRODUCTION_ERROR' | translate }}</mat-error>
           }
         </mat-form-field>
 
         <mat-form-field appearance="outline">
-          <mat-label>Languages you speak</mat-label>
+          <mat-label>{{ 'LANGUAGES_YOU_SPEAK' | translate }}</mat-label>
           <input
             matInput
             formControlName="languages"
             autocomplete="off"
             aria-describedby="languages-help languages-error"
-            placeholder="en, mi, ja"
+            [placeholder]="'LANGUAGES_PLACEHOLDER' | translate"
           />
-          <mat-hint id="languages-help">Enter up to 10 unique language codes, separated by commas.</mat-hint>
+          <mat-hint id="languages-help">{{ 'LANGUAGES_HELP' | translate }}</mat-hint>
           @if (form.controls.languages.touched && form.controls.languages.invalid) {
-            <mat-error id="languages-error">Use up to 10 unique language codes such as en or mi.</mat-error>
+            <mat-error id="languages-error">{{ 'LANGUAGES_ERROR' | translate }}</mat-error>
           }
         </mat-form-field>
 
         <section class="consent" aria-labelledby="consent-heading">
-          <h2 id="consent-heading">Host participation</h2>
+          <h2 id="consent-heading">{{ 'HOST_PARTICIPATION' | translate }}</h2>
           <p>{{ termsText }}</p>
           <mat-checkbox formControlName="consent">
-            I have read and agree to the host participation terms ({{ termsVersion }}).
+            {{ 'AGREE_TERMS_READ' | translate: { termsVersion: termsVersion } }}
           </mat-checkbox>
           @if (form.controls.consent.touched && form.controls.consent.invalid) {
             <p class="field-error" id="consent-error" role="alert">
-              Please agree to the host participation terms to continue.
+              {{ 'AGREE_TERMS_CONTINUE_ERROR' | translate }}
             </p>
           }
         </section>
@@ -127,9 +124,9 @@
           <p class="form-error" role="alert">{{ errorMessage() }}</p>
         }
         <button mat-flat-button class="submit-button" type="submit" [disabled]="isSubmitting()">
-          {{ isSubmitting() ? 'Saving your host profile…' : 'Start hosting' }}
+          {{ isSubmitting() ? ('SAVING_PROFILE' | translate) : ('START_HOSTING' | translate) }}
         </button>
-        <a class="back-link" routerLink="/dashboard">Not now — back to traveller experience</a>
+        <a class="back-link" routerLink="/dashboard">{{ 'NOT_NOW' | translate }}</a>
       </form>
     }
   </div>

@@ -6,6 +6,8 @@ import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/rou
 import { map } from 'rxjs';
 import { AuthService } from './core/auth/auth.service';
 import { BrowserNotificationService } from './core/services/browser-notification.service';
+import { LanguageService } from './services/language.service';
+import { TranslateModule } from '@ngx-translate/core';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
@@ -20,6 +22,7 @@ interface BeforeInstallPromptEvent extends Event {
     RouterLinkActive,
     MatButtonModule,
     MatToolbarModule,
+    TranslateModule,
   ],
   selector: 'app-root',
   styleUrl: './app.scss',
@@ -28,6 +31,7 @@ interface BeforeInstallPromptEvent extends Event {
 export class App {
   readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly languageService = inject(LanguageService);
   readonly session$ = this.auth.user$.pipe(map((user) => ({ user })));
   readonly isInstalled = signal(this.isRunningStandalone());
   readonly isMobileNavOpen = signal(false);
@@ -38,6 +42,11 @@ export class App {
 
   constructor() {
     inject(BrowserNotificationService);
+    this.languageService.setInitialAppLanguage();
+  }
+
+  changeLanguage(lang: string) {
+    this.languageService.changeLanguage(lang);
   }
 
   toggleMobileNav(): void {

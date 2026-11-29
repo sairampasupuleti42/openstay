@@ -1,0 +1,8 @@
+{
+  "LANGUAGES_YOU_SPEAK": "Lingue che parli",
+  "LANGUAGES_HELP": "Inserisci fino a 10 codici di lingua univoci, separati da virgole.",
+  "LANGUAGES_ERROR": "Utilizza fino a 10 codici di lingua univoci come en o mi.",
+  "PUBLIC_HOST_NAME_ERROR": "Inserisci un nome host pubblico di massimo 100 caratteri.",
+  "INTRODUCTION_ERROR": "L'introduzione deve contenere al massimo 500 caratteri.",
+  "LANGUAGE_PREFERENCE": "Lingua di preferenza"
+}

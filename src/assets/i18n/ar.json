@@ -1,0 +1,8 @@
+{
+  "LANGUAGES_YOU_SPEAK": "اللغات التي تتحدثها",
+  "LANGUAGES_HELP": "أدخل ما يصل إلى 10 رموز لغة فريدة، مفصولة بفواصل.",
+  "LANGUAGES_ERROR": "استخدم ما يصل إلى 10 رموز لغة فريدة مثل en أو mi.",
+  "PUBLIC_HOST_NAME_ERROR": "أدخل اسم مضيف عام يصل إلى 100 حرف.",
+  "INTRODUCTION_ERROR": "يجب أن تكون المقدمة 500 حرف أو أقل.",
+  "LANGUAGE_PREFERENCE": "تفضيل اللغة"
+}

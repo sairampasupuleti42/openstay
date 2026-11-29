@@ -1,0 +1,8 @@
+{
+  "LANGUAGES_YOU_SPEAK": "Languages you speak",
+  "LANGUAGES_HELP": "Enter up to 10 unique language codes, separated by commas.",
+  "LANGUAGES_ERROR": "Use up to 10 unique language codes such as en or mi.",
+  "PUBLIC_HOST_NAME_ERROR": "Enter a public host name of up to 100 characters.",
+  "INTRODUCTION_ERROR": "The introduction must be 500 characters or fewer.",
+  "LANGUAGE_PREFERENCE": "Language Preference"
+}
