@@ -32,3 +32,8 @@
 .idea/
 .vscode/*
 !.vscode/settings.json
+
+# Verification & AI Studio temp artifacts
+/.playwright-cli/
+/.aistudio/
+/public/assets/aistudio/
