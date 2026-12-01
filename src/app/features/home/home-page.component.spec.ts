@@ -1,10 +1,14 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
-import { vi } from 'vitest';
+import { afterEach, vi } from 'vitest';
 import { HomePageComponent } from './home-page.component';
 
 describe('HomePageComponent', () => {
-  it('renders skeleton loading state initially and loads content after timeout', async () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('renders skeleton loading state initially and loads nature hero and gallery after timeout', async () => {
     vi.useFakeTimers();
     await TestBed.configureTestingModule({
       imports: [HomePageComponent],
@@ -18,20 +22,21 @@ describe('HomePageComponent', () => {
     expect(compiled.querySelector('.skeleton-hero')).toBeTruthy();
     expect(compiled.querySelector('.hero:not(.skeleton-hero)')).toBeNull();
 
-    vi.advanceTimersByTime(400);
+    vi.advanceTimersByTime(300);
     fixture.detectChanges();
 
     expect(compiled.querySelector('.skeleton-hero')).toBeNull();
     expect(compiled.querySelector('.hero h1')?.textContent).toContain(
       'Where shall we go next?',
     );
-    expect(
-      compiled.querySelector('.destination-search button')?.textContent,
-    ).toContain('Explore');
+    expect(compiled.querySelector('.hero-bg-img')?.getAttribute('src')).toContain(
+      '/assets/images/hero_alpine_lake_',
+    );
+    expect(compiled.querySelectorAll('.gallery-card').length).toBe(4);
+    expect(compiled.querySelectorAll('.stay-card').length).toBe(4);
     expect(compiled.querySelector('.principles h2')?.textContent).toContain(
       'Make room for connection.',
     );
-    vi.useRealTimers();
   });
 
   it('searches a suggested destination through Explore', async () => {
@@ -43,7 +48,7 @@ describe('HomePageComponent', () => {
 
     const fixture = TestBed.createComponent(HomePageComponent);
     fixture.detectChanges();
-    vi.advanceTimersByTime(400);
+    vi.advanceTimersByTime(300);
     fixture.detectChanges();
 
     const router = TestBed.inject(Router);
@@ -53,8 +58,8 @@ describe('HomePageComponent', () => {
       '.suggestions button',
     ) as HTMLButtonElement;
     suggestion.click();
-    await fixture.whenStable();
     fixture.detectChanges();
+
     expect(
       (fixture.nativeElement.querySelector('#destination') as HTMLInputElement)
         .value,
@@ -65,6 +70,40 @@ describe('HomePageComponent', () => {
     expect(navigate).toHaveBeenCalledWith(['/explore'], {
       queryParams: { destination: 'Lisbon' },
     });
-    vi.useRealTimers();
+  });
+
+  it('cycles destination gallery and opens lightbox viewer on photo click', async () => {
+    vi.useFakeTimers();
+    await TestBed.configureTestingModule({
+      imports: [HomePageComponent],
+      providers: [provideRouter([])],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(HomePageComponent);
+    fixture.detectChanges();
+    vi.advanceTimersByTime(300);
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    const initialFirstTitle = compiled.querySelector('.gallery-card h3')?.textContent;
+
+    const nextBtn = compiled.querySelector(
+      'button[aria-label="Next gallery photos"]',
+    ) as HTMLButtonElement;
+    nextBtn.click();
+    fixture.detectChanges();
+
+    const updatedFirstTitle = compiled.querySelector('.gallery-card h3')?.textContent;
+    expect(updatedFirstTitle).not.toBe(initialFirstTitle);
+
+    const firstCard = compiled.querySelector('.gallery-card') as HTMLButtonElement;
+    firstCard.click();
+    fixture.detectChanges();
+
+    expect(compiled.querySelector('.lightbox-dialog')).toBeTruthy();
+    const closeBtn = compiled.querySelector('.lightbox-close') as HTMLButtonElement;
+    closeBtn.click();
+    fixture.detectChanges();
+    expect(compiled.querySelector('.lightbox-dialog')).toBeNull();
   });
 });

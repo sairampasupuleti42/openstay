@@ -10,8 +10,8 @@ html {
         tertiary: mat.$green-palette,
       ),
       typography: (
-        plain-family: "Roboto, system-ui, sans-serif",
-        brand-family: "Roboto, system-ui, sans-serif",
+        plain-family: "'Plus Jakarta Sans', system-ui, sans-serif",
+        brand-family: "'Playfair Display', Georgia, serif",
       ),
       density: 0,
     )
@@ -24,6 +24,8 @@ html {
     --openstay-forest-dark: #245c45;
     --openstay-leaf: #4fa078;
     --openstay-lime: #c9e87d;
+    --openstay-coral: #ff8568;
+    --openstay-coral-hover: #ff7757;
     --openstay-sage: #1e3328;
     --openstay-cream: #14221a;
     --openstay-warm-white: #0f1712;
@@ -47,13 +49,7 @@ body {
   margin: 0;
   background: var(--openstay-warm-white);
   color: var(--openstay-charcoal);
-  font-family:
-    Roboto,
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
+  font-family: var(--openstay-font-body);
 }
 a,
 button {

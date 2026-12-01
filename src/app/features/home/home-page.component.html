@@ -1,156 +1,376 @@
 @if (isLoading()) {
   <section class="hero skeleton-hero" aria-label="Loading home page content" role="status">
-    <div class="hero-copy">
-      <div class="skeleton skeleton-pill"></div>
-      <div class="skeleton skeleton-title"></div>
-      <div class="skeleton skeleton-title short"></div>
-      <div class="skeleton skeleton-lede"></div>
-      <div class="destination-search skeleton-search-box">
-        <div class="skeleton skeleton-line-sm"></div>
-        <div class="search-control">
-          <div class="skeleton skeleton-circle"></div>
-          <div class="skeleton skeleton-input"></div>
-          <div class="skeleton skeleton-btn"></div>
+    <div class="hero-inner">
+      <div class="hero-copy">
+        <div class="skeleton skeleton-pill"></div>
+        <div class="skeleton skeleton-title"></div>
+        <div class="skeleton skeleton-title short"></div>
+        <div class="skeleton skeleton-lede"></div>
+        <div class="destination-search skeleton-search-box">
+          <div class="skeleton skeleton-line-sm"></div>
+          <div class="search-control">
+            <div class="skeleton skeleton-circle"></div>
+            <div class="skeleton skeleton-input"></div>
+            <div class="skeleton skeleton-btn"></div>
+          </div>
+        </div>
+        <div class="suggestions skeleton-suggestions">
+          <div class="skeleton skeleton-pill-sm"></div>
+          <div class="skeleton skeleton-pill-sm"></div>
+          <div class="skeleton skeleton-pill-sm"></div>
+          <div class="skeleton skeleton-pill-sm"></div>
         </div>
       </div>
-      <div class="suggestions skeleton-suggestions">
-        <div class="skeleton skeleton-pill-sm"></div>
-        <div class="skeleton skeleton-pill-sm"></div>
-        <div class="skeleton skeleton-pill-sm"></div>
-        <div class="skeleton skeleton-pill-sm"></div>
-      </div>
     </div>
-    <aside class="inspiration-card skeleton-inspiration" aria-hidden="true">
-      <div class="card-sky skeleton-sky"></div>
-      <div class="card-caption">
+  </section>
+
+  <section class="section-block skeleton-gallery" aria-hidden="true">
+    <div class="section-container">
+      <div class="section-header-row">
         <div>
-          <div class="skeleton skeleton-line-xs mb-2"></div>
+          <div class="skeleton skeleton-title-lg"></div>
           <div class="skeleton skeleton-line-md"></div>
         </div>
       </div>
-    </aside>
-  </section>
-
-  <section class="principles skeleton-principles" aria-hidden="true">
-    <div class="section-heading">
-      <div class="skeleton skeleton-pill mx-auto mb-3"></div>
-      <div class="skeleton skeleton-title-lg mx-auto mb-3"></div>
-      <div class="skeleton skeleton-line mx-auto w-2/3"></div>
-    </div>
-    <div class="principle-grid">
-      <div class="skeleton skeleton-article"></div>
-      <div class="skeleton skeleton-article"></div>
-      <div class="skeleton skeleton-article"></div>
+      <div class="gallery-grid">
+        <div class="skeleton skeleton-portrait"></div>
+        <div class="skeleton skeleton-portrait"></div>
+        <div class="skeleton skeleton-portrait"></div>
+        <div class="skeleton skeleton-portrait"></div>
+      </div>
     </div>
   </section>
 } @else {
+  <!-- Full-bleed Nature Hero inspired by editorial travel photography -->
   <section class="hero" aria-labelledby="welcome-heading">
-    <div class="hero-copy">
-      <p class="hello"><span aria-hidden="true">✦</span> Hello, traveler</p>
-      <p class="eyebrow">Travel better, together</p>
-      <h1 id="welcome-heading">Where shall we <span>go next?</span></h1>
-      <p class="lede">
-        Find your next destination — and the kind people who make it feel like
-        home. Openstay brings travelers and local hosts together, one
-        meaningful stay at a time.
-      </p>
-
-      <form
-        class="destination-search"
-        (ngSubmit)="search()"
-        aria-label="Find a destination"
-      >
-        <label for="destination">Your next destination</label>
-        <div class="search-control">
-          <span class="location-mark" aria-hidden="true">⌖</span>
-          <input
-            id="destination"
-            name="destination"
-            type="search"
-            [(ngModel)]="destination"
-            placeholder="City, country, or just a feeling"
-            autocomplete="off"
-          />
-          <button mat-flat-button type="submit">Explore</button>
-        </div>
-      </form>
-
-      <div class="suggestions" aria-label="Destination suggestions">
-        <span>Need a spark?</span>
-        <button type="button" (click)="chooseDestination('Lisbon')">
-          Lisbon
-        </button>
-        <button type="button" (click)="chooseDestination('Kyoto')">
-          Kyoto
-        </button>
-        <button type="button" (click)="chooseDestination('Mexico City')">
-          Mexico City
-        </button>
-      </div>
+    <div class="hero-backdrop" [class.hero-backdrop--fallback]="isImageFailed(heroImage.url)">
+      @if (!isImageFailed(heroImage.url)) {
+        <img
+          class="hero-bg-img"
+          [src]="heroImage.url"
+          [alt]="heroImage.alt"
+          referrerpolicy="no-referrer"
+          fetchpriority="high"
+          (error)="markImageFailed(heroImage.url)"
+        />
+      }
+      <div class="hero-scrim" aria-hidden="true"></div>
     </div>
 
-    <aside
-      class="inspiration-card"
-      aria-label="The Openstay travel community"
-    >
-      <div class="card-sky">
-        <span class="sun" aria-hidden="true"></span>
-        <span class="hill hill-back" aria-hidden="true"></span>
-        <span class="hill hill-front" aria-hidden="true"></span>
-        <span class="path" aria-hidden="true"></span>
-        <span class="card-tag"
-          ><span aria-hidden="true">✦</span> The local way</span
+    <div class="hero-inner">
+      <div class="hero-copy">
+        <p class="eyebrow">Travel better, together</p>
+        <h1 id="welcome-heading">Where shall we <span>go next?</span></h1>
+        <p class="lede">
+          Start your unforgettable journey with local hosts in serene valleys, misty fjords, and timeless coastal towns.
+        </p>
+
+        <form
+          class="destination-search"
+          (ngSubmit)="search()"
+          aria-label="Find a destination"
         >
-        <div class="postcard-note">
-          <span>Less itinerary.</span>
-          <strong>More belonging.</strong>
+          <label for="destination">Your next destination</label>
+          <div class="search-control">
+            <mat-icon class="location-mark" aria-hidden="true">location_on</mat-icon>
+            <input
+              id="destination"
+              name="destination"
+              type="search"
+              [formControl]="destinationControl"
+              placeholder="City, mountain valley, or coastal town"
+              autocomplete="off"
+            />
+            <button mat-flat-button type="submit">
+              <span>Explore</span>
+              <mat-icon aria-hidden="true">arrow_forward</mat-icon>
+            </button>
+          </div>
+        </form>
+
+        <div class="suggestions" aria-label="Destination suggestions">
+          <span class="suggestions-label">Featured regions:</span>
+          @for (city of suggestions; track city) {
+            <button type="button" (click)="chooseDestination(city)">
+              {{ city }}
+            </button>
+          }
         </div>
       </div>
-      <div class="card-caption">
-        <div>
-          <span class="card-kicker">A different kind of travel</span>
-          <h2>Come as a guest.<br />Leave as a friend.</h2>
-        </div>
-        <div class="community-mark" aria-hidden="true">
-          <span>O</span><span>+</span><span>∞</span>
-        </div>
-      </div>
-      <div class="card-footer">
-        <span>Local stays</span>
-        <span>Real connections</span>
-        <span>Always people-first</span>
-      </div>
-    </aside>
+
+      <aside class="hero-caption-card" aria-label="Featured location">
+        <span class="hero-caption-meta">Featured Landscape · 468 Community Hosts</span>
+        <p class="hero-caption-title">{{ heroImage.caption }}</p>
+      </aside>
+    </div>
   </section>
 
+  <!-- Destination Gallery (Horizontal editorial portrait cards + carousel controls) -->
+  <section class="section-block gallery-section" aria-labelledby="gallery-heading">
+    <div class="section-container">
+      <div class="section-header-row">
+        <div class="section-title-group">
+          <h2 id="gallery-heading" class="editorial-heading">Destination Gallery</h2>
+          <span class="coral-rule" aria-hidden="true"></span>
+          <p class="section-subtitle">
+            Authentic nature scenes and quiet pathways captured by travelers and hosts around the world.
+          </p>
+        </div>
+
+        <div class="carousel-controls" role="group" aria-label="Gallery navigation">
+          <button
+            type="button"
+            class="carousel-btn carousel-btn--dark"
+            aria-label="Previous gallery photos"
+            title="Previous gallery photos"
+            (click)="stepGallery(-1)"
+          >
+            <mat-icon aria-hidden="true">chevron_left</mat-icon>
+          </button>
+          <button
+            type="button"
+            class="carousel-btn carousel-btn--coral"
+            aria-label="Next gallery photos"
+            title="Next gallery photos"
+            (click)="stepGallery(1)"
+          >
+            <mat-icon aria-hidden="true">chevron_right</mat-icon>
+          </button>
+        </div>
+      </div>
+
+      <div class="gallery-grid" data-testid="destination-gallery-grid">
+        @for (photo of visibleGalleryPhotos(); track photo.id) {
+          <button
+            type="button"
+            class="gallery-card"
+            [attr.aria-label]="'Inspect ' + photo.title + ' in ' + photo.location"
+            (click)="openLightbox(photo)"
+          >
+            <div class="gallery-media" [class.media-fallback]="isImageFailed(photo.imageUrl)">
+              @if (!isImageFailed(photo.imageUrl)) {
+                <img
+                  [src]="photo.imageUrl"
+                  [alt]="photo.imageAlt"
+                  referrerpolicy="no-referrer"
+                  loading="lazy"
+                  (error)="markImageFailed(photo.imageUrl)"
+                />
+              } @else {
+                <div class="fallback-content">
+                  <mat-icon aria-hidden="true">landscape</mat-icon>
+                  <span>{{ photo.location }}</span>
+                </div>
+              }
+              <div class="gallery-scrim" aria-hidden="true"></div>
+              <div class="gallery-overlay-text">
+                <span class="gallery-location">{{ photo.location }}</span>
+                <h3>{{ photo.title }}</h3>
+              </div>
+            </div>
+          </button>
+        }
+      </div>
+    </div>
+  </section>
+
+  <!-- Curated Nature Stays / Trip Planners -->
+  <section class="section-block stays-section" aria-labelledby="stays-heading">
+    <div class="section-container">
+      <div class="section-header-row">
+        <div class="section-title-group">
+          <h2 id="stays-heading" class="editorial-heading">Curated Nature Stays</h2>
+          <span class="coral-rule" aria-hidden="true"></span>
+          <p class="section-subtitle">
+            Thoughtfully matched local homes surrounded by mountains, cedar groves, waterfalls, and coastlines.
+          </p>
+        </div>
+        <button
+          type="button"
+          class="view-all-btn"
+          (click)="exploreStay('')"
+        >
+          <span>View all stays</span>
+          <mat-icon aria-hidden="true">arrow_forward</mat-icon>
+        </button>
+      </div>
+
+      <div class="stays-grid">
+        @for (stay of curatedStays; track stay.id) {
+          <article class="stay-card">
+            <div class="stay-media" [class.media-fallback]="isImageFailed(stay.imageUrl)">
+              @if (!isImageFailed(stay.imageUrl)) {
+                <img
+                  [src]="stay.imageUrl"
+                  [alt]="stay.imageAlt"
+                  referrerpolicy="no-referrer"
+                  loading="lazy"
+                  (error)="markImageFailed(stay.imageUrl)"
+                />
+              } @else {
+                <div class="fallback-content">
+                  <mat-icon aria-hidden="true">forest</mat-icon>
+                  <span>{{ stay.destination }}</span>
+                </div>
+              }
+            </div>
+            <div class="stay-body">
+              <div class="stay-meta-row">
+                <span>{{ stay.category }}</span>
+                <span aria-hidden="true">·</span>
+                <span>{{ stay.durationLabel }}</span>
+              </div>
+              <h3>{{ stay.title }}</h3>
+              <p class="stay-summary">{{ stay.hostSummary }}</p>
+              <div class="stay-footer">
+                <span class="stay-rating" [attr.aria-label]="'Rated ' + stay.rating + ' out of 5'">
+                  <mat-icon aria-hidden="true">star</mat-icon>
+                  <span class="tabular-nums">{{ stay.rating }}</span>
+                </span>
+                <button
+                  type="button"
+                  class="stay-cta"
+                  (click)="exploreStay(stay.destination)"
+                >
+                  <span>Explore {{ stay.destination }}</span>
+                  <mat-icon aria-hidden="true">north_east</mat-icon>
+                </button>
+              </div>
+            </div>
+          </article>
+        }
+      </div>
+    </div>
+  </section>
+
+  <!-- Community Principles -->
   <section class="principles" aria-labelledby="principles-heading">
     <div class="section-heading">
       <p class="eyebrow">More than a place to stay</p>
       <h2 id="principles-heading">Make room for connection.</h2>
       <p>
-        Travel feels different when you experience it with the people who call
-        it home.
+        Travel feels different when you experience natural landscapes with the people who call them home.
       </p>
     </div>
     <div class="principle-grid">
       <article>
         <span class="principle-number">01</span>
         <h3>Meet local hosts</h3>
-        <p>Get to know a place through the people who know it best.</p>
+        <p>Get to know trails, kitchens, and quiet overlooks through the people who know them best.</p>
       </article>
       <article>
         <span class="principle-number">02</span>
         <h3>Share your world</h3>
         <p>
-          Trade stories, perspectives, and the little things that make us
-          different.
+          Trade stories, perspectives, and the everyday rhythms that make each region distinct.
         </p>
       </article>
       <article>
         <span class="principle-number">03</span>
         <h3>Travel generously</h3>
-        <p>Build a community around hospitality, not accommodation fees.</p>
+        <p>Build a lasting community around cultural hospitality and respect for nature.</p>
       </article>
     </div>
   </section>
+
+  <!-- Traveler's Experiences -->
+  <section class="section-block experiences-section" aria-labelledby="experiences-heading">
+    <div class="section-container">
+      <div class="section-header-row">
+        <div class="section-title-group">
+          <h2 id="experiences-heading" class="editorial-heading">Traveler's Experiences</h2>
+          <span class="coral-rule" aria-hidden="true"></span>
+          <p class="section-subtitle">
+            Reflections from recent guests after spending mornings with local hosts across the globe.
+          </p>
+        </div>
+
+        <div class="carousel-controls" role="group" aria-label="Traveler stories navigation">
+          <button
+            type="button"
+            class="carousel-btn carousel-btn--dark"
+            aria-label="Previous traveler experience"
+            title="Previous traveler experience"
+            (click)="stepExperiences(-1)"
+          >
+            <mat-icon aria-hidden="true">chevron_left</mat-icon>
+          </button>
+          <button
+            type="button"
+            class="carousel-btn carousel-btn--coral"
+            aria-label="Next traveler experience"
+            title="Next traveler experience"
+            (click)="stepExperiences(1)"
+          >
+            <mat-icon aria-hidden="true">chevron_right</mat-icon>
+          </button>
+        </div>
+      </div>
+
+      <div class="experiences-grid">
+        @for (story of visibleExperiences(); track story.id) {
+          <article class="experience-card">
+            <div class="experience-avatar" aria-hidden="true">{{ story.initials }}</div>
+            <p class="experience-quote">“{{ story.quote }}”</p>
+            <div class="experience-stars" [attr.aria-label]="story.rating + ' out of 5 stars'">
+              @for (star of starList(story.rating); track star) {
+                <mat-icon aria-hidden="true">star</mat-icon>
+              }
+            </div>
+            <div class="experience-author">
+              <strong>{{ story.name }}</strong>
+              <span>{{ story.role }} · {{ story.stayLocation }}</span>
+            </div>
+          </article>
+        }
+      </div>
+    </div>
+  </section>
+}
+
+@if (activeLightboxPhoto(); as photo) {
+  <div
+    class="lightbox-backdrop"
+    role="dialog"
+    aria-modal="true"
+    [attr.aria-label]="photo.title + ' photo viewer'"
+    (click)="closeLightbox()"
+  >
+    <div class="lightbox-dialog" (click)="$event.stopPropagation()">
+      <button
+        type="button"
+        class="lightbox-close"
+        aria-label="Close photo viewer"
+        title="Close photo viewer"
+        (click)="closeLightbox()"
+      >
+        <mat-icon aria-hidden="true">close</mat-icon>
+      </button>
+      <div class="lightbox-media">
+        @if (!isImageFailed(photo.imageUrl)) {
+          <img
+            [src]="photo.imageUrl"
+            [alt]="photo.imageAlt"
+            referrerpolicy="no-referrer"
+          />
+        }
+      </div>
+      <div class="lightbox-meta">
+        <div>
+          <p class="lightbox-location">{{ photo.location }} · {{ photo.credit }}</p>
+          <h3>{{ photo.title }}</h3>
+          <p class="lightbox-caption">{{ photo.caption }}</p>
+        </div>
+        <button
+          mat-flat-button
+          type="button"
+          class="lightbox-explore"
+          (click)="closeLightbox(); exploreStay(photo.location)"
+        >
+          <span>Explore nearby stays</span>
+          <mat-icon aria-hidden="true">arrow_forward</mat-icon>
+        </button>
+      </div>
+    </div>
+  </div>
 }
