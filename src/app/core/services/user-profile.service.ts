@@ -11,6 +11,11 @@ import {
 import { Auth, User } from '@angular/fire/auth';
 import { OperationType, rethrowFirestoreError } from '../errors/firestore-error';
 import { UserPrivateProfile, UserProfile } from '../models/user.model';
+import { BrowserCacheService } from '../cache/browser-cache.service';
+import {
+  userProfileCacheKey,
+  userPrivateProfileCacheKey,
+} from '../cache/browser-cache-logic';
 
 export type UserProfileUpdates = Partial<
   Pick<UserProfile,
@@ -32,8 +37,15 @@ export type UserPrivateProfileUpdates = Partial<
 export class UserProfileService {
   private readonly auth = inject(Auth, { optional: true });
   private readonly firestore = inject(Firestore);
+  private readonly cache = inject(BrowserCacheService);
 
-  async getProfile(uid: string): Promise<UserProfile | null> {
+  async getProfile(uid: string, forceRefresh = false): Promise<UserProfile | null> {
+    const cacheKey = userProfileCacheKey(uid);
+    if (!forceRefresh) {
+      const cached = this.cache.get<UserProfile>(cacheKey);
+      if (cached) return cached;
+    }
+
     let snapshot;
     try {
       snapshot = await getDoc(doc(this.firestore, 'users', uid));
@@ -69,10 +81,18 @@ export class UserProfileService {
       throw new Error('The saved user profile is invalid. Please contact support.');
     }
 
-    return data as unknown as UserProfile;
+    const profile = data as unknown as UserProfile;
+    this.cache.set(cacheKey, profile);
+    return profile;
   }
 
-  async getPrivateProfile(uid: string): Promise<UserPrivateProfile | null> {
+  async getPrivateProfile(uid: string, forceRefresh = false): Promise<UserPrivateProfile | null> {
+    const cacheKey = userPrivateProfileCacheKey(uid);
+    if (!forceRefresh) {
+      const cached = this.cache.get<UserPrivateProfile>(cacheKey);
+      if (cached) return cached;
+    }
+
     let snapshot;
     try {
       snapshot = await getDoc(doc(this.firestore, 'userPrivate', uid));
@@ -81,7 +101,9 @@ export class UserProfileService {
     }
     if (!snapshot.exists()) return null;
 
-    return validatePrivateProfileData(snapshot.data(), snapshot.id);
+    const privateProfile = validatePrivateProfileData(snapshot.data(), snapshot.id);
+    this.cache.set(cacheKey, privateProfile);
+    return privateProfile;
   }
 
   async createInitialProfile(
@@ -155,6 +177,8 @@ export class UserProfileService {
         });
       }
     });
+    this.cache.remove(userProfileCacheKey(user.uid));
+    this.cache.remove(userPrivateProfileCacheKey(user.uid));
   }
 
   async createProfile(uid: string, displayName: string, email?: string): Promise<void> {
@@ -236,6 +260,8 @@ export class UserProfileService {
         });
       }
     });
+    this.cache.remove(userProfileCacheKey(uid));
+    this.cache.remove(userPrivateProfileCacheKey(uid));
   }
 
   async ensureProfile(user: User): Promise<UserProfile> {
@@ -344,7 +370,10 @@ export class UserProfileService {
       }
     });
 
-    const created = await this.getProfile(user.uid);
+    this.cache.remove(userProfileCacheKey(user.uid));
+    this.cache.remove(userPrivateProfileCacheKey(user.uid));
+
+    const created = await this.getProfile(user.uid, true);
     if (!created) throw new Error('The user profile could not be created.');
     return created;
   }
@@ -357,6 +386,7 @@ export class UserProfileService {
         { ...updates, updatedAt: serverTimestamp() },
         { merge: true },
       );
+      this.cache.remove(userProfileCacheKey(uid));
     } catch (error) {
       rethrowFirestoreError(this.auth, error, OperationType.UPDATE, `users/${uid}`);
     }
@@ -373,6 +403,7 @@ export class UserProfileService {
         { ...updates, updatedAt: serverTimestamp() },
         { merge: true },
       );
+      this.cache.remove(userPrivateProfileCacheKey(uid));
     } catch (error) {
       rethrowFirestoreError(this.auth, error, OperationType.UPDATE, `userPrivate/${uid}`);
     }
@@ -459,6 +490,7 @@ export class UserProfileService {
         transaction.delete(oldReservationRef!);
       }
     });
+    this.cache.remove(userProfileCacheKey(uid));
   }
 
   private optionalString(value: unknown): boolean {

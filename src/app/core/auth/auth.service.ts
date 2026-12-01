@@ -87,8 +87,8 @@ export class AuthService {
     return profile;
   }
 
-  async getAccountProfile(user: User): Promise<UserProfile | null> {
-    const profile = await this.profiles.getProfile(user.uid);
+  async getAccountProfile(user: User, forceRefresh = false): Promise<UserProfile | null> {
+    const profile = await this.profiles.getProfile(user.uid, forceRefresh);
     if (profile) await this.assertAccountActive(profile);
     return profile;
   }
@@ -109,8 +109,8 @@ export class AuthService {
       (error.message === 'ACCOUNT_SUSPENDED' || error.message === 'ACCOUNT_DELETED');
   }
 
-  getProfile(uid: string) {
-    return this.profiles.getProfile(uid);
+  getProfile(uid: string, forceRefresh = false) {
+    return this.profiles.getProfile(uid, forceRefresh);
   }
 
   saveProfile(uid: string, profile: Parameters<UserProfileService['updateProfile']>[1]) {

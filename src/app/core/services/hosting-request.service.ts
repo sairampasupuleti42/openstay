@@ -15,12 +15,15 @@ import {
   HostingRequestPage,
   StayCompletionState,
 } from '../models/hosting-request.model';
+import { BrowserCacheService } from '../cache/browser-cache.service';
+import { stayRequestCacheKey } from '../cache/browser-cache-logic';
 
 @Injectable({ providedIn: 'root' })
 export class HostingRequestService {
   private readonly app = inject(FirebaseApp);
   private readonly auth = inject(Auth, { optional: true });
   private readonly firestore = inject(Firestore);
+  private readonly cache = inject(BrowserCacheService);
   private functions?: ReturnType<typeof import('firebase/functions').getFunctions>;
 
   watchAcceptedForListing(
@@ -64,9 +67,22 @@ export class HostingRequestService {
     return (await sdk.httpsCallable<{ cursor: string | null }, HostingRequestPage>(functions, name)({ cursor })).data;
   }
 
-  async details(requestId: string): Promise<HostingRequestDetails> {
+  async details(requestId: string, forceRefresh = false): Promise<HostingRequestDetails> {
+    const cacheKey = stayRequestCacheKey(requestId);
+    if (!forceRefresh) {
+      const cached = this.cache.get<HostingRequestDetails>(cacheKey);
+      if (cached) return cached;
+    }
+
     const { sdk, functions } = await this.getFunctions();
-    return (await sdk.httpsCallable<{ requestId: string }, HostingRequestDetails>(functions, 'getHostingRequest')({ requestId })).data;
+    const result = await sdk.httpsCallable<{ requestId: string }, HostingRequestDetails>(
+      functions,
+      'getHostingRequest',
+    )({ requestId });
+    if (result.data) {
+      this.cache.set(cacheKey, result.data);
+    }
+    return result.data;
   }
 
   async decide(requestId: string, action: 'accept' | 'decline' | 'cancel'): Promise<void> {
@@ -74,18 +90,25 @@ export class HostingRequestService {
     await sdk.httpsCallable<{ requestId: string; action: typeof action }, { status: string }>(
       functions, 'decideHostingRequest',
     )({ requestId, action });
+    this.cache.remove(stayRequestCacheKey(requestId));
   }
 
   async initiateCompletion(requestId: string): Promise<StayCompletionState> {
-    return this.completionCall('initiateStayCompletion', requestId);
+    const res = await this.completionCall('initiateStayCompletion', requestId);
+    this.cache.remove(stayRequestCacheKey(requestId));
+    return res;
   }
 
   async confirmCompletion(requestId: string): Promise<StayCompletionState> {
-    return this.completionCall('confirmStayCompletion', requestId);
+    const res = await this.completionCall('confirmStayCompletion', requestId);
+    this.cache.remove(stayRequestCacheKey(requestId));
+    return res;
   }
 
   async disputeCompletion(requestId: string): Promise<StayCompletionState> {
-    return this.completionCall('disputeStayCompletion', requestId);
+    const res = await this.completionCall('disputeStayCompletion', requestId);
+    this.cache.remove(stayRequestCacheKey(requestId));
+    return res;
   }
 
   async submitReview(
@@ -94,7 +117,7 @@ export class HostingRequestService {
     text: string,
   ): Promise<{ reviewId: string; submitted: true }> {
     const { sdk, functions } = await this.getFunctions();
-    return (await sdk.httpsCallable<
+    const data = (await sdk.httpsCallable<
       { requestId: string; rating: number; text?: string },
       { reviewId: string; submitted: true }
     >(functions, 'submitStayReview')({
@@ -102,6 +125,8 @@ export class HostingRequestService {
       rating,
       ...(text.trim() ? { text } : {}),
     })).data;
+    this.cache.remove(stayRequestCacheKey(requestId));
+    return data;
   }
 
   errorMessage(error: unknown): string {
