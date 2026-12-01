@@ -72,6 +72,38 @@ describe('HomePageComponent', () => {
     });
   });
 
+  it('submits multi-field hero search criteria through DOM submit event', async () => {
+    vi.useFakeTimers();
+    await TestBed.configureTestingModule({
+      imports: [HomePageComponent],
+      providers: [provideRouter([])],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(HomePageComponent);
+    fixture.detectChanges();
+    vi.advanceTimersByTime(300);
+    fixture.detectChanges();
+
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+    fixture.componentInstance.destinationControl.setValue('Kyoto');
+    fixture.componentInstance.accommodationControl.setValue('entire_home');
+    fixture.componentInstance.guestsControl.setValue(2);
+    fixture.detectChanges();
+
+    const form = fixture.nativeElement.querySelector('form.destination-search') as HTMLFormElement;
+    form.dispatchEvent(new Event('submit'));
+
+    expect(navigate).toHaveBeenCalledWith(['/explore'], {
+      queryParams: {
+        destination: 'Kyoto',
+        accommodationType: 'entire_home',
+        minimumGuests: 2,
+      },
+    });
+  });
+
   it('cycles destination gallery and opens lightbox viewer on photo click', async () => {
     vi.useFakeTimers();
     await TestBed.configureTestingModule({

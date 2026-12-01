@@ -41,7 +41,7 @@
     </div>
   </section>
 } @else {
-  <!-- Full-bleed Nature Hero inspired by editorial travel photography -->
+  <!-- Full-bleed Nature Hero with multi-field stay availability bar -->
   <section class="hero" aria-labelledby="welcome-heading">
     <div class="hero-backdrop" [class.hero-backdrop--fallback]="isImageFailed(heroImage.url)">
       @if (!isImageFailed(heroImage.url)) {
@@ -67,21 +67,49 @@
 
         <form
           class="destination-search"
+          [formGroup]="heroSearchForm"
           (ngSubmit)="search()"
           aria-label="Find a destination"
         >
-          <label for="destination">Your next destination</label>
-          <div class="search-control">
-            <mat-icon class="location-mark" aria-hidden="true">location_on</mat-icon>
-            <input
-              id="destination"
-              name="destination"
-              type="search"
-              [formControl]="destinationControl"
-              placeholder="City, mountain valley, or coastal town"
-              autocomplete="off"
-            />
-            <button mat-flat-button type="submit">
+          <div class="search-fields">
+            <div class="search-field search-field--destination">
+              <label for="destination">Destination</label>
+              <div class="search-input-wrap">
+                <mat-icon class="location-mark" aria-hidden="true">location_on</mat-icon>
+                <input
+                  id="destination"
+                  name="destination"
+                  type="search"
+                  formControlName="destination"
+                  placeholder="City, valley, or coastal town"
+                  autocomplete="off"
+                />
+              </div>
+            </div>
+
+            <div class="search-field">
+              <label for="home-stay-style">Stay style</label>
+              <select id="home-stay-style" formControlName="accommodationType">
+                <option value="">Any style</option>
+                <option value="entire_home">Entire home</option>
+                <option value="private_room">Private room</option>
+                <option value="guest_house">Guest house</option>
+                <option value="farm_stay">Farm stay</option>
+              </select>
+            </div>
+
+            <div class="search-field">
+              <label for="home-guests">Guests</label>
+              <select id="home-guests" formControlName="minimumGuests">
+                <option [ngValue]="0">Any capacity</option>
+                <option [ngValue]="1">1+ guests</option>
+                <option [ngValue]="2">2+ guests</option>
+                <option [ngValue]="4">4+ guests</option>
+                <option [ngValue]="6">6+ guests</option>
+              </select>
+            </div>
+
+            <button mat-flat-button type="submit" class="search-submit-btn">
               <span>Explore</span>
               <mat-icon aria-hidden="true">arrow_forward</mat-icon>
             </button>
@@ -105,7 +133,7 @@
     </div>
   </section>
 
-  <!-- Destination Gallery (Horizontal editorial portrait cards + carousel controls) -->
+  <!-- Destination Gallery -->
   <section class="section-block gallery-section" aria-labelledby="gallery-heading">
     <div class="section-container">
       <div class="section-header-row">
@@ -174,7 +202,7 @@
     </div>
   </section>
 
-  <!-- Curated Nature Stays / Trip Planners -->
+  <!-- Curated Nature Stays -->
   <section class="section-block stays-section" aria-labelledby="stays-heading">
     <div class="section-container">
       <div class="section-header-row">
@@ -242,6 +270,8 @@
       </div>
     </div>
   </section>
+
+  <app-home-showcase (browseRequested)="exploreStay('')" />
 
   <!-- Community Principles -->
   <section class="principles" aria-labelledby="principles-heading">

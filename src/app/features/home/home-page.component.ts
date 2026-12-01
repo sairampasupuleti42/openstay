@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
-import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { Router } from '@angular/router';
@@ -13,10 +13,12 @@ import {
   getVisibleWindow,
   wrapCarouselIndex,
 } from './home-gallery.data';
+import { buildHomeExploreQueryParams } from '../../shared/utils/stay-ui-helpers';
+import { HomeShowcase } from './home-showcase';
 
 @Component({
   selector: 'app-home-page',
-  imports: [ReactiveFormsModule, MatButtonModule, MatIconModule],
+  imports: [ReactiveFormsModule, MatButtonModule, MatIconModule, HomeShowcase],
   templateUrl: './home-page.component.html',
   styleUrl: './home-page.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -27,6 +29,13 @@ import {
 export class HomePageComponent implements OnInit {
   private readonly router = inject(Router);
   readonly destinationControl = new FormControl('', { nonNullable: true });
+  readonly accommodationControl = new FormControl('', { nonNullable: true });
+  readonly guestsControl = new FormControl(0, { nonNullable: true });
+  readonly heroSearchForm = new FormGroup({
+    destination: this.destinationControl,
+    accommodationType: this.accommodationControl,
+    minimumGuests: this.guestsControl,
+  });
   readonly isLoading = signal(true);
 
   readonly heroImage = HERO_BANNER_IMAGE;
@@ -59,15 +68,17 @@ export class HomePageComponent implements OnInit {
   }
 
   search(): void {
-    const destination = this.destinationControl.value.trim();
-    void this.router.navigate(['/explore'], {
-      queryParams: destination ? { destination } : {},
+    const queryParams = buildHomeExploreQueryParams({
+      destination: this.destinationControl.value,
+      accommodationType: this.accommodationControl.value,
+      minimumGuests: Number(this.guestsControl.value) || 0,
     });
+    void this.router.navigate(['/explore'], { queryParams });
   }
 
   exploreStay(destination: string): void {
     void this.router.navigate(['/explore'], {
-      queryParams: { destination },
+      queryParams: destination ? { destination } : {},
     });
   }
 

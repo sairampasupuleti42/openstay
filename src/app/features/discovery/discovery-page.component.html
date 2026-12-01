@@ -35,29 +35,64 @@
       </mat-select>
     </mat-form-field>
     <div class="search-actions">
-      <button class="primary-action" mat-flat-button type="submit">Search stays</button>
+      <button class="primary-action" mat-flat-button type="submit">
+        <mat-icon aria-hidden="true">search</mat-icon>
+        <span>Search stays</span>
+      </button>
       <button class="secondary-action" mat-stroked-button type="button" (click)="clearFilters()">
-        Clear filters
+        <mat-icon aria-hidden="true">restart_alt</mat-icon>
+        <span>Clear filters</span>
       </button>
     </div>
   </form>
 
   <section aria-labelledby="results-heading">
-    <header class="results-header">
-      <h2 id="results-heading">Published stays</h2>
-      @if (listings().length > 0) {
-        <p>{{ listings().length }} {{ listings().length === 1 ? 'stay' : 'stays' }} shown</p>
-      }
-    </header>
+    <div class="results-toolbar">
+      <header class="results-header">
+        <div>
+          <h2 id="results-heading">Published stays</h2>
+          <span class="coral-rule" aria-hidden="true"></span>
+        </div>
+        @if (listings().length > 0) {
+          <p class="tabular-nums">{{ listings().length }} {{ listings().length === 1 ? 'stay' : 'stays' }} shown</p>
+        }
+      </header>
+
+      <div class="segmented-filters" role="group" aria-label="Quick stay style filter">
+        @for (tab of quickFilterTabs; track tab.label) {
+          <button
+            type="button"
+            class="segment-btn"
+            [class.segment-btn--active]="form.controls.accommodationType.value === tab.value"
+            (click)="selectQuickType(tab.value)"
+          >
+            {{ tab.label }}
+          </button>
+        }
+      </div>
+    </div>
 
     @if (isLoading() && listings().length === 0) {
-      <p class="state-panel" role="status">Loading published stays…</p>
+      <p class="visually-hidden" role="status">Loading published stays…</p>
+      <div class="listing-grid" aria-hidden="true">
+        @for (slot of skeletonSlots; track slot) {
+          <div class="skeleton-card">
+            <div class="skeleton skeleton-card-media"></div>
+            <div class="skeleton-card-body">
+              <div class="skeleton skeleton-line-sm"></div>
+              <div class="skeleton skeleton-line-lg"></div>
+              <div class="skeleton skeleton-line-md"></div>
+            </div>
+          </div>
+        }
+      </div>
     } @else if (errorMessage()) {
       <section class="state-panel" aria-labelledby="search-error-heading">
         <h2 id="search-error-heading">We couldn’t load stays</h2>
         <p class="error" role="alert">{{ errorMessage() }}</p>
         <button class="secondary-action" mat-stroked-button type="button" (click)="retry()">
-          Try again
+          <mat-icon aria-hidden="true">refresh</mat-icon>
+          <span>Try again</span>
         </button>
       </section>
     } @else if (listings().length === 0) {

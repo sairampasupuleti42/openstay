@@ -2,6 +2,7 @@ import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -23,11 +24,20 @@ const ACCOMMODATION_OPTIONS: { value: AccommodationType; label: string }[] = [
   { value: 'other', label: 'Other' },
 ];
 
+const QUICK_FILTER_TABS: readonly { value: '' | AccommodationType; label: string }[] = [
+  { value: '', label: 'All stays' },
+  { value: 'entire_home', label: 'Entire home' },
+  { value: 'private_room', label: 'Private room' },
+  { value: 'guest_house', label: 'Guest house' },
+  { value: 'farm_stay', label: 'Farm stay' },
+];
+
 @Component({
   selector: 'app-discovery-page',
   imports: [
     MatButtonModule,
     MatFormFieldModule,
+    MatIconModule,
     MatInputModule,
     MatSelectModule,
     PublicListingCardComponent,
@@ -42,7 +52,9 @@ export class DiscoveryPageComponent implements OnInit {
   private readonly service = inject(ListingService);
   private readonly formBuilder = inject(FormBuilder).nonNullable;
   readonly accommodationOptions = ACCOMMODATION_OPTIONS;
+  readonly quickFilterTabs = QUICK_FILTER_TABS;
   readonly guestOptions = Array.from({ length: 10 }, (_, index) => index + 1);
+  readonly skeletonSlots = [1, 2, 3];
   readonly listings = signal<PublicListingSummary[]>([]);
   readonly isLoading = signal(true);
   readonly isLoadingMore = signal(false);
@@ -95,6 +107,12 @@ export class DiscoveryPageComponent implements OnInit {
     }
     await this.searchListings(false);
     if (navigationError) this.errorMessage.set(navigationError);
+  }
+
+  selectQuickType(value: '' | AccommodationType): void {
+    if (this.form.controls.accommodationType.value === value) return;
+    this.form.controls.accommodationType.setValue(value);
+    void this.search();
   }
 
   async loadMore(): Promise<void> {

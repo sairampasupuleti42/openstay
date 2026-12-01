@@ -1,45 +1,128 @@
 <main class="page">
+  <ol class="step-strip" aria-label="Hosting request progress">
+    @for (item of steps; track item.step) {
+      <li
+        class="step-card"
+        [class.step-card--active]="currentStep() === item.step"
+        [class.step-card--done]="currentStep() > item.step"
+      >
+        <span class="step-icon"><mat-icon aria-hidden="true">{{ item.icon }}</mat-icon></span>
+        <div class="step-meta">
+          <span class="step-number tabular-nums">Step 0{{ item.step }}</span>
+          <strong class="step-label">{{ item.title }}</strong>
+        </div>
+      </li>
+    }
+  </ol>
+
   <section class="panel">
     @if (loading()) {
       <p role="status">Loading stay details…</p>
     } @else if (requestId()) {
-      <h1>Request sent</h1>
-      <p role="status">Your hosting request is pending.</p>
-      <a mat-flat-button [routerLink]="['/requests', requestId()]">View request</a>
-      <a mat-button routerLink="/requests/mine">My hosting requests</a>
-    } @else if (listing(); as stay) {
-      <h1>Request a stay</h1>
-      <p>{{ stay.title }} · {{ stay.city }}, {{ stay.country }} · Up to {{ stay.guestCapacity }} guests</p>
-      <p>Introduce yourself and your travel plans. Please do not include private contact information.</p>
-      <form [formGroup]="form" (ngSubmit)="submit()">
-        <mat-form-field>
-          <mat-label>Arrival</mat-label>
-          <input matInput type="date" formControlName="startDate" required />
-        </mat-form-field>
-        <mat-form-field>
-          <mat-label>Checkout</mat-label>
-          <input matInput type="date" formControlName="endDate" required />
-        </mat-form-field>
-        <mat-form-field>
-          <mat-label>Guests</mat-label>
-          <input matInput type="number" formControlName="guestCount" min="1" [max]="stay.guestCapacity" step="1" required />
-        </mat-form-field>
-        <mat-form-field>
-          <mat-label>Introduction</mat-label>
-          <textarea matInput formControlName="introductoryMessage" maxlength="2000" rows="5" required></textarea>
-          <mat-hint>Up to 2,000 characters</mat-hint>
-        </mat-form-field>
-        @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+      <div class="confirmation-box">
+        <mat-icon class="confirmation-icon" aria-hidden="true">check_circle</mat-icon>
+        <h1>Request sent</h1>
+        <p role="status">Your hosting request is pending.</p>
         <div class="actions">
-          <button mat-flat-button type="submit" [disabled]="submitting()">{{ submitting() ? 'Sending…' : 'Send request' }}</button>
-          <a mat-button [routerLink]="['/listings', stay.listingId]">Back to listing</a>
+          <a class="primary-action" mat-flat-button [routerLink]="['/requests', requestId()]">View request</a>
+          <a class="secondary-action" mat-stroked-button routerLink="/requests/mine">My hosting requests</a>
         </div>
-      </form>
+      </div>
+    } @else if (listing(); as stay) {
+      <div class="request-layout">
+        <div class="request-form-column">
+          <p class="eyebrow">Request summary &amp; introduction</p>
+          <h1>Request a stay</h1>
+          <p class="subtitle">
+            {{ stay.title }} · {{ stay.city }}, {{ stay.country }} · Up to {{ stay.guestCapacity }} guests
+          </p>
+          <p class="guidance">Introduce yourself and your travel plans. Please do not include private contact information.</p>
+
+          <form [formGroup]="form" (ngSubmit)="submit()">
+            <div class="date-row">
+              <mat-form-field appearance="outline">
+                <mat-label>Arrival</mat-label>
+                <input matInput type="date" formControlName="startDate" required />
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Checkout</mat-label>
+                <input matInput type="date" formControlName="endDate" required />
+              </mat-form-field>
+            </div>
+            <mat-form-field appearance="outline">
+              <mat-label>Guests</mat-label>
+              <input matInput type="number" formControlName="guestCount" min="1" [max]="stay.guestCapacity" step="1" required />
+              <mat-hint>Maximum capacity: {{ stay.guestCapacity }}</mat-hint>
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Introduction</mat-label>
+              <textarea matInput formControlName="introductoryMessage" maxlength="2000" rows="5" required></textarea>
+              <mat-hint>Up to 2,000 characters</mat-hint>
+            </mat-form-field>
+            @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+            <div class="actions">
+              <button class="primary-action" mat-flat-button type="submit" [disabled]="submitting()">
+                {{ submitting() ? 'Sending…' : 'Send request' }}
+              </button>
+              <a class="secondary-action" mat-stroked-button [routerLink]="['/listings', stay.listingId]">Back to listing</a>
+            </div>
+          </form>
+        </div>
+
+        <aside class="summary-column" aria-label="Stay request summary">
+          <div class="summary-card">
+            <div class="summary-media" [class.summary-media--fallback]="thumbnailFailed()">
+              @if (!thumbnailFailed()) {
+                <img
+                  [src]="listingThumbnailUrl()"
+                  [alt]="stay.city + ', ' + stay.country + ' stay preview'"
+                  referrerpolicy="no-referrer"
+                  (error)="onThumbnailError()"
+                />
+              } @else {
+                <mat-icon aria-hidden="true">cottage</mat-icon>
+              }
+            </div>
+            <div class="summary-body">
+              <p class="summary-kicker">{{ accommodationLabel(stay.accommodationType) }}</p>
+              <h2>{{ stay.title }}</h2>
+              <p class="summary-location">{{ stay.city }}, {{ stay.country }}</p>
+
+              <dl class="summary-rows">
+                <div>
+                  <dt>Dates</dt>
+                  <dd class="tabular-nums">{{ stayDateSummary() }}</dd>
+                </div>
+                <div>
+                  <dt>Duration</dt>
+                  <dd class="tabular-nums">
+                    @if (stayNights(); as nights) {
+                      {{ nights }} {{ nights === 1 ? 'night' : 'nights' }}
+                    } @else {
+                      Pending dates
+                    }
+                  </dd>
+                </div>
+                <div>
+                  <dt>Travellers</dt>
+                  <dd class="tabular-nums">{{ guestCountSummary() }} (max {{ stay.guestCapacity }})</dd>
+                </div>
+              </dl>
+
+              <p class="summary-note">
+                Sending a request notifies the host for review. No stay is confirmed until the host accepts.
+              </p>
+            </div>
+          </div>
+        </aside>
+      </div>
     } @else {
       <h1>Stay unavailable</h1>
       <p class="error" role="alert">{{ error() }}</p>
-      <button mat-button type="button" (click)="load()">Try again</button>
-      <a mat-button routerLink="/explore">Explore stays</a>
+      <div class="actions">
+        <button class="primary-action" mat-flat-button type="button" (click)="load()">Try again</button>
+        <a class="secondary-action" mat-stroked-button routerLink="/explore">Explore stays</a>
+      </div>
     }
   </section>
 </main>

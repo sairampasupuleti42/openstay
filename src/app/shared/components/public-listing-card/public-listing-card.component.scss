@@ -1,10 +1,11 @@
 :host { display: block; }
 .card {
-  display: block;
+  display: flex;
+  flex-direction: column;
   height: 100%;
   overflow: hidden;
   border: 1px solid var(--openstay-border);
-  border-radius: var(--openstay-card-radius);
+  border-radius: 20px;
   background: var(--openstay-surface);
   box-shadow: var(--openstay-soft-shadow);
   color: inherit;
@@ -15,7 +16,7 @@
 .card:focus-visible { outline: 3px solid var(--openstay-forest); outline-offset: 3px; }
 .card-art {
   position: relative;
-  aspect-ratio: 16 / 10;
+  aspect-ratio: 4 / 3;
   overflow: hidden;
   background: linear-gradient(145deg, var(--openstay-sage), var(--openstay-cream));
   color: var(--openstay-forest);
@@ -37,13 +38,19 @@
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.78);
 }
-.card-content { display: grid; align-content: start; gap: 10px; padding: 20px 22px; }
+.card-content { display: flex; flex: 1 1 auto; flex-direction: column; gap: 8px; padding: 18px 20px 18px; }
 .location, .type, .capacity { color: var(--openstay-muted); }
-.location { margin: 0; font-size: 13px; font-weight: 700; }
+.location { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.02em; }
 h2 { margin: 0; font-family: var(--openstay-font-display); font-size: 21px; line-height: 1.25; }
-.facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; }
-.type { text-transform: capitalize; }
+.facts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; }
+.fact-item { display: inline-flex; align-items: center; gap: 4px; }
+.fact-item mat-icon { width: 15px; height: 15px; font-size: 15px; color: var(--openstay-forest); }
+.tabular-nums { font-variant-numeric: tabular-nums; }
+.card-footer { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--openstay-border); }
+.card-cta { display: inline-flex; align-items: center; gap: 4px; color: var(--openstay-forest); font-size: 13px; font-weight: 700; }
+.card-cta mat-icon { width: 16px; height: 16px; font-size: 16px; transition: transform 150ms ease; }
+.card:hover .card-cta mat-icon { transform: translate(2px, -2px); }
 @media (prefers-reduced-motion: reduce) {
-  .card, .card-art img { transition: none; }
+  .card, .card-art img, .card-cta mat-icon { transition: none; }
   .card:hover { transform: none; }
 }

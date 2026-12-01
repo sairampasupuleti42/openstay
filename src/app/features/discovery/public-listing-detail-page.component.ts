@@ -1,14 +1,20 @@
-import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
+import { MatIconModule } from '@angular/material/icon';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { PublicListingDetails } from '../../core/models/listing.model';
 import { AuthService } from '../../core/auth/auth.service';
 import { HostingRequestService } from '../../core/services/hosting-request.service';
 import { ListingService } from '../../core/services/listing.service';
+import {
+  formatDisplayLabel,
+  getAmenityIcon,
+  getScenicImageForListing,
+} from '../../shared/utils/stay-ui-helpers';
 
 @Component({
   selector: 'app-public-listing-detail-page',
-  imports: [MatButtonModule, RouterLink],
+  imports: [MatButtonModule, MatIconModule, RouterLink],
   templateUrl: './public-listing-detail-page.component.html',
   styleUrl: './public-listing-detail-page.component.scss',
 })
@@ -25,9 +31,14 @@ export class PublicListingDetailPageComponent implements OnInit {
   readonly acceptedRequestId = signal<string | null>(null);
   readonly requestStatusLoading = signal(true);
   readonly requestStatusError = signal('');
+  readonly heroImageFailed = signal(false);
   private listingId = '';
   private uid = '';
   private stopWatching?: () => void;
+
+  readonly heroImageUrl = computed(() =>
+    getScenicImageForListing(this.listing()?.listingId ?? this.listingId),
+  );
 
   ngOnInit(): void {
     this.listingId = this.route.snapshot.paramMap.get('listingId') ?? '';
@@ -72,6 +83,7 @@ export class PublicListingDetailPageComponent implements OnInit {
     this.isLoading.set(true);
     this.errorMessage.set('');
     this.isUnavailable.set(false);
+    this.heroImageFailed.set(false);
     try {
       const listing = await this.service.getPublicListingDetails(this.listingId);
       if (listing) this.listing.set(listing);
@@ -87,6 +99,20 @@ export class PublicListingDetailPageComponent implements OnInit {
   }
 
   accommodationLabel(value: string): string {
-    return value.replaceAll('_', ' ');
+    return formatDisplayLabel(value);
+  }
+
+  amenityIcon(value: string): string {
+    return getAmenityIcon(value);
+  }
+
+  hostInitials(name: string): string {
+    const parts = name.trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return 'OH';
+    return parts.slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('');
+  }
+
+  onHeroImageError(): void {
+    this.heroImageFailed.set(true);
   }
 }
