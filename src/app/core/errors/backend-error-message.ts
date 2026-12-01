@@ -30,7 +30,18 @@ function messageOf(error: unknown): string {
 
 export function backendErrorMessage(error: unknown): string {
   const code = codeOf(error);
-  const message = messageOf(error);
+  let message = messageOf(error);
+
+  if (message.startsWith('{') && message.endsWith('}')) {
+    try {
+      const parsed = JSON.parse(message) as Record<string, unknown>;
+      if (typeof parsed['error'] === 'string') {
+        message = parsed['error'];
+      }
+    } catch {
+      // ignore JSON parse failure
+    }
+  }
 
   if ([
     'functions/internal',
@@ -50,17 +61,17 @@ export function backendErrorMessage(error: unknown): string {
   ].includes(code)) {
     return timeoutMessage;
   }
-  if (['functions/unauthenticated', 'unauthenticated'].includes(code)) {
+  if (['functions/unauthenticated', 'unauthenticated'].includes(code) || /unauthenticated|sign in/i.test(message)) {
     return signInMessage;
   }
   if ([
     'functions/permission-denied',
     'firestore/permission-denied',
     'permission-denied',
-  ].includes(code)) {
+  ].includes(code) || /missing or insufficient permissions|permission-denied/i.test(message)) {
     return permissionMessage;
   }
-  if (['auth/network-request-failed', 'network-request-failed'].includes(code)) {
+  if (['auth/network-request-failed', 'network-request-failed'].includes(code) || /failed to fetch|networkerror|load failed/i.test(message)) {
     return networkMessage;
   }
   if (['auth/too-many-requests', 'too-many-requests'].includes(code)) {
@@ -68,7 +79,7 @@ export function backendErrorMessage(error: unknown): string {
   }
   if (code.startsWith('functions/')) {
     const functionCode = code.slice('functions/'.length);
-    if (userFacingFunctionCodes.has(functionCode) && message) return message;
+    if (userFacingFunctionCodes.has(functionCode) && message && !message.startsWith('{')) return message;
     if (functionCode === 'resource-exhausted') return limitedMessage;
     return fallbackMessage;
   }
@@ -83,6 +94,9 @@ export function backendErrorMessage(error: unknown): string {
     }
     if (error instanceof TypeError && /failed to fetch|networkerror|load failed/i.test(message)) {
       return networkMessage;
+    }
+    if (message.startsWith('{')) {
+      return permissionMessage;
     }
     return message;
   }
