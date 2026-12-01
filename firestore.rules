@@ -66,6 +66,7 @@ service cloud.firestore {
       let conversation = exists(conversationPath) ? get(conversationPath).data : null;
       return request.auth != null
         && request.auth.token.email_verified == true
+        && eligibleAccount(request.auth.uid)
         && conversation != null
         && conversation.conversationId == conversationId
         && conversation.requestId == conversationId
@@ -75,11 +76,7 @@ service cloud.firestore {
         && conversation.participantUids.size() == 2
         && conversation.participantUids[0] == conversation.hostUid
         && conversation.participantUids[1] == conversation.travellerUid
-        && request.auth.uid in conversation.participantUids
-        && activeConversationAccount(conversation.hostUid)
-        && activeConversationAccount(conversation.travellerUid)
-        && currentConversationHostConsent(conversation.hostUid)
-        && noActiveConversationHostLock(conversation.hostUid);
+        && request.auth.uid in conversation.participantUids;
     }
 
     match /users/{userId} {

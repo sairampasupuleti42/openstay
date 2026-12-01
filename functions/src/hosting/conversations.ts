@@ -23,11 +23,15 @@ const maxTimestampSeconds = 253_402_300_799;
 const cursorTokenPattern = /^[A-Za-z0-9_-]{43}$/;
 const cursorLifetimeMs = 15 * 60 * 1000;
 const maxActiveConversationCursors = 100;
+const allowedReactionEmojis = ['👍', '❤️', '😂', '😮', '😢', '🙏'] as const;
+const replyPreviewMaxLength = 120;
 
 export const openConversation = onCall(options, (request) => getOrCreateConversation(request, getFirestore()));
 export const sendConversationMessage = onCall(options, (request) => sendMessage(request, getFirestore()));
 export const listConversations = onCall(options, (request) => listParticipantConversations(request, getFirestore()));
 export const markConversationRead = onCall(options, (request) => markRead(request, getFirestore()));
+export const reactToConversationMessage = onCall(options, (request) => toggleMessageReaction(request, getFirestore()));
+export const deleteConversationMessage = onCall(options, (request) => deleteMessage(request, getFirestore()));
 
 function inputObject(data: unknown, fields: string[]): Record<string, unknown> {
   if (!data || typeof data !== 'object' || Array.isArray(data)
@@ -327,18 +331,52 @@ function normalizeMessage(value: unknown): string {
   return normalized;
 }
 
+function validMessageId(value: unknown): value is string {
+  return typeof value === 'string' && value.length >= 1 && value.length <= 128 && !value.includes('/');
+}
+
+function buildReplySnippet(text: string): string {
+  const collapsed = text.replace(/\s+/g, ' ').trim();
+  if (collapsed.length <= replyPreviewMaxLength) return collapsed;
+  return `${collapsed.slice(0, replyPreviewMaxLength - 1).trimEnd()}…`;
+}
+
+function normalizeReactionBuckets(
+  raw: unknown,
+  allowedParticipants: Set<string>,
+): Record<string, string[]> {
+  if (!isRecord(raw)) return {};
+  const result: Record<string, string[]> = {};
+  for (const emoji of allowedReactionEmojis) {
+    const entries = raw[emoji];
+    if (!Array.isArray(entries)) continue;
+    const filtered = [...new Set(
+      entries.filter((entry): entry is string => typeof entry === 'string' && allowedParticipants.has(entry)),
+    )];
+    if (filtered.length > 0) {
+      result[emoji] = filtered;
+    }
+  }
+  return result;
+}
+
 export async function sendMessage(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
   const uid = caller(request);
-  const input = inputObject(request.data, ['requestId', 'text', 'idempotencyKey']);
+  const input = inputObject(request.data, ['requestId', 'text', 'idempotencyKey', 'replyToMessageId']);
   const requestId = input['requestId'];
   const idempotencyKey = input['idempotencyKey'];
+  const rawReplyTo = input['replyToMessageId'];
+  const replyToMessageId = rawReplyTo === undefined || rawReplyTo === null ? null : rawReplyTo;
   const text = normalizeMessage(input['text']);
   if (typeof requestId !== 'string' || !idPattern.test(requestId)
       || typeof idempotencyKey !== 'string' || !idempotencyPattern.test(idempotencyKey)) {
     throw new HttpsError('invalid-argument', 'The message request is invalid.');
+  }
+  if (replyToMessageId !== null && !validMessageId(replyToMessageId)) {
+    throw new HttpsError('invalid-argument', 'The replied message reference is invalid.');
   }
 
   const requestRef = db.doc(`hostingRequests/${requestId}`);
@@ -348,6 +386,7 @@ export async function sendMessage(
     createHash('sha256').update(`${requestId}\0${uid}`).digest('hex'),
   ];
   const messageRef = conversationRef.collection('messages').doc(messageId);
+  const replyTargetRef = replyToMessageId ? conversationRef.collection('messages').doc(replyToMessageId) : null;
   const rateRef = db.doc(`conversationRateLimits/${rateLimitId}`);
 
   await db.runTransaction(async (tx) => {
@@ -360,16 +399,18 @@ export async function sendMessage(
       throw new HttpsError('failed-precondition', 'Messages cannot be sent unless the stay is accepted.');
     }
     const recipientUid = uid === participants.hostUid ? participants.travellerUid : participants.hostUid;
-    const [conversationDoc, sender, host, traveller, consent, lock, existingMessage, rate] = await Promise.all([
-      tx.get(conversationRef),
-      tx.get(db.doc(`users/${uid}`)),
-      tx.get(db.doc(`users/${participants.hostUid}`)),
-      tx.get(db.doc(`users/${participants.travellerUid}`)),
-      tx.get(db.doc(`hostPrivate/${participants.hostUid}`)),
-      tx.get(db.doc(`hostPrivate/${participants.hostUid}/listingLifecycleState/current`)),
-      tx.get(messageRef),
-      tx.get(rateRef),
-    ]);
+    const [conversationDoc, sender, host, traveller, consent, lock, existingMessage, rate, replyTargetDoc] =
+      await Promise.all([
+        tx.get(conversationRef),
+        tx.get(db.doc(`users/${uid}`)),
+        tx.get(db.doc(`users/${participants.hostUid}`)),
+        tx.get(db.doc(`users/${participants.travellerUid}`)),
+        tx.get(db.doc(`hostPrivate/${participants.hostUid}`)),
+        tx.get(db.doc(`hostPrivate/${participants.hostUid}/listingLifecycleState/current`)),
+        tx.get(messageRef),
+        tx.get(rateRef),
+        replyTargetRef ? tx.get(replyTargetRef) : Promise.resolve(null),
+      ]);
     const conversation = conversationDoc.data();
     if (!conversationDoc.exists || !validConversation(conversation, requestId, participants.listingId,
       participants.hostUid, participants.travellerUid)) {
@@ -385,14 +426,36 @@ export async function sendMessage(
     ]);
     if (existingMessage.exists) {
       const existing = existingMessage.data();
+      const existingReply = isRecord(existing?.['replyTo']) && typeof existing['replyTo']['messageId'] === 'string'
+        ? existing['replyTo']['messageId']
+        : null;
       if (existing?.['senderUid'] !== uid || existing['text'] !== text
-          || existing['conversationId'] !== requestId) {
+          || existing['conversationId'] !== requestId
+          || existingReply !== replyToMessageId) {
         throw new HttpsError('already-exists', 'This message submission key has already been used.');
       }
       return;
     }
     if ((await readBlockRelationship(tx, db, uid, recipientUid)).blocked) {
       throw new HttpsError('failed-precondition', 'This interaction is unavailable.');
+    }
+    let replyTo: { messageId: string; senderUid: string; text: string } | undefined;
+    if (replyToMessageId) {
+      const targetData = replyTargetDoc?.data();
+      if (!replyTargetDoc?.exists
+          || !targetData
+          || targetData['conversationId'] !== requestId
+          || typeof targetData['senderUid'] !== 'string'
+          || targetData['deletedAt'] instanceof Timestamp
+          || typeof targetData['text'] !== 'string'
+          || !targetData['text'].trim()) {
+        throw new HttpsError('failed-precondition', 'The message you are replying to is no longer available.');
+      }
+      replyTo = {
+        messageId: replyToMessageId,
+        senderUid: targetData['senderUid'],
+        text: buildReplySnippet(targetData['text']),
+      };
     }
     const now = Timestamp.now();
     const rateData = rate.data();
@@ -413,6 +476,7 @@ export async function sendMessage(
       senderUid: uid,
       text,
       createdAt: FieldValue.serverTimestamp(),
+      ...(replyTo ? { replyTo } : {}),
     });
     tx.update(conversationRef, {
       unreadByUid: { ...unreadByUid, [recipientUid]: unreadByUid[recipientUid] + 1 },
@@ -426,6 +490,153 @@ export async function sendMessage(
     });
   });
   return { messageId, conversationId: requestId };
+}
+
+export async function toggleMessageReaction(
+  request: CallableRequest<unknown>,
+  db: FirebaseFirestore.Firestore,
+) {
+  const uid = caller(request);
+  const input = inputObject(request.data, ['requestId', 'messageId', 'emoji']);
+  const requestId = input['requestId'];
+  const messageId = input['messageId'];
+  const emoji = input['emoji'];
+  if (typeof requestId !== 'string' || !idPattern.test(requestId)
+      || !validMessageId(messageId)
+      || typeof emoji !== 'string'
+      || !(allowedReactionEmojis as readonly string[]).includes(emoji)) {
+    throw new HttpsError('invalid-argument', 'The reaction request is invalid.');
+  }
+
+  const requestRef = db.doc(`hostingRequests/${requestId}`);
+  const conversationRef = db.doc(`conversations/${requestId}`);
+  const messageRef = conversationRef.collection('messages').doc(messageId);
+
+  const reactions = await db.runTransaction(async (tx) => {
+    const requestDoc = await tx.get(requestRef);
+    const participants = assertRequestParticipants(requestDoc.data(), requestId);
+    if (uid !== participants.hostUid && uid !== participants.travellerUid) {
+      throw new HttpsError('not-found', 'This conversation could not be found.');
+    }
+    if (requestDoc.data()?.['status'] !== 'accepted') {
+      throw new HttpsError('failed-precondition', 'Reactions are unavailable because this stay is no longer accepted.');
+    }
+    const recipientUid = uid === participants.hostUid ? participants.travellerUid : participants.hostUid;
+    const [conversationDoc, actorDoc, host, traveller, consent, lock, messageDoc] = await Promise.all([
+      tx.get(conversationRef),
+      tx.get(db.doc(`users/${uid}`)),
+      tx.get(db.doc(`users/${participants.hostUid}`)),
+      tx.get(db.doc(`users/${participants.travellerUid}`)),
+      tx.get(db.doc(`hostPrivate/${participants.hostUid}`)),
+      tx.get(db.doc(`hostPrivate/${participants.hostUid}/listingLifecycleState/current`)),
+      tx.get(messageRef),
+    ]);
+    if (!conversationDoc.exists || !validConversation(conversationDoc.data(), requestId,
+      participants.listingId, participants.hostUid, participants.travellerUid)) {
+      throw new HttpsError('failed-precondition', 'The conversation is not available.');
+    }
+    if (!eligibleTraveller(actorDoc)
+        || !eligibleParticipants(participants.hostUid, host, traveller, consent, lock)) {
+      throw new HttpsError('failed-precondition', 'The conversation participants are not currently eligible.');
+    }
+    await Promise.all([
+      assertEligible(tx, db, participants.hostUid, 'MESSAGING'),
+      assertEligible(tx, db, participants.travellerUid, 'MESSAGING'),
+    ]);
+    if ((await readBlockRelationship(tx, db, uid, recipientUid)).blocked) {
+      throw new HttpsError('failed-precondition', 'This interaction is unavailable.');
+    }
+    const messageData = messageDoc.data();
+    if (!messageDoc.exists || !messageData || messageData['conversationId'] !== requestId) {
+      throw new HttpsError('not-found', 'This message could not be found.');
+    }
+    if (messageData['deletedAt'] instanceof Timestamp) {
+      throw new HttpsError('failed-precondition', 'Cannot react to a deleted message.');
+    }
+    const allowedParticipants = new Set([participants.hostUid, participants.travellerUid]);
+    const nextReactions = normalizeReactionBuckets(messageData['reactions'], allowedParticipants);
+    const existing = nextReactions[emoji] ?? [];
+    if (existing.includes(uid)) {
+      const filtered = existing.filter((entry) => entry !== uid);
+      if (filtered.length > 0) {
+        nextReactions[emoji] = filtered;
+      } else {
+        delete nextReactions[emoji];
+      }
+    } else {
+      nextReactions[emoji] = [...existing, uid];
+    }
+    tx.update(messageRef, {
+      reactions: Object.keys(nextReactions).length > 0 ? nextReactions : FieldValue.delete(),
+    });
+    return nextReactions;
+  });
+
+  return { conversationId: requestId, messageId, reactions };
+}
+
+export async function deleteMessage(
+  request: CallableRequest<unknown>,
+  db: FirebaseFirestore.Firestore,
+) {
+  const uid = caller(request);
+  const input = inputObject(request.data, ['requestId', 'messageId']);
+  const requestId = input['requestId'];
+  const messageId = input['messageId'];
+  if (typeof requestId !== 'string' || !idPattern.test(requestId) || !validMessageId(messageId)) {
+    throw new HttpsError('invalid-argument', 'The message delete request is invalid.');
+  }
+
+  const requestRef = db.doc(`hostingRequests/${requestId}`);
+  const conversationRef = db.doc(`conversations/${requestId}`);
+  const messageRef = conversationRef.collection('messages').doc(messageId);
+
+  await db.runTransaction(async (tx) => {
+    const requestDoc = await tx.get(requestRef);
+    const participants = assertRequestParticipants(requestDoc.data(), requestId);
+    if (uid !== participants.hostUid && uid !== participants.travellerUid) {
+      throw new HttpsError('not-found', 'This conversation could not be found.');
+    }
+    const [conversationDoc, actorDoc, host, traveller, consent, lock, messageDoc] = await Promise.all([
+      tx.get(conversationRef),
+      tx.get(db.doc(`users/${uid}`)),
+      tx.get(db.doc(`users/${participants.hostUid}`)),
+      tx.get(db.doc(`users/${participants.travellerUid}`)),
+      tx.get(db.doc(`hostPrivate/${participants.hostUid}`)),
+      tx.get(db.doc(`hostPrivate/${participants.hostUid}/listingLifecycleState/current`)),
+      tx.get(messageRef),
+    ]);
+    if (!conversationDoc.exists || !validConversation(conversationDoc.data(), requestId,
+      participants.listingId, participants.hostUid, participants.travellerUid)) {
+      throw new HttpsError('failed-precondition', 'The conversation is not available.');
+    }
+    if (!eligibleTraveller(actorDoc)
+        || !eligibleParticipants(participants.hostUid, host, traveller, consent, lock)) {
+      throw new HttpsError('failed-precondition', 'The conversation participants are not currently eligible.');
+    }
+    await Promise.all([
+      assertEligible(tx, db, participants.hostUid, 'MESSAGING'),
+      assertEligible(tx, db, participants.travellerUid, 'MESSAGING'),
+    ]);
+    const messageData = messageDoc.data();
+    if (!messageDoc.exists || !messageData || messageData['conversationId'] !== requestId) {
+      throw new HttpsError('not-found', 'This message could not be found.');
+    }
+    if (messageData['senderUid'] !== uid) {
+      throw new HttpsError('permission-denied', 'You can only delete your own messages.');
+    }
+    if (messageData['deletedAt'] instanceof Timestamp) {
+      return;
+    }
+    tx.update(messageRef, {
+      text: '',
+      reactions: FieldValue.delete(),
+      deletedAt: FieldValue.serverTimestamp(),
+      deletedByUid: uid,
+    });
+  });
+
+  return { deleted: true, conversationId: requestId, messageId };
 }
 
 export async function listParticipantConversations(

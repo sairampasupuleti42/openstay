@@ -2,11 +2,18 @@ import { Injectable, computed, signal } from '@angular/core';
 import {
   CHAT_ROLES,
   ChatMessage,
+  ChatReplyReference,
   ChatRoleConfig,
   ChatRoleId,
   ChatTurn,
+  MAX_CHAT_MESSAGE_LENGTH,
   getChatRoleConfig,
 } from '../chat/chat-logic';
+import {
+  ReactionEmoji,
+  buildReplyPreview,
+  toggleReactionMap,
+} from '../chat/message-interactions';
 import { getOfflineActionNotice } from './network-status-logic';
 
 type MessagesByRole = Record<ChatRoleId, ChatMessage[]>;
@@ -51,7 +58,30 @@ export class ChatService {
     this.errorMessage.set('');
   }
 
-  async sendMessage(rawText: string): Promise<boolean> {
+  toggleReaction(messageId: string, emoji: ReactionEmoji): void {
+    const roleId = this.activeRoleId();
+    this.messagesByRole.update((current) => ({
+      ...current,
+      [roleId]: current[roleId].map((item) => {
+        if (item.id !== messageId) return item;
+        const reactions = toggleReactionMap(item.reactions, emoji, 'local-user');
+        return {
+          ...item,
+          reactions: Object.keys(reactions).length > 0 ? reactions : undefined,
+        };
+      }),
+    }));
+  }
+
+  deleteMessage(messageId: string): void {
+    const roleId = this.activeRoleId();
+    this.messagesByRole.update((current) => ({
+      ...current,
+      [roleId]: current[roleId].filter((item) => item.id !== messageId),
+    }));
+  }
+
+  async sendMessage(rawText: string, replyToMessageId?: string): Promise<boolean> {
     const message = rawText.trim();
     if (!message || this.isSending()) return false;
 
@@ -61,11 +91,27 @@ export class ChatService {
     }
 
     const roleId = this.activeRoleId();
+    const roleConfig = getChatRoleConfig(roleId);
     const priorMessages = this.messagesByRole()[roleId];
+    const replyTarget = replyToMessageId
+      ? priorMessages.find((item) => item.id === replyToMessageId)
+      : undefined;
+    const replyTo: ChatReplyReference | undefined = replyTarget
+      ? {
+          messageId: replyTarget.id,
+          authorLabel: replyTarget.role === 'user' ? 'You' : roleConfig.name,
+          text: buildReplyPreview(replyTarget.text, 120),
+        }
+      : undefined;
+
     const history: ChatTurn[] = priorMessages.map((item) => ({
       role: item.role,
       text: item.text,
     }));
+
+    const outgoingPrompt = replyTo
+      ? `Replying to "${buildReplyPreview(replyTo.text, 100)}":\n${message}`.slice(0, MAX_CHAT_MESSAGE_LENGTH)
+      : message;
 
     const userMessage: ChatMessage = {
       id: createMessageId(),
@@ -73,6 +119,7 @@ export class ChatService {
       text: message,
       createdAt: new Date().toISOString(),
       roleId,
+      ...(replyTo ? { replyTo } : {}),
     };
 
     this.errorMessage.set('');
@@ -86,7 +133,7 @@ export class ChatService {
       const response = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ roleId, message, history }),
+        body: JSON.stringify({ roleId, message: outgoingPrompt, history }),
       });
 
       let data: { reply?: string; model?: string; error?: string } = {};
@@ -108,7 +155,7 @@ export class ChatService {
         role: 'model',
         text: data.reply,
         createdAt: new Date().toISOString(),
-        model: getChatRoleConfig(roleId).model,
+        model: roleConfig.model,
         roleId,
       };
 

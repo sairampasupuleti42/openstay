@@ -17,12 +17,24 @@ export interface ConversationPage {
   nextCursor: ConversationCursor | null;
 }
 
+import { ReactionMap } from '../chat/message-interactions';
+
+export interface MessageReplyReference {
+  messageId: string;
+  senderUid: string;
+  text: string;
+}
+
 export interface ConversationMessage {
   id: string;
   conversationId: string;
   senderUid: string;
   text: string;
   createdAt: Timestamp;
+  replyTo?: MessageReplyReference;
+  reactions?: ReactionMap;
+  deletedAt?: Timestamp;
+  deletedByUid?: string;
 }
 
 export interface RealtimeMessagePage {

@@ -377,8 +377,21 @@
         },
         "text": {
           "type": "string",
-          "minLength": 1,
+          "minLength": 0,
           "maxLength": 2000
+        },
+        "replyTo": {
+          "type": "object"
+        },
+        "reactions": {
+          "type": "object"
+        },
+        "deletedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "deletedByUid": {
+          "type": "string"
         },
         "createdAt": {
           "type": "string",

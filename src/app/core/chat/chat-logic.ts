@@ -7,11 +7,21 @@ export interface ChatTurn {
   text: string;
 }
 
+import type { ReactionMap } from './message-interactions';
+
+export interface ChatReplyReference {
+  messageId: string;
+  authorLabel: string;
+  text: string;
+}
+
 export interface ChatMessage extends ChatTurn {
   id: string;
   createdAt: string;
   model?: ChatModelId;
   roleId?: ChatRoleId;
+  replyTo?: ChatReplyReference;
+  reactions?: ReactionMap;
 }
 
 export interface ChatRoleConfig {

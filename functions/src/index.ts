@@ -36,6 +36,8 @@ export {
   sendConversationMessage,
   listConversations,
   markConversationRead,
+  reactToConversationMessage,
+  deleteConversationMessage,
 } from './hosting/conversations.js';
 export {
   notifyHostingRequestCreated,

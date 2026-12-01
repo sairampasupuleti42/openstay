@@ -10,8 +10,8 @@ html {
         tertiary: mat.$green-palette,
       ),
       typography: (
-        plain-family: "'Plus Jakarta Sans', system-ui, sans-serif",
-        brand-family: "'Playfair Display', Georgia, serif",
+        plain-family: "'Roboto', sans-serif",
+        brand-family: "'Roboto', sans-serif",
       ),
       density: 0,
     )
@@ -44,12 +44,20 @@ html {
 html,
 body {
   min-height: 100%;
+  font-family: var(--openstay-font-body);
 }
 body {
   margin: 0;
   background: var(--openstay-warm-white);
   color: var(--openstay-charcoal);
-  font-family: var(--openstay-font-body);
+}
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: var(--openstay-font-display);
 }
 a,
 button {

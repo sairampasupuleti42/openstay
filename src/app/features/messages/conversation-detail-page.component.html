@@ -43,11 +43,129 @@
       }
       <div class="messages" aria-label="Conversation messages" aria-live="polite">
         @for (message of messages(); track message.id) {
-          <article class="bubble" [class.own]="isOwn(message)">
-            <p>{{ message.text }}</p>
-            <time class="timestamp" [attr.datetime]="message.createdAt.toDate().toISOString()">
-              {{ message.createdAt.toDate() | date: 'short' }}
-            </time>
+          <article
+            class="message-entry"
+            [class.own]="isOwn(message)"
+            [class.highlighted]="highlightedMessageId() === message.id"
+            [attr.data-message-id]="message.id"
+          >
+            <div class="bubble" [class.own]="isOwn(message)" [class.deleted]="isDeleted(message)">
+              @if (isDeleted(message)) {
+                <p class="deleted-copy">This message was deleted.</p>
+              } @else {
+                @if (message.replyTo; as quote) {
+                  <button
+                    type="button"
+                    class="reply-quote"
+                    (click)="scrollToMessage(quote.messageId)"
+                    [attr.aria-label]="'Jump to replied message from ' + senderLabel(quote.senderUid)"
+                  >
+                    <span class="reply-quote-author">{{ senderLabel(quote.senderUid) }}</span>
+                    <span class="reply-quote-text">{{ quote.text }}</span>
+                  </button>
+                }
+                <p>{{ message.text }}</p>
+              }
+              <time class="timestamp" [attr.datetime]="message.createdAt.toDate().toISOString()">
+                {{ message.createdAt.toDate() | date: 'short' }}
+              </time>
+            </div>
+
+            @if (!isDeleted(message)) {
+              @let summaries = reactionSummaries(message);
+              @if (summaries.length > 0) {
+                <div class="reaction-strip" aria-label="Message reactions">
+                  @for (reaction of summaries; track reaction.emoji) {
+                    <button
+                      type="button"
+                      class="reaction-chip"
+                      [class.mine]="reaction.reactedByMe"
+                      [disabled]="!canInteract() || reactingMessageId() === message.id"
+                      [attr.aria-pressed]="reaction.reactedByMe"
+                      [attr.aria-label]="'Toggle ' + reaction.emoji + ' reaction (' + reaction.count + ')'"
+                      (click)="toggleReaction(message, reaction.emoji)"
+                    >
+                      <span>{{ reaction.emoji }}</span>
+                      <span class="reaction-count">{{ reaction.count }}</span>
+                    </button>
+                  }
+                </div>
+              }
+
+              <div class="message-actions">
+                @if (canInteract()) {
+                  <button
+                    type="button"
+                    class="action-btn"
+                    [attr.aria-expanded]="reactionPickerMessageId() === message.id"
+                    [attr.aria-label]="'React to message from ' + senderLabel(message.senderUid)"
+                    (click)="toggleReactionPicker(message.id)"
+                  >
+                    <mat-icon aria-hidden="true">add_reaction</mat-icon>
+                    <span>React</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="action-btn"
+                    [attr.aria-label]="'Reply to message from ' + senderLabel(message.senderUid)"
+                    (click)="startReply(message)"
+                  >
+                    <mat-icon aria-hidden="true">reply</mat-icon>
+                    <span>Reply</span>
+                  </button>
+                }
+
+                @if (isOwn(message)) {
+                  @if (confirmDeleteMessageId() === message.id) {
+                    <div class="delete-confirm" role="group" aria-label="Confirm delete message">
+                      <button
+                        type="button"
+                        class="action-btn danger"
+                        [disabled]="deletingMessageId() === message.id"
+                        (click)="confirmDelete(message)"
+                      >
+                        <mat-icon aria-hidden="true">delete</mat-icon>
+                        <span>{{ deletingMessageId() === message.id ? 'Deleting…' : 'Confirm delete' }}</span>
+                      </button>
+                      <button
+                        type="button"
+                        class="action-btn"
+                        [disabled]="deletingMessageId() === message.id"
+                        (click)="cancelDelete()"
+                      >
+                        <span>Cancel</span>
+                      </button>
+                    </div>
+                  } @else {
+                    <button
+                      type="button"
+                      class="action-btn"
+                      [attr.aria-label]="'Delete your message'"
+                      (click)="requestDelete(message)"
+                    >
+                      <mat-icon aria-hidden="true">delete_outline</mat-icon>
+                      <span>Delete</span>
+                    </button>
+                  }
+                }
+              </div>
+
+              @if (reactionPickerMessageId() === message.id && canInteract()) {
+                <div class="reaction-picker" role="toolbar" aria-label="Choose a reaction">
+                  @for (emoji of allowedEmojis; track emoji) {
+                    <button
+                      type="button"
+                      class="emoji-option"
+                      [disabled]="reactingMessageId() === message.id"
+                      [attr.aria-label]="'React with ' + emoji"
+                      (click)="toggleReaction(message, emoji)"
+                    >
+                      {{ emoji }}
+                    </button>
+                  }
+                </div>
+              }
+            }
           </article>
         }
       </div>
@@ -55,6 +173,22 @@
         <p class="state muted">You blocked this participant. Existing messages remain available, but you cannot send new messages.</p>
       } @else if (status() === 'accepted') {
         <form class="composer" (submit)="$event.preventDefault(); send()">
+          @if (replyingTo(); as target) {
+            <div class="reply-banner" role="status">
+              <div class="reply-banner-body">
+                <span class="reply-banner-label">Replying to {{ senderLabel(target.senderUid) }}</span>
+                <p class="reply-banner-text">{{ previewSnippet(target.text) }}</p>
+              </div>
+              <button
+                type="button"
+                class="reply-cancel-btn"
+                aria-label="Cancel reply"
+                (click)="cancelReply()"
+              >
+                <mat-icon aria-hidden="true">close</mat-icon>
+              </button>
+            </div>
+          }
           <label for="message-text">Your message</label>
           <textarea
             #composer
@@ -67,7 +201,7 @@
           <div class="composer-actions">
             <span class="muted">{{ text().length }}/2,000</span>
             <button class="send" mat-flat-button type="submit" [disabled]="sending() || !text().trim()">
-              {{ sending() ? 'Sending…' : 'Send message' }}
+              {{ sending() ? 'Sending…' : replyingTo() ? 'Send reply' : 'Send message' }}
             </button>
           </div>
           @if (sendError()) { <p class="error" role="alert">{{ sendError() }}</p> }
