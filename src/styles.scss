@@ -31,6 +31,13 @@ html {
     --openstay-warm-white: #0f1712;
     --openstay-charcoal: #f0f4f1;
     --openstay-muted: #9aa8a0;
+    --openstay-member-error: #ff999e;
+    --openstay-text-accent: #75cba0;
+    --openstay-link-visited: #a6caa7;
+    --openstay-link-hover: #b4e8cc;
+    --openstay-link-active: #f0f4f1;
+    --openstay-disabled-background: #263a2e;
+    --openstay-disabled-text: #a9beb0;
     --openstay-surface: #17241d;
     --openstay-border: rgba(240, 244, 241, 0.14);
     --openstay-card-shadow: 0 16px 48px rgba(0, 0, 0, 0.4);
@@ -102,6 +109,9 @@ a {
 ::selection {
   background: var(--openstay-lime);
   color: var(--openstay-charcoal);
+}
+html.dark ::selection {
+  color: var(--openstay-warm-white);
 }
 
 @media (prefers-reduced-motion: reduce) {

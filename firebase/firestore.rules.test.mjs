@@ -160,7 +160,13 @@ test('stay review records are author-private and only published projections are 
     where('subjectUid', '==', subjectUid),
   )));
   await assertFails(getDocs(collection(anon, 'publishedStayReviews')));
-  await assertSucceeds(getDoc(doc(anon, `profileReviewStats/${subjectUid}`)));
+  await assertFails(getDoc(doc(anon, `profileReviewStats/${subjectUid}`)));
+  await assertFails(getDoc(doc(author, `profileReviewStats/${subjectUid}`)));
+  await assertFails(getDocs(collection(author, 'profileReviewStats')));
+  await assertFails(updateDoc(doc(author, `profileReviewStats/${subjectUid}`), {
+    reviewCount: 100,
+    ratingTotal: 500,
+  }));
   await assertFails(setDoc(doc(author, 'profileReviewStats/forged'), {
     uid: 'forged',
     reviewCount: 100,
@@ -1861,6 +1867,17 @@ test('moderation state is private and hosting restrictions protect direct client
     await assertFails(updateDoc(doc(hostDb, path), { role: 'SUPER_ADMIN', status: 'active' }));
     await assertFails(deleteDoc(doc(hostDb, path)));
   }
+  await assertFails(setDoc(doc(hostDb, `memberDiscoverySettings/${hostUid}-client`), {
+    uid: `${hostUid}-client`,
+    enabled: true,
+    visibility: { bio: true },
+  }));
+  await assertFails(setDoc(doc(hostDb, `publicMemberDiscovery/${hostUid}-client`), {
+    uid: `${hostUid}-client`,
+    optedIn: true,
+    displayName: 'Client-created projection',
+    username: 'forged_member',
+  }));
 
   await testEnv.withSecurityRulesDisabled(async (context) => {
     await setDoc(doc(context.firestore(), `userRestrictions/${hostUid}/items/${'f'.repeat(64)}`), {

@@ -79,8 +79,10 @@ export {
 } from './trust-safety/appeals.js';
 export {
   getMemberDiscoveryConsent,
+  getDiscoverableMemberProfile,
   searchDiscoverableMembers,
   setMemberDiscoveryConsent,
+  setMemberDiscoveryVisibility,
   syncMemberDiscoveryProjection,
   syncMemberDiscoveryRestrictions,
   syncMemberDiscoverySettings,

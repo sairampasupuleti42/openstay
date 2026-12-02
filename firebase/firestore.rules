@@ -682,24 +682,7 @@ service cloud.firestore {
     }
 
     match /profileReviewStats/{userId} {
-      function validReviewStats() {
-        return resource.data.keys().hasOnly([
-            'uid',
-            'reviewCount',
-            'ratingTotal',
-            'updatedAt'
-          ])
-          && resource.data.uid == userId
-          && resource.data.reviewCount is int
-          && resource.data.reviewCount >= 1
-          && resource.data.ratingTotal is int
-          && resource.data.ratingTotal >= resource.data.reviewCount
-          && resource.data.ratingTotal <= resource.data.reviewCount * 5
-          && resource.data.updatedAt is timestamp;
-      }
-
-      allow get: if validReviewStats();
-      allow list, create, update, delete: if false;
+      allow read, write: if false;
     }
 
     match /userBlocks/{ownerUid}/blocked/{targetUid} {

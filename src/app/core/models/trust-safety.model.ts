@@ -110,9 +110,42 @@ export interface DiscoverableMember {
   bio?: string;
   city?: string;
   country?: string;
-  roles: string[];
-  languages: string[];
-  interests: string[];
+  roles?: string[];
+  languages?: string[];
+  interests?: string[];
+}
+
+export type MemberDiscoveryVisibilityField =
+  | 'photoURL'
+  | 'bio'
+  | 'city'
+  | 'country'
+  | 'roles'
+  | 'languages'
+  | 'interests';
+
+export type MemberDiscoveryVisibility = Record<MemberDiscoveryVisibilityField, boolean>;
+
+export interface DiscoverableMemberProfile {
+  displayName: string;
+  username: string;
+  photoURL?: string;
+  bio?: string;
+  city?: string;
+  country?: string;
+  roles?: string[];
+  languages?: string[];
+  interests?: string[];
+}
+
+export interface MemberCredibilitySummary {
+  reviewCount: number;
+  averageRating: number | null;
+}
+
+export interface DiscoverableMemberProfileResponse {
+  profile: DiscoverableMemberProfile;
+  credibility: MemberCredibilitySummary;
 }
 
 export interface MemberDiscoveryFilters {

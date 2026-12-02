@@ -90,6 +90,14 @@ export const routes: Routes = [
       ),
   },
   {
+    path: 'community/:username',
+    canActivate: [authenticatedGuard],
+    loadComponent: () =>
+      import('./features/trust/member-profile-page.component').then(
+        (module) => module.MemberProfilePageComponent,
+      ),
+  },
+  {
     path: 'staff/trust/access',
     canActivate: [authenticatedGuard, staffAdministrationGuard],
     loadComponent: () =>

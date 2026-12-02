@@ -97,7 +97,7 @@
         </section>
       }
       @if (request.otherParticipantReviewStats; as stats) {
-        <p>Openstay rating: {{ stats.averageRating }} / 5 ({{ stats.reviewCount }} reviews)</p>
+        <app-completed-stay-credibility [summary]="stats" />
       }
       @if (request.otherParticipantReviews.length > 0) {
         <section aria-labelledby="participant-reviews-heading">

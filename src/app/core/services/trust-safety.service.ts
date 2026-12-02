@@ -6,6 +6,9 @@ import {
   MemberDiscoveryFilters,
   MemberDiscoveryPage,
   AppealableDecision,
+  DiscoverableMemberProfileResponse,
+  MemberDiscoveryVisibility,
+  MemberDiscoveryVisibilityField,
   ModerationAppeal,
   ModerationAppealReviewSummary,
   ModerationAppealSummary,
@@ -156,8 +159,15 @@ export class TrustSafetyService {
     return this.call('setMemberDiscoveryConsent', { enabled, idempotencyKey });
   }
 
-  getDiscoveryConsent(): Promise<{ enabled: boolean }> {
+  getDiscoveryConsent(): Promise<{ enabled: boolean; visibility: MemberDiscoveryVisibility }> {
     return this.call('getMemberDiscoveryConsent', {});
+  }
+
+  setDiscoveryVisibility(
+    field: MemberDiscoveryVisibilityField,
+    visible: boolean,
+  ): Promise<{ visibility: MemberDiscoveryVisibility }> {
+    return this.call('setMemberDiscoveryVisibility', { field, visible });
   }
 
   searchMembers(
@@ -166,6 +176,10 @@ export class TrustSafetyService {
     cursor: string | null,
   ): Promise<MemberDiscoveryPage> {
     return this.call('searchDiscoverableMembers', { filters, pageSize, cursor });
+  }
+
+  getMemberProfile(username: string): Promise<DiscoverableMemberProfileResponse | null> {
+    return this.call('getDiscoverableMemberProfile', { username });
   }
 
   errorMessage(error: unknown): string {

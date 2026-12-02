@@ -1,10 +1,12 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.syncMemberDiscoverySettings = exports.syncMemberDiscoveryRestrictions = exports.syncMemberDiscoveryProjection = exports.searchDiscoverableMembers = exports.getMemberDiscoveryConsent = exports.setMemberDiscoveryConsent = void 0;
+exports.syncMemberDiscoverySettings = exports.syncMemberDiscoveryRestrictions = exports.syncMemberDiscoveryProjection = exports.getDiscoverableMemberProfile = exports.searchDiscoverableMembers = exports.setMemberDiscoveryVisibility = exports.getMemberDiscoveryConsent = exports.setMemberDiscoveryConsent = void 0;
 exports.updateDiscoveryConsent = updateDiscoveryConsent;
 exports.readDiscoveryConsent = readDiscoveryConsent;
+exports.updateDiscoveryVisibility = updateDiscoveryVisibility;
 exports.syncProjection = syncProjection;
 exports.searchMembers = searchMembers;
+exports.readDiscoverableMemberProfile = readDiscoverableMemberProfile;
 const node_crypto_1 = require("node:crypto");
 const firestore_1 = require("firebase-admin/firestore");
 const firestore_2 = require("firebase-functions/v2/firestore");
@@ -22,9 +24,31 @@ const pageSizeMax = 20;
 const scanLimit = 100;
 const idempotencyPattern = /^[A-Za-z0-9_-]{16,128}$/;
 const roles = ['traveller', 'host'];
+const discoveryFields = [
+    'photoURL',
+    'bio',
+    'city',
+    'country',
+    'roles',
+    'languages',
+    'interests',
+];
+const defaultVisibility = {
+    photoURL: true,
+    bio: true,
+    city: true,
+    country: true,
+    roles: true,
+    languages: true,
+    interests: true,
+};
+const profileLookupLimit = 60;
+const profileLookupWindowMs = 60 * 60 * 1000;
 exports.setMemberDiscoveryConsent = (0, https_1.onCall)(callableOptions, (request) => updateDiscoveryConsent(request, (0, firestore_1.getFirestore)()));
 exports.getMemberDiscoveryConsent = (0, https_1.onCall)(callableOptions, (request) => readDiscoveryConsent(request, (0, firestore_1.getFirestore)()));
+exports.setMemberDiscoveryVisibility = (0, https_1.onCall)(callableOptions, (request) => updateDiscoveryVisibility(request, (0, firestore_1.getFirestore)()));
 exports.searchDiscoverableMembers = (0, https_1.onCall)(callableOptions, (request) => searchMembers(request, (0, firestore_1.getFirestore)()));
+exports.getDiscoverableMemberProfile = (0, https_1.onCall)(callableOptions, (request) => readDiscoverableMemberProfile(request, (0, firestore_1.getFirestore)()));
 exports.syncMemberDiscoveryProjection = (0, firestore_2.onDocumentWritten)({ document: 'users/{uid}', region: 'us-central1' }, (event) => syncProjection((0, firestore_1.getFirestore)(), event.params['uid']));
 exports.syncMemberDiscoveryRestrictions = (0, firestore_2.onDocumentWritten)({ document: 'userRestrictions/{uid}', region: 'us-central1' }, (event) => syncProjection((0, firestore_1.getFirestore)(), event.params['uid']));
 exports.syncMemberDiscoverySettings = (0, firestore_2.onDocumentWritten)({ document: 'memberDiscoverySettings/{uid}', region: 'us-central1' }, (event) => syncProjection((0, firestore_1.getFirestore)(), event.params['uid']));
@@ -46,6 +70,11 @@ function inputObject(data, fields) {
 }
 function digest(value) {
     return (0, node_crypto_1.createHash)('sha256').update(value).digest('hex');
+}
+function isLookupTimestampArray(value) {
+    return Array.isArray(value)
+        && value.length <= profileLookupLimit
+        && value.every((timestamp) => timestamp instanceof firestore_1.Timestamp);
 }
 async function updateDiscoveryConsent(request, db) {
     const uid = caller(request);
@@ -82,7 +111,7 @@ async function updateDiscoveryConsent(request, db) {
         const now = firestore_1.Timestamp.now();
         const profile = user.data() ?? {};
         if (enabled) {
-            const projection = createPublicProjection(uid, profile, now);
+            const projection = createPublicProjection(uid, profile, now, discoveryVisibility(settings.data()));
             if (!projection) {
                 throw new https_1.HttpsError('failed-precondition', 'Update your public profile before opting in.');
             }
@@ -94,10 +123,11 @@ async function updateDiscoveryConsent(request, db) {
         transaction.set(settingsRef, {
             uid,
             enabled,
+            visibility: discoveryVisibility(settings.data()),
             consentedAt: enabled ? now : settings.data()?.['consentedAt'] ?? null,
             revokedAt: enabled ? null : now,
             updatedAt: now,
-        });
+        }, { merge: true });
         transaction.create(eventRef, {
             eventId: operationId,
             uid,
@@ -116,9 +146,60 @@ async function updateDiscoveryConsent(request, db) {
 async function readDiscoveryConsent(request, db) {
     const uid = caller(request);
     const snapshot = await db.doc(`memberDiscoverySettings/${uid}`).get();
-    return { enabled: snapshot.data()?.['enabled'] === true };
+    return {
+        enabled: snapshot.data()?.['enabled'] === true,
+        visibility: discoveryVisibility(snapshot.data()),
+    };
 }
-function createPublicProjection(uid, profile, now) {
+async function updateDiscoveryVisibility(request, db) {
+    const uid = caller(request);
+    const input = inputObject(request.data, ['field', 'visible']);
+    const field = input['field'];
+    const visible = input['visible'];
+    if (typeof field !== 'string'
+        || !discoveryFields.includes(field)
+        || typeof visible !== 'boolean') {
+        throw new https_1.HttpsError('invalid-argument', 'The profile visibility setting is invalid.');
+    }
+    const userRef = db.doc(`users/${uid}`);
+    const settingsRef = db.doc(`memberDiscoverySettings/${uid}`);
+    const restrictionRef = db.doc(`userRestrictions/${uid}`);
+    const projectionRef = db.doc(`publicMemberDiscovery/${uid}`);
+    return db.runTransaction(async (transaction) => {
+        const [user, settings, restriction] = await Promise.all([
+            transaction.get(userRef),
+            transaction.get(settingsRef),
+            transaction.get(restrictionRef),
+        ]);
+        if (!user.exists || user.data()?.['accountStatus'] === 'deleted') {
+            throw new https_1.HttpsError('failed-precondition', 'This account cannot manage discovery settings.');
+        }
+        const visibility = {
+            ...discoveryVisibility(settings.data()),
+            [field]: visible,
+        };
+        const now = firestore_1.Timestamp.now();
+        const settingsData = {
+            uid,
+            visibility,
+            updatedAt: now,
+        };
+        transaction.set(settingsRef, settingsData, { merge: true });
+        const active = settings.data()?.['enabled'] === true
+            && user.data()?.['accountStatus'] === 'active'
+            && !(0, policy_js_1.summaryHasActiveRestriction)(restriction.data(), uid, 'FULL_ACCOUNT')
+            && !(0, policy_js_1.summaryHasActiveRestriction)(restriction.data(), uid, 'DISCOVERY');
+        const projection = active && user.data()
+            ? createPublicProjection(uid, user.data(), now, visibility)
+            : null;
+        if (projection)
+            transaction.set(projectionRef, projection);
+        else
+            transaction.delete(projectionRef);
+        return { visibility };
+    });
+}
+function createPublicProjection(uid, profile, now, visibility = defaultVisibility) {
     if (profile['uid'] !== uid || profile['accountStatus'] !== 'active'
         || typeof profile['displayName'] !== 'string'
         || !(0, public_listings_js_1.isSafePublicText)(profile['displayName'])
@@ -139,15 +220,32 @@ function createPublicProjection(uid, profile, now) {
         optedIn: true,
         displayName: profile['displayName'].trim(),
         username: profile['username'],
-        ...(safeOptionalText(profile['photoURL'], 2048) ? { photoURL: profile['photoURL'] } : {}),
-        ...(safeOptionalText(profile['bio'], 500) ? { bio: profile['bio'].trim() } : {}),
-        ...(safeOptionalText(profile['city'], 100) ? { city: profile['city'].trim() } : {}),
-        ...(safeOptionalText(profile['country'], 100) ? { country: profile['country'].trim() } : {}),
-        roles: safeRoles,
-        languages: safeLanguages,
-        interests: safeInterests,
+        ...(visibility.photoURL && safeOptionalText(profile['photoURL'], 2048)
+            ? { photoURL: profile['photoURL'] }
+            : {}),
+        ...(visibility.bio && safeOptionalText(profile['bio'], 500)
+            ? { bio: profile['bio'].trim() }
+            : {}),
+        ...(visibility.city && safeOptionalText(profile['city'], 100)
+            ? { city: profile['city'].trim() }
+            : {}),
+        ...(visibility.country && safeOptionalText(profile['country'], 100)
+            ? { country: profile['country'].trim() }
+            : {}),
+        ...(visibility.roles ? { roles: safeRoles } : {}),
+        ...(visibility.languages ? { languages: safeLanguages } : {}),
+        ...(visibility.interests ? { interests: safeInterests } : {}),
         updatedAt: now,
     };
+}
+function discoveryVisibility(settings) {
+    const raw = settings?.['visibility'];
+    if (raw === undefined)
+        return { ...defaultVisibility };
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        return Object.fromEntries(discoveryFields.map((field) => [field, false]));
+    }
+    return Object.fromEntries(discoveryFields.map((field) => [field, raw[field] === true]));
 }
 function safeOptionalText(value, maxLength) {
     return typeof value === 'string'
@@ -176,7 +274,7 @@ async function syncProjection(db, uid) {
             && !(0, policy_js_1.summaryHasActiveRestriction)(restrictionSummary.data(), uid, 'FULL_ACCOUNT')
             && !(0, policy_js_1.summaryHasActiveRestriction)(restrictionSummary.data(), uid, 'DISCOVERY');
         const projection = active && user.data()
-            ? createPublicProjection(uid, user.data(), firestore_1.Timestamp.now())
+            ? createPublicProjection(uid, user.data(), firestore_1.Timestamp.now(), discoveryVisibility(settings.data()))
             : null;
         if (projection)
             transaction.set(projectionRef, projection);
@@ -265,24 +363,37 @@ async function searchMembers(request, db) {
                 const block = await (0, blocking_js_1.readBlockRelationship)(transaction, db, uid, candidateUid);
                 const index = candidateUids.indexOf(candidateUid);
                 const user = userSnapshots[index].data();
+                const indexedProfile = docs.find((doc) => doc.id === candidateUid)?.data();
+                const currentProfile = user
+                    ? createPublicProjection(candidateUid, user, firestore_1.Timestamp.now(), discoveryVisibility(settingSnapshots[index]?.data()))
+                    : null;
                 const restriction = restrictionSnapshots[index].data();
                 return {
                     uid: candidateUid,
                     blocked: block.blocked,
+                    profile: currentProfile,
+                    cursorUsername: indexedProfile?.['username'],
                     eligible: user?.['accountStatus'] === 'active'
                         && settingSnapshots[index]?.data()?.['enabled'] === true
                         && !(0, policy_js_1.summaryHasActiveRestriction)(restriction, candidateUid, 'FULL_ACCOUNT')
-                        && !(0, policy_js_1.summaryHasActiveRestriction)(restriction, candidateUid, 'DISCOVERY'),
+                        && !(0, policy_js_1.summaryHasActiveRestriction)(restriction, candidateUid, 'DISCOVERY')
+                        && currentProfile !== null
+                        && currentProfile?.['username'] === indexedProfile?.['username']
+                        && matchesSearchFilters(currentProfile, filters),
                 };
             }));
             const eligibilityByUid = new Map(eligibilities.map((item) => [item.uid, item]));
-            return docs.map((doc) => ({
-                profile: doc.data(),
-                eligible: doc.id !== uid
-                    && eligibilityByUid.get(doc.id)?.eligible === true
-                    && eligibilityByUid.get(doc.id)?.blocked === false,
-                id: doc.id,
-            }));
+            return docs.map((doc) => {
+                const eligibility = eligibilityByUid.get(doc.id);
+                return {
+                    profile: eligibility?.profile,
+                    cursorUsername: doc.data()['username'],
+                    eligible: doc.id !== uid
+                        && eligibility?.eligible === true
+                        && eligibility.blocked === false,
+                    id: doc.id,
+                };
+            });
         });
         if (page.length === 0)
             break;
@@ -290,10 +401,10 @@ async function searchMembers(request, db) {
         for (const entry of page) {
             const entryCursor = {
                 uid: entry.id,
-                username: entry.profile['username'],
+                username: entry.cursorUsername,
             };
             currentCursor = entryCursor;
-            if (entry.eligible) {
+            if (entry.eligible && entry.profile) {
                 if (items.length === pageSize) {
                     hasMore = true;
                     foundMoreEligible = true;
@@ -307,9 +418,13 @@ async function searchMembers(request, db) {
                     ...(entry.profile['bio'] ? { bio: entry.profile['bio'] } : {}),
                     ...(entry.profile['city'] ? { city: entry.profile['city'] } : {}),
                     ...(entry.profile['country'] ? { country: entry.profile['country'] } : {}),
-                    roles: entry.profile['roles'],
-                    languages: entry.profile['languages'],
-                    interests: entry.profile['interests'],
+                    ...(Array.isArray(entry.profile['roles']) ? { roles: entry.profile['roles'] } : {}),
+                    ...(Array.isArray(entry.profile['languages'])
+                        ? { languages: entry.profile['languages'] }
+                        : {}),
+                    ...(Array.isArray(entry.profile['interests'])
+                        ? { interests: entry.profile['interests'] }
+                        : {}),
                 });
                 returnedCursor = entryCursor;
             }
@@ -329,6 +444,119 @@ async function searchMembers(request, db) {
         nextCursor: hasMore && nextCursor
             ? Buffer.from(JSON.stringify(nextCursor)).toString('base64url')
             : null,
+    };
+}
+function matchesSearchFilters(profile, filters) {
+    return profile !== null
+        && (!filters.city || profile['city'] === filters.city)
+        && (!filters.country || profile['country'] === filters.country)
+        && (!filters.role
+            || (Array.isArray(profile['roles']) && profile['roles'].includes(filters.role)));
+}
+async function readDiscoverableMemberProfile(request, db) {
+    const uid = caller(request);
+    const input = inputObject(request.data, ['username']);
+    const rawUsername = input['username'];
+    if (typeof rawUsername !== 'string') {
+        throw new https_1.HttpsError('invalid-argument', 'The profile username is invalid.');
+    }
+    const username = rawUsername.trim().toLowerCase();
+    if (!/^[a-z0-9_]{3,20}$/.test(username)) {
+        throw new https_1.HttpsError('invalid-argument', 'The profile username is invalid.');
+    }
+    const settingsRef = db.doc(`memberDiscoverySettings/${uid}`);
+    const windowMs = profileLookupWindowMs;
+    const result = await db.runTransaction(async (transaction) => {
+        await (0, policy_js_1.assertEligible)(transaction, db, uid, 'DISCOVERY');
+        const callerSettingsSnapshot = await transaction.get(settingsRef);
+        const callerSettings = callerSettingsSnapshot.data();
+        const now = firestore_1.Timestamp.now();
+        const storedLookups = callerSettings?.['profileLookupTimestamps'];
+        if (storedLookups !== undefined && !isLookupTimestampArray(storedLookups)) {
+            throw new https_1.HttpsError('failed-precondition', 'Profile lookup limits require attention.');
+        }
+        const lookupTimestamps = isLookupTimestampArray(storedLookups) ? storedLookups : [];
+        if (lookupTimestamps.some((timestamp) => timestamp.toMillis() > now.toMillis())) {
+            throw new https_1.HttpsError('failed-precondition', 'Profile lookup limits require attention.');
+        }
+        const recentLookups = lookupTimestamps.filter((timestamp) => now.toMillis() - timestamp.toMillis() < windowMs);
+        if (recentLookups.length >= profileLookupLimit) {
+            throw new https_1.HttpsError('resource-exhausted', 'Too many profile lookups. Try again later.');
+        }
+        const matches = await transaction.get(db.collection('publicMemberDiscovery')
+            .where('optedIn', '==', true)
+            .where('username', '==', username)
+            .limit(2));
+        const projectionDoc = matches.size === 1 ? matches.docs[0] : undefined;
+        let response = null;
+        if (projectionDoc) {
+            const targetUid = projectionDoc.id;
+            const [target, targetSettings, targetRestrictions, reviewStats] = await Promise.all([
+                transaction.get(db.doc(`users/${targetUid}`)),
+                transaction.get(db.doc(`memberDiscoverySettings/${targetUid}`)),
+                transaction.get(db.doc(`userRestrictions/${targetUid}`)),
+                transaction.get(db.doc(`profileReviewStats/${targetUid}`)),
+            ]);
+            const block = await (0, blocking_js_1.readBlockRelationship)(transaction, db, uid, targetUid);
+            const targetProfile = target.data();
+            const visibility = discoveryVisibility(targetSettings.data());
+            const targetProjection = targetProfile
+                ? createPublicProjection(targetUid, targetProfile, now, visibility)
+                : null;
+            const eligible = targetSettings.data()?.['enabled'] === true
+                && targetProfile?.['accountStatus'] === 'active'
+                && !(0, policy_js_1.summaryHasActiveRestriction)(targetRestrictions.data(), targetUid, 'FULL_ACCOUNT')
+                && !(0, policy_js_1.summaryHasActiveRestriction)(targetRestrictions.data(), targetUid, 'DISCOVERY')
+                && !block.blocked
+                && projectionDoc.data()?.['uid'] === targetUid
+                && projectionDoc.data()?.['username'] === username
+                && targetProfile?.['username'] === username
+                && targetProjection !== null;
+            if (eligible && targetProjection) {
+                const credibility = publicReviewStats(reviewStats.data(), targetUid);
+                response = {
+                    profile: {
+                        displayName: targetProjection['displayName'],
+                        username: targetProjection['username'],
+                        ...(targetProjection['photoURL'] ? { photoURL: targetProjection['photoURL'] } : {}),
+                        ...(targetProjection['bio'] ? { bio: targetProjection['bio'] } : {}),
+                        ...(targetProjection['city'] ? { city: targetProjection['city'] } : {}),
+                        ...(targetProjection['country'] ? { country: targetProjection['country'] } : {}),
+                        ...(Array.isArray(targetProjection['roles'])
+                            ? { roles: targetProjection['roles'] }
+                            : {}),
+                        ...(Array.isArray(targetProjection['languages'])
+                            ? { languages: targetProjection['languages'] }
+                            : {}),
+                        ...(Array.isArray(targetProjection['interests'])
+                            ? { interests: targetProjection['interests'] }
+                            : {}),
+                    },
+                    credibility,
+                };
+            }
+        }
+        transaction.set(settingsRef, {
+            profileLookupTimestamps: [...recentLookups, now],
+            updatedAt: now,
+        }, { merge: true });
+        return response;
+    });
+    return result;
+}
+function publicReviewStats(data, uid) {
+    if (!data)
+        return { reviewCount: 0, averageRating: null };
+    const reviewCount = data['reviewCount'];
+    const ratingTotal = data['ratingTotal'];
+    if (data['uid'] !== uid || !Number.isInteger(reviewCount) || reviewCount < 1
+        || !Number.isInteger(ratingTotal) || ratingTotal < reviewCount
+        || ratingTotal > reviewCount * 5) {
+        throw new https_1.HttpsError('failed-precondition', 'The profile credibility summary requires attention.');
+    }
+    return {
+        reviewCount,
+        averageRating: Math.round((ratingTotal / reviewCount) * 10) / 10,
     };
 }
 function buildMemberQuery(db, filters, pageSize, cursor) {
