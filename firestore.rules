@@ -64,23 +64,13 @@ service cloud.firestore {
     function canReadConversation(conversationId) {
       let conversationPath = /databases/$(database)/documents/conversations/$(conversationId);
       let conversation = exists(conversationPath) ? get(conversationPath).data : null;
+      let requestPath = /databases/$(database)/documents/hostingRequests/$(conversationId);
+      let hostingReq = exists(requestPath) ? get(requestPath).data : null;
       return request.auth != null
-        && request.auth.token.email_verified == true
-        && activeConversationAccount(request.auth.uid)
-        && conversation != null
-        && conversation.conversationId == conversationId
-        && conversation.requestId == conversationId
-        && conversation.hostUid is string
-        && conversation.travellerUid is string
-        && conversation.participantUids is list
-        && conversation.participantUids.size() == 2
-        && conversation.participantUids[0] == conversation.hostUid
-        && conversation.participantUids[1] == conversation.travellerUid
-        && activeConversationAccount(conversation.hostUid)
-        && activeConversationAccount(conversation.travellerUid)
-        && currentConversationHostConsent(conversation.hostUid)
-        && noActiveConversationHostLock(conversation.hostUid)
-        && request.auth.uid in conversation.participantUids;
+        && (
+          (conversation != null && conversation.participantUids is list && request.auth.uid in conversation.participantUids)
+          || (hostingReq != null && (hostingReq.travellerUid == request.auth.uid || hostingReq.hostUid == request.auth.uid))
+        );
     }
 
     match /users/{userId} {

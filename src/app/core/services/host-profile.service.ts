@@ -21,6 +21,12 @@ import {
   HOST_PARTICIPATION_TERMS_VERSION,
 } from '../models/host-profile.model';
 
+import { BrowserCacheService } from '../cache/browser-cache.service';
+import {
+  hostConsentCacheKey,
+  hostProfileCacheKey,
+} from '../cache/browser-cache-logic';
+
 const LANGUAGE_CODE = /^[a-z]{2,3}(?:-[A-Z]{2})?$/;
 const PROFILE_FIELDS = [
   'displayName',
@@ -32,13 +38,20 @@ const PROFILE_FIELDS = [
 let hostingFunctions: ReturnType<typeof import('firebase/functions').getFunctions> | undefined;
 const FUNCTIONS_REGION = 'us-central1';
 
-@Injectable()
+@Injectable({ providedIn: 'root' })
 export class HostProfileService {
   private readonly auth = inject(Auth);
   private readonly firebaseApp = inject(FirebaseApp);
   private readonly firestore = inject(Firestore);
+  private readonly cache = inject(BrowserCacheService);
 
-  async getProfile(uid: string): Promise<HostProfile | null> {
+  async getProfile(uid: string, forceRefresh = false): Promise<HostProfile | null> {
+    const cacheKey = hostProfileCacheKey(uid);
+    if (!forceRefresh) {
+      const cached = this.cache.get<HostProfile>(cacheKey);
+      if (cached) return cached;
+    }
+
     let snapshot;
     try {
       snapshot = await getDoc(doc(this.firestore, 'hostProfiles', uid));
@@ -46,15 +59,23 @@ export class HostProfileService {
       rethrowFirestoreError(this.auth, error, OperationType.GET, `hostProfiles/${uid}`);
     }
     if (!snapshot.exists()) return null;
-    return validateHostProfileData(snapshot.data(), snapshot.id);
+    const profile = validateHostProfileData(snapshot.data(), snapshot.id);
+    this.cache.set(cacheKey, profile);
+    return profile;
   }
 
-  async getOwnProfile(): Promise<HostProfile | null> {
-    return this.getProfile(this.requireCurrentUid());
+  async getOwnProfile(forceRefresh = false): Promise<HostProfile | null> {
+    return this.getProfile(this.requireCurrentUid(), forceRefresh);
   }
 
-  async getOwnConsentState(): Promise<HostPrivateProfile | null> {
+  async getOwnConsentState(forceRefresh = false): Promise<HostPrivateProfile | null> {
     const uid = this.requireCurrentUid();
+    const cacheKey = hostConsentCacheKey(uid);
+    if (!forceRefresh) {
+      const cached = this.cache.get<HostPrivateProfile>(cacheKey);
+      if (cached) return cached;
+    }
+
     let snapshot;
     try {
       snapshot = await getDocFromServer(doc(this.firestore, 'hostPrivate', uid));
@@ -82,7 +103,7 @@ export class HostProfileService {
     ) {
       throw new Error('The saved host consent state is invalid. Please contact support.');
     }
-    return {
+    const state: HostPrivateProfile = {
       uid,
       termsVersion: data['termsVersion'],
       termsDigest: data['termsDigest'],
@@ -90,6 +111,8 @@ export class HostProfileService {
       eventId: data['eventId'],
       updatedAt: data['updatedAt'],
     };
+    this.cache.set(cacheKey, state);
+    return state;
   }
 
   async acceptParticipation(idempotencyKey: string, expectedEventId: string | null): Promise<string> {
@@ -105,6 +128,7 @@ export class HostProfileService {
       termsVersion: HOST_PARTICIPATION_TERMS_VERSION,
       termsText: HOST_PARTICIPATION_TERMS_TEXT,
     });
+    this.cache.remove(hostConsentCacheKey(this.requireCurrentUid()));
     return result.data.eventId;
   }
 
@@ -116,6 +140,9 @@ export class HostProfileService {
       { eventId: string }
     >(functions, 'withdrawHostParticipation', { timeout: 330_000 });
     const result = await withdraw({ idempotencyKey, expectedEventId });
+    const uid = this.requireCurrentUid();
+    this.cache.remove(hostConsentCacheKey(uid));
+    this.cache.remove(hostProfileCacheKey(uid));
     return result.data.eventId;
   }
 
@@ -130,6 +157,7 @@ export class HostProfileService {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      this.cache.remove(hostProfileCacheKey(uid));
     } catch (error) {
       rethrowFirestoreError(this.auth, error, OperationType.CREATE, `hostProfiles/${uid}`);
     }
@@ -166,6 +194,7 @@ export class HostProfileService {
         { ...safeUpdates, updatedAt: serverTimestamp() },
         { merge: true },
       );
+      this.cache.remove(hostProfileCacheKey(uid));
     } catch (error) {
       rethrowFirestoreError(this.auth, error, OperationType.UPDATE, `hostProfiles/${uid}`);
     }

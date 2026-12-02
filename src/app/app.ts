@@ -139,7 +139,7 @@ export class App {
 
     if (!prompt) {
       this.installMessage =
-        'Use your browser’s Share menu and choose “Add to Home Screen” on iPhone, or choose “Install app” from your browser menu.';
+        'Openstay is a Progressive Web App. Save it directly to your device home screen or app shelf from your browser menu (e.g. “Add to Home Screen” or “Install app”) for instant offline access—no app store download required!';
       return;
     }
 
@@ -147,12 +147,12 @@ export class App {
     try {
       await prompt.prompt();
       const { outcome } = await prompt.userChoice;
-      if (outcome === 'accepted') this.installMessage = 'Openstay is being installed.';
+      if (outcome === 'accepted') this.installMessage = 'Openstay is being installed and added to your device home screen.';
       else this.installMessage = 'Installation was canceled.';
     } catch (error) {
       console.error('Could not open the Openstay installation prompt.', error);
       this.installMessage =
-        'Openstay could not be installed. Try the install option in your browser menu.';
+        'Openstay could not be installed automatically. Use your browser menu to select “Add to Home Screen” or “Install app”.';
     }
   }
 
