@@ -26,6 +26,8 @@ const retainedCollections = [
     'auditLogs',
     'staffRoleOperations',
     'legalHoldOperations',
+    'communityPostOperations',
+    'communityRateLimits',
 ];
 exports.setModerationCaseLegalHold = (0, https_1.onCall)(retentionCallableOptions, (request) => updateCaseLegalHold(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.purgeExpiredTrustSafetyRecords = (0, scheduler_1.onSchedule)({ schedule: 'every 24 hours', timeZone: 'UTC', region: 'us-central1' }, async () => {

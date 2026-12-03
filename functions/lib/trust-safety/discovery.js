@@ -12,6 +12,7 @@ const firestore_1 = require("firebase-admin/firestore");
 const firestore_2 = require("firebase-functions/v2/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
+const firestore_db_js_1 = require("../firestore-db.js");
 const blocking_js_1 = require("../trust/blocking.js");
 const public_listings_js_1 = require("../hosting/public-listings.js");
 const policy_js_1 = require("./policy.js");
@@ -44,14 +45,14 @@ const defaultVisibility = {
 };
 const profileLookupLimit = 60;
 const profileLookupWindowMs = 60 * 60 * 1000;
-exports.setMemberDiscoveryConsent = (0, https_1.onCall)(callableOptions, (request) => updateDiscoveryConsent(request, (0, firestore_1.getFirestore)()));
-exports.getMemberDiscoveryConsent = (0, https_1.onCall)(callableOptions, (request) => readDiscoveryConsent(request, (0, firestore_1.getFirestore)()));
-exports.setMemberDiscoveryVisibility = (0, https_1.onCall)(callableOptions, (request) => updateDiscoveryVisibility(request, (0, firestore_1.getFirestore)()));
-exports.searchDiscoverableMembers = (0, https_1.onCall)(callableOptions, (request) => searchMembers(request, (0, firestore_1.getFirestore)()));
-exports.getDiscoverableMemberProfile = (0, https_1.onCall)(callableOptions, (request) => readDiscoverableMemberProfile(request, (0, firestore_1.getFirestore)()));
-exports.syncMemberDiscoveryProjection = (0, firestore_2.onDocumentWritten)({ document: 'users/{uid}', region: 'us-central1' }, (event) => syncProjection((0, firestore_1.getFirestore)(), event.params['uid']));
-exports.syncMemberDiscoveryRestrictions = (0, firestore_2.onDocumentWritten)({ document: 'userRestrictions/{uid}', region: 'us-central1' }, (event) => syncProjection((0, firestore_1.getFirestore)(), event.params['uid']));
-exports.syncMemberDiscoverySettings = (0, firestore_2.onDocumentWritten)({ document: 'memberDiscoverySettings/{uid}', region: 'us-central1' }, (event) => syncProjection((0, firestore_1.getFirestore)(), event.params['uid']));
+exports.setMemberDiscoveryConsent = (0, https_1.onCall)(callableOptions, (request) => updateDiscoveryConsent(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.getMemberDiscoveryConsent = (0, https_1.onCall)(callableOptions, (request) => readDiscoveryConsent(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.setMemberDiscoveryVisibility = (0, https_1.onCall)(callableOptions, (request) => updateDiscoveryVisibility(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.searchDiscoverableMembers = (0, https_1.onCall)(callableOptions, (request) => searchMembers(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.getDiscoverableMemberProfile = (0, https_1.onCall)(callableOptions, (request) => readDiscoverableMemberProfile(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.syncMemberDiscoveryProjection = (0, firestore_2.onDocumentWritten)({ document: 'users/{uid}', database: firestore_db_js_1.TARGET_FIRESTORE_DATABASE_ID, region: 'us-central1' }, (event) => syncProjection((0, firestore_db_js_1.getTargetFirestore)(), event.params['uid']));
+exports.syncMemberDiscoveryRestrictions = (0, firestore_2.onDocumentWritten)({ document: 'userRestrictions/{uid}', database: firestore_db_js_1.TARGET_FIRESTORE_DATABASE_ID, region: 'us-central1' }, (event) => syncProjection((0, firestore_db_js_1.getTargetFirestore)(), event.params['uid']));
+exports.syncMemberDiscoverySettings = (0, firestore_2.onDocumentWritten)({ document: 'memberDiscoverySettings/{uid}', database: firestore_db_js_1.TARGET_FIRESTORE_DATABASE_ID, region: 'us-central1' }, (event) => syncProjection((0, firestore_db_js_1.getTargetFirestore)(), event.params['uid']));
 function caller(request) {
     const uid = request.auth?.uid;
     if (!uid)

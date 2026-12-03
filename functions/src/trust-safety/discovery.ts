@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { FieldPath, getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { FieldPath, Timestamp } from 'firebase-admin/firestore';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import {
   CallableRequest,
@@ -7,6 +7,7 @@ import {
   onCall,
 } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { getTargetFirestore, TARGET_FIRESTORE_DATABASE_ID } from '../firestore-db.js';
 import { readBlockRelationship } from '../trust/blocking.js';
 import { isSafePublicText } from '../hosting/public-listings.js';
 import {
@@ -48,26 +49,26 @@ const profileLookupLimit = 60;
 const profileLookupWindowMs = 60 * 60 * 1000;
 
 export const setMemberDiscoveryConsent = onCall(callableOptions, (request) =>
-  updateDiscoveryConsent(request, getFirestore()));
+  updateDiscoveryConsent(request, getTargetFirestore()));
 export const getMemberDiscoveryConsent = onCall(callableOptions, (request) =>
-  readDiscoveryConsent(request, getFirestore()));
+  readDiscoveryConsent(request, getTargetFirestore()));
 export const setMemberDiscoveryVisibility = onCall(callableOptions, (request) =>
-  updateDiscoveryVisibility(request, getFirestore()));
+  updateDiscoveryVisibility(request, getTargetFirestore()));
 export const searchDiscoverableMembers = onCall(callableOptions, (request) =>
-  searchMembers(request, getFirestore()));
+  searchMembers(request, getTargetFirestore()));
 export const getDiscoverableMemberProfile = onCall(callableOptions, (request) =>
-  readDiscoverableMemberProfile(request, getFirestore()));
+  readDiscoverableMemberProfile(request, getTargetFirestore()));
 export const syncMemberDiscoveryProjection = onDocumentWritten(
-  { document: 'users/{uid}', region: 'us-central1' },
-  (event) => syncProjection(getFirestore(), event.params['uid']),
+  { document: 'users/{uid}', database: TARGET_FIRESTORE_DATABASE_ID, region: 'us-central1' },
+  (event) => syncProjection(getTargetFirestore(), event.params['uid']),
 );
 export const syncMemberDiscoveryRestrictions = onDocumentWritten(
-  { document: 'userRestrictions/{uid}', region: 'us-central1' },
-  (event) => syncProjection(getFirestore(), event.params['uid']),
+  { document: 'userRestrictions/{uid}', database: TARGET_FIRESTORE_DATABASE_ID, region: 'us-central1' },
+  (event) => syncProjection(getTargetFirestore(), event.params['uid']),
 );
 export const syncMemberDiscoverySettings = onDocumentWritten(
-  { document: 'memberDiscoverySettings/{uid}', region: 'us-central1' },
-  (event) => syncProjection(getFirestore(), event.params['uid']),
+  { document: 'memberDiscoverySettings/{uid}', database: TARGET_FIRESTORE_DATABASE_ID, region: 'us-central1' },
+  (event) => syncProjection(getTargetFirestore(), event.params['uid']),
 );
 
 function caller(request: CallableRequest<unknown>): string {

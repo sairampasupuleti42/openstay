@@ -12,6 +12,7 @@ const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
 const firestore_db_js_1 = require("../firestore-db.js");
+const eligibility_js_1 = require("../community/eligibility.js");
 const policy_js_1 = require("./policy.js");
 exports.REPORT_CATEGORIES = [
     'SAFETY',
@@ -27,6 +28,7 @@ exports.REPORT_TARGET_TYPES = [
     'hostingRequest',
     'conversationMessage',
     'stayReview',
+    'communityPost',
 ];
 const callableOptions = {
     region: 'us-central1',
@@ -320,6 +322,27 @@ async function resolveReportTarget(transaction, db, reporterUid, targetType, tar
             ? data['travellerUid']
             : data['hostUid'];
         return typeof targetUid === 'string' ? { targetUid } : null;
+    }
+    if (targetType === 'communityPost') {
+        if (!idPattern.test(targetId))
+            return null;
+        await (0, policy_js_1.assertEligible)(transaction, db, reporterUid, 'FULL_ACCOUNT');
+        const post = await transaction.get(db.doc(`communityPosts/${targetId}`));
+        const data = post.data();
+        if (!data || data['status'] !== 'published' || data['audience'] !== 'community'
+            || typeof data['authorUid'] !== 'string' || data['authorUid'] === reporterUid) {
+            return null;
+        }
+        const [author, authorRestrictions] = await Promise.all([
+            transaction.get(db.doc(`users/${data['authorUid']}`)),
+            transaction.get(db.doc(`userRestrictions/${data['authorUid']}`)),
+        ]);
+        if (author.data()?.['accountStatus'] !== 'active'
+            || (0, policy_js_1.summaryHasActiveRestriction)(authorRestrictions.data(), data['authorUid'], 'FULL_ACCOUNT')
+            || !(await (0, eligibility_js_1.hasVerifiedEmail)(data['authorUid']))) {
+            return null;
+        }
+        return { targetUid: data['authorUid'] };
     }
     if (!idPattern.test(targetId))
         return null;

@@ -2,7 +2,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   FieldPath,
   FieldValue,
-  getFirestore,
   Timestamp,
 } from 'firebase-admin/firestore';
 import {
@@ -11,6 +10,7 @@ import {
   onCall,
 } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { getTargetFirestore } from '../firestore-db.js';
 import { hasVerifiedEmail } from '../community/eligibility.js';
 import {
   assertEligible,
@@ -52,19 +52,19 @@ const reportRateWindowMs = 24 * 60 * 60 * 1000;
 const maxReportsPerWindow = 5;
 
 export const submitTrustReport = onCall(callableOptions, (request) =>
-  submitReport(request, getFirestore()));
+  submitReport(request, getTargetFirestore()));
 export const listMyTrustReports = onCall(callableOptions, (request) =>
-  listReporterReports(request, getFirestore()));
+  listReporterReports(request, getTargetFirestore()));
 export const listModerationCases = onCall(callableOptions, (request) =>
-  listCases(request, getFirestore()));
+  listCases(request, getTargetFirestore()));
 export const getModerationCase = onCall(callableOptions, (request) =>
-  getCase(request, getFirestore()));
+  getCase(request, getTargetFirestore()));
 export const updateModerationCase = onCall(callableOptions, (request) =>
-  updateCase(request, getFirestore()));
+  updateCase(request, getTargetFirestore()));
 export const addModerationCaseNote = onCall(callableOptions, (request) =>
-  addCaseNote(request, getFirestore()));
+  addCaseNote(request, getTargetFirestore()));
 export const getTrustSafetyAccess = onCall(callableOptions, (request) =>
-  getStaffAccess(request, getFirestore()));
+  getStaffAccess(request, getTargetFirestore()));
 
 function caller(request: CallableRequest<unknown>): string {
   const uid = request.auth?.uid;

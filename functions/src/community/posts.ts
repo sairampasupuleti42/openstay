@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
   Timestamp,
-  getFirestore,
 } from 'firebase-admin/firestore';
 import {
   CallableRequest,
@@ -9,6 +8,7 @@ import {
   onCall,
 } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { getTargetFirestore } from '../firestore-db.js';
 import { isSafePublicText } from '../hosting/public-listings.js';
 import {
   assertEligible,
@@ -30,19 +30,19 @@ const maxPublishesPerWindow = 3;
 const audienceConsentVersion = 'community-audience-v1';
 
 export const createCommunityPostDraft = onCall(callableOptions, (request) =>
-  createPostDraft(request, getFirestore()));
+  createPostDraft(request, getTargetFirestore()));
 export const updateCommunityPostDraft = onCall(callableOptions, (request) =>
-  updatePostDraft(request, getFirestore()));
+  updatePostDraft(request, getTargetFirestore()));
 export const publishCommunityPost = onCall(callableOptions, (request) =>
-  publishPost(request, getFirestore()));
+  publishPost(request, getTargetFirestore()));
 export const unpublishCommunityPost = onCall(callableOptions, (request) =>
-  unpublishPost(request, getFirestore()));
+  unpublishPost(request, getTargetFirestore()));
 export const deleteCommunityPost = onCall(callableOptions, (request) =>
-  deletePost(request, getFirestore()));
+  deletePost(request, getTargetFirestore()));
 export const getCommunityPost = onCall(callableOptions, (request) =>
-  readCommunityPost(request, getFirestore()));
+  readCommunityPost(request, getTargetFirestore()));
 export const listMyCommunityPosts = onCall(callableOptions, (request) =>
-  listMemberPosts(request, getFirestore()));
+  listMemberPosts(request, getTargetFirestore()));
 
 type PostStatus = 'draft' | 'published' | 'deleted';
 type PostAudience = 'private' | 'community';
