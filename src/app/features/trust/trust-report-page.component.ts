@@ -75,6 +75,7 @@ export class TrustReportPageComponent implements OnInit {
     { value: 'hostingRequest', label: 'Stay or request' },
     { value: 'conversationMessage', label: 'Conversation message' },
     { value: 'stayReview', label: 'Stay review' },
+    { value: 'communityPost', label: 'Community post' },
   ];
   readonly form = this.formBuilder.group({
     targetType: this.formBuilder.control<TrustReportTargetType>('hostingRequest', Validators.required),

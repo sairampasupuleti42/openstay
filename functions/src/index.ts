@@ -91,3 +91,12 @@ export {
   purgeExpiredTrustSafetyRecords,
   setModerationCaseLegalHold,
 } from './trust-safety/retention.js';
+export {
+  createCommunityPostDraft,
+  deleteCommunityPost,
+  getCommunityPost,
+  listMyCommunityPosts,
+  publishCommunityPost,
+  unpublishCommunityPost,
+  updateCommunityPostDraft,
+} from './community/posts.js';

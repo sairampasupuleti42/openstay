@@ -21,6 +21,8 @@ const retainedCollections = [
   'auditLogs',
   'staffRoleOperations',
   'legalHoldOperations',
+  'communityPostOperations',
+  'communityRateLimits',
 ] as const;
 
 export const setModerationCaseLegalHold = onCall(retentionCallableOptions, (request) =>

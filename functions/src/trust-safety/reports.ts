@@ -11,9 +11,12 @@ import {
   onCall,
 } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { hasVerifiedEmail } from '../community/eligibility.js';
 import {
+  assertEligible,
   assertStaffPermission,
   isStaffRole,
+  summaryHasActiveRestriction,
   TRUST_SAFETY_POLICY,
 } from './policy.js';
 
@@ -33,6 +36,7 @@ export const REPORT_TARGET_TYPES = [
   'hostingRequest',
   'conversationMessage',
   'stayReview',
+  'communityPost',
 ] as const;
 export type ReportTargetType = typeof REPORT_TARGET_TYPES[number];
 
@@ -365,6 +369,27 @@ async function resolveReportTarget(
       ? data['travellerUid']
       : data['hostUid'];
     return typeof targetUid === 'string' ? { targetUid } : null;
+  }
+
+  if (targetType === 'communityPost') {
+    if (!idPattern.test(targetId)) return null;
+    await assertEligible(transaction, db, reporterUid, 'FULL_ACCOUNT');
+    const post = await transaction.get(db.doc(`communityPosts/${targetId}`));
+    const data = post.data();
+    if (!data || data['status'] !== 'published' || data['audience'] !== 'community'
+        || typeof data['authorUid'] !== 'string' || data['authorUid'] === reporterUid) {
+      return null;
+    }
+    const [author, authorRestrictions] = await Promise.all([
+      transaction.get(db.doc(`users/${data['authorUid']}`)),
+      transaction.get(db.doc(`userRestrictions/${data['authorUid']}`)),
+    ]);
+    if (author.data()?.['accountStatus'] !== 'active'
+        || summaryHasActiveRestriction(authorRestrictions.data(), data['authorUid'], 'FULL_ACCOUNT')
+        || !(await hasVerifiedEmail(data['authorUid']))) {
+      return null;
+    }
+    return { targetUid: data['authorUid'] };
   }
 
   if (!idPattern.test(targetId)) return null;

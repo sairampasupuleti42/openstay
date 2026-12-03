@@ -11,7 +11,8 @@ export type TrustReportTargetType =
   | 'listing'
   | 'hostingRequest'
   | 'conversationMessage'
-  | 'stayReview';
+  | 'stayReview'
+  | 'communityPost';
 
 export interface TrustReportInput {
   targetType: TrustReportTargetType;

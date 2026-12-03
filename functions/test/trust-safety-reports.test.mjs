@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import {
   addCaseNote,
@@ -170,6 +171,62 @@ test('report submissions enforce the rolling 24-hour limit and preserve accepted
   assert.ok(afterWindow.reportId);
   assert.equal(await db.collection('reports').where('reporterUid', '==', reporterUid).count().get()
     .then((snapshot) => snapshot.data().count), 6);
+});
+
+test('community post reports reuse private M5.3 intake and reject unavailable or self targets', async () => {
+  const reporterUid = uid('community-post-reporter');
+  const authorUid = uid('community-post-author');
+  await Promise.all([seedMember(reporterUid), seedMember(authorUid)]);
+  await getAuth(app).createUser({
+    uid: authorUid,
+    email: `${authorUid}@example.com`,
+    emailVerified: true,
+  });
+  const postId = id('community-post-report-target');
+  const now = Timestamp.now();
+  await db.doc(`communityPosts/${postId}`).set({
+    authorUid,
+    body: 'A published community post.',
+    audience: 'community',
+    status: 'published',
+    createdAt: now,
+    updatedAt: now,
+    publishedAt: now,
+    firstPublishedAt: now,
+    audienceConsentAt: now,
+    audienceConsentVersion: 'community-audience-v1',
+  });
+
+  const report = await submitReport(call(reporterUid, {
+    targetType: 'communityPost',
+    targetId: postId,
+    category: 'SAFETY',
+    description: 'This post needs a private safety review.',
+    idempotencyKey: 'community-post-report-key-0001',
+  }), db);
+  const saved = (await db.doc(`reports/${report.reportId}`).get()).data();
+  assert.equal(saved.targetType, 'communityPost');
+  assert.equal(saved.targetId, postId);
+  assert.equal(saved.targetUid, authorUid);
+  assert.equal((await db.doc(`moderationCases/${report.caseId}`).get()).data().targetType,
+    'communityPost');
+
+  await assert.rejects(submitReport(call(authorUid, {
+    targetType: 'communityPost',
+    targetId: postId,
+    category: 'SAFETY',
+    description: 'Authors cannot report their own post.',
+    idempotencyKey: 'community-post-self-report-0001',
+  }), db), { code: 'not-found' });
+
+  await db.doc(`communityPosts/${postId}`).update({ status: 'deleted', audience: 'private' });
+  await assert.rejects(submitReport(call(reporterUid, {
+    targetType: 'communityPost',
+    targetId: postId,
+    category: 'SAFETY',
+    description: 'Deleted post target is unavailable.',
+    idempotencyKey: 'community-post-deleted-report-01',
+  }), db), { code: 'not-found' });
 });
 
 test('first use counts recent pre-existing reports without changing them', async () => {

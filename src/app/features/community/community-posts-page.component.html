@@ -1,0 +1,85 @@
+<main class="page">
+  <section class="panel" aria-labelledby="community-posts-heading">
+    <p class="eyebrow">Community</p>
+    <h1 id="community-posts-heading">Your posts</h1>
+    <p class="intro">
+      Drafts are private. Publishing makes a post available to eligible signed-in Openstay
+      members; changing that audience requires a new confirmation. Published content may be
+      copied by readers and cannot be recalled from copies. Never include an exact home
+      address or private stay details.
+    </p>
+
+    @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+    @if (message()) { <p role="status">{{ message() }}</p> }
+
+    <section class="composer" aria-labelledby="composer-heading">
+      <h2 id="composer-heading">{{ selectedPostId() ? 'Edit post' : 'Create a post draft' }}</h2>
+      <p>Text only. Maximum 2 KiB of UTF-8 text. No media or location data.</p>
+      <label for="post-body">Post text</label>
+      <textarea id="post-body" rows="6" [value]="body.value" (input)="updateBody($event)"
+        [disabled]="saving()" aria-describedby="post-body-hint"></textarea>
+      <p id="post-body-hint" class="muted">{{ bodyBytes() }} / 2048 bytes</p>
+      @if (body.touched && body.invalid) {
+        <p class="error">Post text is required and must fit within 2 KiB.</p>
+      }
+      <div class="actions">
+        <button mat-flat-button class="primary" type="button" [disabled]="saving()" (click)="saveDraft()">
+          {{ saving() ? 'Saving…' : selectedPostId() ? 'Save changes' : 'Save private draft' }}
+        </button>
+        @if (selectedPostId()) {
+          <button mat-stroked-button type="button" [disabled]="saving()" (click)="newDraft()">New draft</button>
+        }
+      </div>
+    </section>
+
+    <section class="posts" aria-labelledby="posts-heading">
+      <h2 id="posts-heading">Saved posts</h2>
+      @if (loading() && posts().length === 0) {
+        <p role="status">Loading your posts…</p>
+      } @else if (!loading() && posts().length === 0 && !error()) {
+        <p class="empty" role="status">You have no posts yet. Save a private draft to begin.</p>
+      } @else {
+        <ul>
+          @for (post of posts(); track post.postId) {
+            <li>
+              <article class="post-card">
+                <p class="post-status">
+                  {{ post.status === 'deleted' ? 'Deleted' : post.status === 'published' ? 'Published to community' : 'Private draft' }}
+                </p>
+                <p class="post-body">{{ post.body || 'Post text removed.' }}</p>
+                <p class="muted">Updated {{ post.updatedAt | date:'medium' }}</p>
+                @if (post.status !== 'deleted') {
+                  <div class="actions">
+                    <button mat-button type="button" [disabled]="saving()" (click)="edit(post)">Edit</button>
+                    @if (post.status === 'draft') {
+                      <label class="publish-confirmation">
+                        <input type="checkbox" [checked]="confirmedPostId() === post.postId"
+                          [disabled]="saving()" (change)="confirmPublish(post.postId, $event)" />
+                        I confirm eligible signed-in members can read this post.
+                      </label>
+                      <button mat-flat-button class="primary" type="button"
+                        [disabled]="saving() || confirmedPostId() !== post.postId" (click)="publish(post)">
+                        Publish
+                      </button>
+                    } @else {
+                      <button mat-stroked-button type="button" [disabled]="saving()" (click)="unpublish(post)">
+                        Make private
+                      </button>
+                    }
+                    <button mat-button type="button" [disabled]="saving()" (click)="delete(post)">Delete</button>
+                  </div>
+                }
+              </article>
+            </li>
+          }
+        </ul>
+        @if (hasMore()) {
+          <button mat-stroked-button type="button" [disabled]="loading()" (click)="loadPosts(true)">
+            {{ loading() ? 'Loading…' : 'Load more posts' }}
+          </button>
+        }
+      }
+    </section>
+    <a mat-button routerLink="/community">Back to member discovery</a>
+  </section>
+</main>

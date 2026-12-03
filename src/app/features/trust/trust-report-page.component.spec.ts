@@ -114,6 +114,27 @@ describe('TrustReportPageComponent', () => {
     fixture.destroy();
   });
 
+  it('can submit a community post target to the existing private report flow', async () => {
+    vi.stubGlobal('crypto', { randomUUID: () => 'community-report-idempotency-key' });
+    const { fixture, service } = await createPage(null, undefined, {
+      targetType: 'communityPost',
+      targetId: 'a'.repeat(64),
+    });
+    const component = fixture.componentInstance;
+    expect(component.form.controls.targetType.value).toBe('communityPost');
+    component.form.controls.description.setValue('A report about a community post.');
+    await component.submit();
+
+    expect(service.submitReport).toHaveBeenCalledWith({
+      targetType: 'communityPost',
+      targetId: 'a'.repeat(64),
+      category: 'SAFETY',
+      description: 'A report about a community post.',
+      idempotencyKey: 'community-report-idempotency-key',
+    });
+    fixture.destroy();
+  });
+
   it('shows history loading errors and retries without losing already loaded requests', async () => {
     const mine = { requestId: 'mine-1', listingId: 'listing-1', startDate: '2030-01-01', endDate: '2030-01-03', status: 'pending' };
     const list = vi.fn().mockImplementation((kind: string, cursor: string | null) => {

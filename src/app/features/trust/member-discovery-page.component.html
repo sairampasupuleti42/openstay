@@ -6,6 +6,7 @@
       Member discovery is off by default. If you opt in, only your public profile details
       appear here. Private account, booking, verification and trust information is never shown.
     </p>
+    <p><a mat-button routerLink="/community/posts">Write or manage your community posts</a></p>
     @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
     @if (message()) { <p role="status">{{ message() }}</p> }
     @if (consentState() === 'loading') {
