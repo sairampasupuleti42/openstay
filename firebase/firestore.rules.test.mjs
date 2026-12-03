@@ -343,6 +343,57 @@ test('conversation and notification data is participant- or recipient-only and n
   }));
 });
 
+test('conversation reads can fall back to eligible hosting-request participants when no conversation exists', async () => {
+  const requestId = 'a'.repeat(64);
+  const hostUid = 'request-only-chat-host';
+  const travellerUid = 'request-only-chat-traveller';
+  const outsiderUid = 'request-only-chat-outsider';
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await Promise.all([
+      setDoc(doc(db, `users/${hostUid}`), { uid: hostUid, accountStatus: 'active' }),
+      setDoc(doc(db, `users/${travellerUid}`), { uid: travellerUid, accountStatus: 'active' }),
+      setDoc(doc(db, `users/${outsiderUid}`), { uid: outsiderUid, accountStatus: 'active' }),
+      setDoc(doc(db, `hostPrivate/${hostUid}`), hostPrivateProfile(hostUid)),
+      setDoc(doc(db, `hostingRequests/${requestId}`), {
+        requestId,
+        listingId: 'request-only-chat-listing',
+        hostUid,
+        travellerUid,
+        status: 'accepted',
+      }),
+      setDoc(doc(db, `conversations/${requestId}/messages/message-1`), {
+        conversationId: requestId,
+        senderUid: hostUid,
+        text: 'A private stay message',
+      }),
+    ]);
+  });
+
+  const host = authenticatedDb(hostUid, true);
+  const traveller = authenticatedDb(travellerUid, true);
+  const outsider = authenticatedDb(outsiderUid, true);
+  const unverifiedTraveller = authenticatedDb(travellerUid);
+  const messages = (db) => getDocs(collection(db, `conversations/${requestId}/messages`));
+  await assertSucceeds(messages(host));
+  await assertSucceeds(messages(traveller));
+  await assertFails(messages(outsider));
+  await assertFails(messages(unverifiedTraveller));
+
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), `userRestrictions/${travellerUid}`), {
+      uid: travellerUid,
+      activeScopes: {
+        MESSAGING: {
+          restrictionId: 'b'.repeat(64),
+          expiresAt: Timestamp.fromMillis(Date.now() + 60_000),
+        },
+      },
+    });
+  });
+  await assertFails(messages(host));
+});
+
 before(async () => {
   testEnv = await initializeTestEnvironment({
     projectId,
@@ -1901,4 +1952,52 @@ test('moderation state is private and hosting restrictions protect direct client
     title: 'Updated listing title',
     updatedAt: serverTimestamp(),
   }));
+});
+
+test('community posts remain inaccessible through direct Firestore reads, queries, and writes', async () => {
+  const postId = 'c'.repeat(64);
+  const authorUid = 'community-rules-author';
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), `users/${authorUid}`), {
+      uid: authorUid,
+      accountStatus: 'active',
+    });
+    await setDoc(doc(context.firestore(), `communityPosts/${postId}`), {
+      authorUid,
+      body: 'A member-only community post.',
+      audience: 'community',
+      status: 'published',
+      createdAt: Timestamp.now(),
+      updatedAt: Timestamp.now(),
+      publishedAt: Timestamp.now(),
+      firstPublishedAt: Timestamp.now(),
+      audienceConsentAt: Timestamp.now(),
+      audienceConsentVersion: 'community-audience-v1',
+    });
+  });
+
+  const author = authenticatedDb(authorUid, true);
+  const other = authenticatedDb('community-rules-reader', true);
+  const unverified = authenticatedDb('community-rules-unverified');
+  const anonymous = testEnv.unauthenticatedContext().firestore();
+  for (const db of [author, other, unverified, anonymous]) {
+    await assertFails(getDoc(doc(db, `communityPosts/${postId}`)));
+    await assertFails(getDocs(query(
+      collection(db, 'communityPosts'),
+      where('status', '==', 'published'),
+      limit(10),
+    )));
+    await assertFails(setDoc(doc(db, `communityPosts/${postId}`), {
+      authorUid: db === author ? authorUid : 'forged-author',
+      body: 'Forged client write.',
+      audience: 'community',
+      status: 'published',
+    }));
+    await assertFails(updateDoc(doc(db, `communityPosts/${postId}`), {
+      authorUid: 'forged-owner',
+      status: 'deleted',
+      moderationStatus: 'approved',
+    }));
+    await assertFails(deleteDoc(doc(db, `communityPosts/${postId}`)));
+  }
 });

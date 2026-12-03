@@ -65,12 +65,39 @@ service cloud.firestore {
       let conversationPath = /databases/$(database)/documents/conversations/$(conversationId);
       let conversation = exists(conversationPath) ? get(conversationPath).data : null;
       let requestPath = /databases/$(database)/documents/hostingRequests/$(conversationId);
-      let hostingReq = exists(requestPath) ? get(requestPath).data : null;
+      let hostingReq = conversation == null && exists(requestPath)
+        ? get(requestPath).data
+        : null;
+      let hostUid = conversation != null
+        ? conversation.hostUid
+        : hostingReq != null ? hostingReq.hostUid : null;
+      let travellerUid = conversation != null
+        ? conversation.travellerUid
+        : hostingReq != null ? hostingReq.travellerUid : null;
+      let validConversation = conversation != null
+        && conversation.conversationId == conversationId
+        && conversation.requestId == conversationId
+        && conversation.hostUid is string
+        && conversation.travellerUid is string
+        && conversation.participantUids is list
+        && conversation.participantUids.size() == 2
+        && conversation.participantUids[0] == conversation.hostUid
+        && conversation.participantUids[1] == conversation.travellerUid;
+      let validRequestFallback = conversation == null
+        && hostingReq != null
+        && hostingReq.requestId == conversationId
+        && hostingReq.hostUid is string
+        && hostingReq.travellerUid is string
+        && hostingReq.hostUid != hostingReq.travellerUid;
       return request.auth != null
-        && (
-          (conversation != null && conversation.participantUids is list && request.auth.uid in conversation.participantUids)
-          || (hostingReq != null && (hostingReq.travellerUid == request.auth.uid || hostingReq.hostUid == request.auth.uid))
-        );
+        && request.auth.token.email_verified == true
+        && (validConversation || validRequestFallback)
+        && request.auth.uid in [hostUid, travellerUid]
+        && activeConversationAccount(request.auth.uid)
+        && activeConversationAccount(hostUid)
+        && activeConversationAccount(travellerUid)
+        && currentConversationHostConsent(hostUid)
+        && noActiveConversationHostLock(hostUid);
     }
 
     match /users/{userId} {

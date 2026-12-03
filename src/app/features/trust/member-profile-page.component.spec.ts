@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { BehaviorSubject } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { TrustSafetyService } from '../../core/services/trust-safety.service';
 import { MemberProfilePageComponent } from './member-profile-page.component';
@@ -20,6 +21,7 @@ describe('MemberProfilePageComponent', () => {
 
   async function createPage(
     getMemberProfile: ReturnType<typeof vi.fn>,
+    paramMap = new BehaviorSubject(convertToParamMap({ username: 'member_name' })),
   ) {
     await TestBed.configureTestingModule({
       imports: [MemberProfilePageComponent],
@@ -27,7 +29,7 @@ describe('MemberProfilePageComponent', () => {
         provideRouter([]),
         {
           provide: ActivatedRoute,
-          useValue: { snapshot: { paramMap: convertToParamMap({ username: 'member_name' }) } },
+          useValue: { paramMap },
         },
         {
           provide: TrustSafetyService,
@@ -58,6 +60,125 @@ describe('MemberProfilePageComponent', () => {
     expect(fixture.nativeElement.querySelector('h1')).toBe(document.activeElement);
     expect(fixture.nativeElement.querySelector('.back-link').getAttribute('href')).toBe('/community');
     fixture.destroy();
+  });
+
+  it('reloads when the route username changes and ignores the earlier response', async () => {
+    let resolveFirst!: (value: typeof profileResponse) => void;
+    let resolveSecond!: (value: typeof profileResponse) => void;
+    const first = new Promise<typeof profileResponse>((resolve) => {
+      resolveFirst = resolve;
+    });
+    const second = new Promise<typeof profileResponse>((resolve) => {
+      resolveSecond = resolve;
+    });
+    const getMemberProfile = vi.fn()
+      .mockReturnValueOnce(first)
+      .mockReturnValueOnce(second);
+    const paramMap = new BehaviorSubject(convertToParamMap({ username: 'member_name' }));
+    const fixture = await createPage(getMemberProfile, paramMap);
+    fixture.detectChanges();
+    paramMap.next(convertToParamMap({ username: 'member_name' }));
+    expect(getMemberProfile).toHaveBeenCalledOnce();
+
+    paramMap.next(convertToParamMap({ username: 'another_member' }));
+    expect(getMemberProfile).toHaveBeenNthCalledWith(2, 'another_member');
+    expect(fixture.nativeElement.querySelector('[role="status"]').textContent)
+      .toContain('Loading member profile');
+
+    resolveSecond({
+      ...profileResponse,
+      profile: {
+        ...profileResponse.profile,
+        displayName: 'Another Member',
+        username: 'another_member',
+      },
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Another Member');
+
+    resolveFirst(profileResponse);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Another Member');
+    expect(fixture.nativeElement.textContent).not.toContain('A Member');
+    fixture.destroy();
+  });
+
+  it('does not apply an in-flight profile response after the page is destroyed', async () => {
+    let resolveProfile!: (value: typeof profileResponse) => void;
+    const pending = new Promise<typeof profileResponse>((resolve) => {
+      resolveProfile = resolve;
+    });
+    const getMemberProfile = vi.fn().mockReturnValue(pending);
+    const fixture = await createPage(getMemberProfile);
+    fixture.detectChanges();
+    fixture.destroy();
+
+    resolveProfile(profileResponse);
+    await pending;
+    await Promise.resolve();
+
+    expect(fixture.componentInstance.response()).toBeNull();
+    expect(fixture.componentInstance.loading()).toBe(true);
+  });
+
+  it('revalidates an open profile after focus, with a cooldown to avoid duplicate lookups', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    const getMemberProfile = vi.fn()
+      .mockResolvedValueOnce(profileResponse)
+      .mockResolvedValueOnce(null);
+    const fixture = await createPage(getMemberProfile);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('A Member');
+    const backLink = fixture.nativeElement.querySelector('.back-link') as HTMLAnchorElement;
+    backLink.focus();
+
+    now.mockReturnValue(1_000 + 5 * 60 * 1000);
+    window.dispatchEvent(new Event('focus'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(getMemberProfile).toHaveBeenCalledTimes(2);
+    expect(fixture.nativeElement.querySelector('[role="status"]').textContent)
+      .toContain('unavailable or is no longer discoverable');
+    expect(document.activeElement).toBe(backLink);
+    window.dispatchEvent(new Event('focus'));
+    expect(getMemberProfile).toHaveBeenCalledTimes(2);
+
+    fixture.destroy();
+    now.mockRestore();
+  });
+
+  it('revalidates when a hidden tab becomes visible, but not while it remains hidden', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    const visibilityState = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const getMemberProfile = vi.fn()
+      .mockResolvedValueOnce(profileResponse)
+      .mockResolvedValueOnce(null);
+    const fixture = await createPage(getMemberProfile);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    now.mockReturnValue(1_000 + 5 * 60 * 1000);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(getMemberProfile).toHaveBeenCalledOnce();
+
+    visibilityState.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(getMemberProfile).toHaveBeenCalledTimes(2);
+    expect(fixture.nativeElement.querySelector('[role="status"]').textContent)
+      .toContain('unavailable or is no longer discoverable');
+
+    fixture.destroy();
+    visibilityState.mockRestore();
+    now.mockRestore();
   });
 
   it('announces loading and unavailable states without exposing lookup details', async () => {
