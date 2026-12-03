@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
   FieldValue,
-  getFirestore,
   Timestamp,
 } from 'firebase-admin/firestore';
 import {
@@ -10,6 +9,7 @@ import {
   onCall,
 } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { getTargetFirestore } from '../firestore-db.js';
 import {
   HOST_PARTICIPATION_TERMS_DIGEST,
   HOST_PARTICIPATION_TERMS_VERSION,
@@ -107,7 +107,7 @@ export const archiveListing = onCall(
 export async function transitionListing(
   request: CallableRequest<unknown>,
   action: ListingLifecycleAction,
-  db: FirebaseFirestore.Firestore = getFirestore(),
+  db: FirebaseFirestore.Firestore = getTargetFirestore(),
 ): Promise<{ listingId: string; status: ListingLifecycleStatus }> {
   const uid = request.auth?.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'Sign in to manage this listing.');

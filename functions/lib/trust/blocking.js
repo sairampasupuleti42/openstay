@@ -10,6 +10,7 @@ exports.listBlocks = listBlocks;
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
+const firestore_db_js_1 = require("../firestore-db.js");
 const public_listings_js_1 = require("../hosting/public-listings.js");
 const options = {
     region: 'us-central1',
@@ -17,10 +18,10 @@ const options = {
 };
 const uidPattern = /^[^/]{1,128}$/;
 const pageSize = 50;
-exports.blockUser = (0, https_1.onCall)(options, (request) => setBlock(request, (0, firestore_1.getFirestore)()));
-exports.blockRequestParticipant = (0, https_1.onCall)(options, (request) => setBlockRequestParticipant(request, (0, firestore_1.getFirestore)()));
-exports.unblockUser = (0, https_1.onCall)(options, (request) => removeBlock(request, (0, firestore_1.getFirestore)()));
-exports.listBlockedUsers = (0, https_1.onCall)(options, (request) => listBlocks(request, (0, firestore_1.getFirestore)()));
+exports.blockUser = (0, https_1.onCall)(options, (request) => setBlock(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.blockRequestParticipant = (0, https_1.onCall)(options, (request) => setBlockRequestParticipant(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.unblockUser = (0, https_1.onCall)(options, (request) => removeBlock(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.listBlockedUsers = (0, https_1.onCall)(options, (request) => listBlocks(request, (0, firestore_db_js_1.getTargetFirestore)()));
 function caller(request) {
     const uid = request.auth?.uid;
     if (!uid)

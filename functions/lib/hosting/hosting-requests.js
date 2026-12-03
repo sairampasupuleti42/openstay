@@ -9,6 +9,7 @@ const node_crypto_1 = require("node:crypto");
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
+const firestore_db_js_1 = require("../firestore-db.js");
 const host_participation_js_1 = require("./host-participation.js");
 const public_listings_js_1 = require("./public-listings.js");
 const stay_completion_js_1 = require("./stay-completion.js");
@@ -18,11 +19,11 @@ const options = { region: 'us-central1', enforceAppCheck: app_check_js_1.enforce
 const idPattern = /^[^/]{1,150}$/;
 const requestIdPattern = /^[a-f0-9]{64}$/;
 const pageSize = 20;
-exports.createHostingRequest = (0, https_1.onCall)(options, (request) => createRequest(request, (0, firestore_1.getFirestore)()));
-exports.listTravellerHostingRequests = (0, https_1.onCall)(options, (request) => listRequests(request, 'travellerUid', (0, firestore_1.getFirestore)()));
-exports.listHostHostingRequests = (0, https_1.onCall)(options, (request) => listRequests(request, 'hostUid', (0, firestore_1.getFirestore)()));
-exports.getHostingRequest = (0, https_1.onCall)(options, (request) => getRequest(request, (0, firestore_1.getFirestore)()));
-exports.decideHostingRequest = (0, https_1.onCall)(options, (request) => transitionRequest(request, (0, firestore_1.getFirestore)()));
+exports.createHostingRequest = (0, https_1.onCall)(options, (request) => createRequest(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.listTravellerHostingRequests = (0, https_1.onCall)(options, (request) => listRequests(request, 'travellerUid', (0, firestore_db_js_1.getTargetFirestore)()));
+exports.listHostHostingRequests = (0, https_1.onCall)(options, (request) => listRequests(request, 'hostUid', (0, firestore_db_js_1.getTargetFirestore)()));
+exports.getHostingRequest = (0, https_1.onCall)(options, (request) => getRequest(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.decideHostingRequest = (0, https_1.onCall)(options, (request) => transitionRequest(request, (0, firestore_db_js_1.getTargetFirestore)()));
 function caller(request) {
     if (!request.auth?.uid)
         throw new https_1.HttpsError('unauthenticated', 'Sign in to manage hosting requests.');

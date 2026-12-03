@@ -6,6 +6,7 @@ const node_crypto_1 = require("node:crypto");
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
+const firestore_db_js_1 = require("../firestore-db.js");
 const listing_state_js_1 = require("./listing-state.js");
 const policy_js_1 = require("../trust-safety/policy.js");
 exports.HOST_PARTICIPATION_TERMS_VERSION = 'host-participation-v1';
@@ -44,7 +45,7 @@ async function recordParticipationEvent(request, eventType) {
         throw new https_1.HttpsError('failed-precondition', 'The hosting terms have changed. Reload and review them before agreeing.');
     }
     const idempotencyKey = data['idempotencyKey'];
-    const db = (0, firestore_1.getFirestore)();
+    const db = (0, firestore_db_js_1.getTargetFirestore)();
     const userRef = db.doc(`users/${uid}`);
     const eventId = (0, node_crypto_1.createHash)('sha256')
         .update(`${uid}\0${idempotencyKey}`)

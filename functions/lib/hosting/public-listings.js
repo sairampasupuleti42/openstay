@@ -8,6 +8,7 @@ exports.isValidPublicListing = isValidPublicListing;
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
+const firestore_db_js_1 = require("../firestore-db.js");
 const host_participation_js_1 = require("./host-participation.js");
 const policy_js_1 = require("../trust-safety/policy.js");
 const FUNCTIONS_REGION = 'us-central1';
@@ -119,8 +120,8 @@ const INDIAN_NUMBERED_ROAD_ADDRESS_PATTERN = new RegExp(`\\b(?:no\\.?\\s*)?${HOU
     + `\\d+(?:st|nd|rd|th)?\\s+(?:main|cross)(?:\\s+(?:road|rd|street|st))?\\s*,\\s*`
     + `[\\p{L}][\\p{L}.'’ -]*\\s*,\\s*[\\p{L}][\\p{L}.'’ -]*`, 'iu');
 const COORDINATES_PATTERN = /\b-?\d{1,2}\.\d{4,}\s*,\s*-?\d{1,3}\.\d{4,}\b/;
-exports.searchPublishedListings = (0, https_1.onCall)({ enforceAppCheck: app_check_js_1.enforceAppCheck, region: FUNCTIONS_REGION }, (request) => searchPublicListings(request, (0, firestore_1.getFirestore)()));
-exports.getPublicListingDetails = (0, https_1.onCall)({ enforceAppCheck: app_check_js_1.enforceAppCheck, region: FUNCTIONS_REGION }, (request) => loadPublicListingDetails(request, (0, firestore_1.getFirestore)()));
+exports.searchPublishedListings = (0, https_1.onCall)({ enforceAppCheck: app_check_js_1.enforceAppCheck, region: FUNCTIONS_REGION }, (request) => searchPublicListings(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.getPublicListingDetails = (0, https_1.onCall)({ enforceAppCheck: app_check_js_1.enforceAppCheck, region: FUNCTIONS_REGION }, (request) => loadPublicListingDetails(request, (0, firestore_db_js_1.getTargetFirestore)()));
 async function searchPublicListings(request, db) {
     const { filters, pageSize, cursor } = parseSearchRequest(request.data);
     const filterKey = getFilterKey(filters);

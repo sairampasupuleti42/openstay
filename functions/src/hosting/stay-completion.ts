@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { getTargetFirestore } from '../firestore-db.js';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { error as logError } from 'firebase-functions/logger';
 import {
@@ -22,16 +23,16 @@ const completionWindowMs = 7 * 24 * 60 * 60 * 1000;
 const maxReviewTextLength = 1000;
 
 export const initiateStayCompletion = onCall(options, (request) =>
-  initiateCompletion(request, getFirestore()));
+  initiateCompletion(request, getTargetFirestore()));
 export const confirmStayCompletion = onCall(options, (request) =>
-  confirmCompletion(request, getFirestore()));
+  confirmCompletion(request, getTargetFirestore()));
 export const disputeStayCompletion = onCall(options, (request) =>
-  disputeCompletion(request, getFirestore()));
+  disputeCompletion(request, getTargetFirestore()));
 export const submitStayReview = onCall(options, (request) =>
-  submitReview(request, getFirestore()));
+  submitReview(request, getTargetFirestore()));
 export const expireStayCompletionWindows = onSchedule(
   { region: 'us-central1', schedule: 'every 5 minutes', timeoutSeconds: 540 },
-  async () => expireCompletionWindows(getFirestore()),
+  async () => expireCompletionWindows(getTargetFirestore()),
 );
 
 function caller(request: CallableRequest<unknown>): string {

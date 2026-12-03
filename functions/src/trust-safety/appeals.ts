@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   FieldValue,
-  getFirestore,
   Timestamp,
 } from 'firebase-admin/firestore';
 import {
@@ -10,6 +9,7 @@ import {
   onCall,
 } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { getTargetFirestore } from '../firestore-db.js';
 import {
   assertStaffPermission,
   RESTRICTION_SCOPES,
@@ -27,19 +27,19 @@ const idempotencyPattern = /^[A-Za-z0-9_-]{16,128}$/;
 const pageSize = 25;
 
 export const submitModerationAppeal = onCall(callableOptions, (request) =>
-  submitAppeal(request, getFirestore()));
+  submitAppeal(request, getTargetFirestore()));
 export const listMyModerationAppeals = onCall(callableOptions, (request) =>
-  listMemberAppeals(request, getFirestore()));
+  listMemberAppeals(request, getTargetFirestore()));
 export const listMyAppealableDecisions = onCall(callableOptions, (request) =>
-  listAppealableDecisions(request, getFirestore()));
+  listAppealableDecisions(request, getTargetFirestore()));
 export const getMyModerationAppeal = onCall(callableOptions, (request) =>
-  getMemberAppeal(request, getFirestore()));
+  getMemberAppeal(request, getTargetFirestore()));
 export const listAppealsForReview = onCall(callableOptions, (request) =>
-  listReviewAppeals(request, getFirestore()));
+  listReviewAppeals(request, getTargetFirestore()));
 export const claimAppealForReview = onCall(callableOptions, (request) =>
-  claimAppeal(request, getFirestore()));
+  claimAppeal(request, getTargetFirestore()));
 export const decideModerationAppeal = onCall(callableOptions, (request) =>
-  decideAppeal(request, getFirestore()));
+  decideAppeal(request, getTargetFirestore()));
 
 function caller(request: CallableRequest<unknown>): string {
   const uid = request.auth?.uid;

@@ -12,6 +12,7 @@ const node_crypto_1 = require("node:crypto");
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
+const firestore_db_js_1 = require("../firestore-db.js");
 const scheduler_1 = require("firebase-functions/v2/scheduler");
 const logger_1 = require("firebase-functions/logger");
 const host_participation_js_1 = require("./host-participation.js");
@@ -26,11 +27,11 @@ const requestIdPattern = /^[a-f0-9]{64}$/;
 const uidPattern = /^[^/]{1,128}$/;
 const completionWindowMs = 7 * 24 * 60 * 60 * 1000;
 const maxReviewTextLength = 1000;
-exports.initiateStayCompletion = (0, https_1.onCall)(options, (request) => initiateCompletion(request, (0, firestore_1.getFirestore)()));
-exports.confirmStayCompletion = (0, https_1.onCall)(options, (request) => confirmCompletion(request, (0, firestore_1.getFirestore)()));
-exports.disputeStayCompletion = (0, https_1.onCall)(options, (request) => disputeCompletion(request, (0, firestore_1.getFirestore)()));
-exports.submitStayReview = (0, https_1.onCall)(options, (request) => submitReview(request, (0, firestore_1.getFirestore)()));
-exports.expireStayCompletionWindows = (0, scheduler_1.onSchedule)({ region: 'us-central1', schedule: 'every 5 minutes', timeoutSeconds: 540 }, async () => expireCompletionWindows((0, firestore_1.getFirestore)()));
+exports.initiateStayCompletion = (0, https_1.onCall)(options, (request) => initiateCompletion(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.confirmStayCompletion = (0, https_1.onCall)(options, (request) => confirmCompletion(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.disputeStayCompletion = (0, https_1.onCall)(options, (request) => disputeCompletion(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.submitStayReview = (0, https_1.onCall)(options, (request) => submitReview(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.expireStayCompletionWindows = (0, scheduler_1.onSchedule)({ region: 'us-central1', schedule: 'every 5 minutes', timeoutSeconds: 540 }, async () => expireCompletionWindows((0, firestore_db_js_1.getTargetFirestore)()));
 function caller(request) {
     const uid = request.auth?.uid;
     if (!uid)

@@ -11,6 +11,7 @@ const node_crypto_1 = require("node:crypto");
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
+const firestore_db_js_1 = require("../firestore-db.js");
 const policy_js_1 = require("./policy.js");
 exports.REPORT_CATEGORIES = [
     'SAFETY',
@@ -37,13 +38,13 @@ const idempotencyPattern = /^[A-Za-z0-9_-]{16,128}$/;
 const pageSize = 25;
 const reportRateWindowMs = 24 * 60 * 60 * 1000;
 const maxReportsPerWindow = 5;
-exports.submitTrustReport = (0, https_1.onCall)(callableOptions, (request) => submitReport(request, (0, firestore_1.getFirestore)()));
-exports.listMyTrustReports = (0, https_1.onCall)(callableOptions, (request) => listReporterReports(request, (0, firestore_1.getFirestore)()));
-exports.listModerationCases = (0, https_1.onCall)(callableOptions, (request) => listCases(request, (0, firestore_1.getFirestore)()));
-exports.getModerationCase = (0, https_1.onCall)(callableOptions, (request) => getCase(request, (0, firestore_1.getFirestore)()));
-exports.updateModerationCase = (0, https_1.onCall)(callableOptions, (request) => updateCase(request, (0, firestore_1.getFirestore)()));
-exports.addModerationCaseNote = (0, https_1.onCall)(callableOptions, (request) => addCaseNote(request, (0, firestore_1.getFirestore)()));
-exports.getTrustSafetyAccess = (0, https_1.onCall)(callableOptions, (request) => getStaffAccess(request, (0, firestore_1.getFirestore)()));
+exports.submitTrustReport = (0, https_1.onCall)(callableOptions, (request) => submitReport(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.listMyTrustReports = (0, https_1.onCall)(callableOptions, (request) => listReporterReports(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.listModerationCases = (0, https_1.onCall)(callableOptions, (request) => listCases(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.getModerationCase = (0, https_1.onCall)(callableOptions, (request) => getCase(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.updateModerationCase = (0, https_1.onCall)(callableOptions, (request) => updateCase(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.addModerationCaseNote = (0, https_1.onCall)(callableOptions, (request) => addCaseNote(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.getTrustSafetyAccess = (0, https_1.onCall)(callableOptions, (request) => getStaffAccess(request, (0, firestore_db_js_1.getTargetFirestore)()));
 function caller(request) {
     const uid = request.auth?.uid;
     if (!uid)

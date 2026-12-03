@@ -8,6 +8,7 @@ const node_crypto_1 = require("node:crypto");
 const firestore_1 = require("firebase-admin/firestore");
 const firestore_2 = require("firebase-functions/v2/firestore");
 const https_1 = require("firebase-functions/v2/https");
+const firestore_db_js_1 = require("../firestore-db.js");
 const listing_state_js_1 = require("./listing-state.js");
 function suspensionRefs(db, uid) {
     return {
@@ -75,6 +76,7 @@ async function reactivateAccount(db, uid, expectedSuspensionId) {
 }
 exports.pauseListingsOnAccountSuspension = (0, firestore_2.onDocumentUpdated)({
     document: 'users/{uid}',
+    database: firestore_db_js_1.TARGET_FIRESTORE_DATABASE_ID,
     region: 'us-central1',
     retry: true,
 }, async (event) => {
@@ -84,7 +86,7 @@ exports.pauseListingsOnAccountSuspension = (0, firestore_2.onDocumentUpdated)({
         || after?.['accountStatus'] !== 'suspended') {
         return;
     }
-    await pauseListingsForSuspendedAccount((0, firestore_1.getFirestore)(), event.params.uid);
+    await pauseListingsForSuspendedAccount((0, firestore_db_js_1.getTargetFirestore)(), event.params.uid);
 });
 async function pauseListingsForSuspendedAccount(db, uid) {
     const { userRef, stateRef } = suspensionRefs(db, uid);

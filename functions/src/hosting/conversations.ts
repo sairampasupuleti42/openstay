@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { FieldPath, FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { FieldPath, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { getTargetFirestore } from '../firestore-db.js';
 import { HOST_PARTICIPATION_TERMS_DIGEST, HOST_PARTICIPATION_TERMS_VERSION } from './host-participation.js';
 import { isSafePublicText } from './public-listings.js';
 import { readBlockRelationship } from '../trust/blocking.js';
@@ -26,12 +27,12 @@ const maxActiveConversationCursors = 100;
 const allowedReactionEmojis = ['👍', '❤️', '😂', '😮', '😢', '🙏'] as const;
 const replyPreviewMaxLength = 120;
 
-export const openConversation = onCall(options, (request) => getOrCreateConversation(request, getFirestore()));
-export const sendConversationMessage = onCall(options, (request) => sendMessage(request, getFirestore()));
-export const listConversations = onCall(options, (request) => listParticipantConversations(request, getFirestore()));
-export const markConversationRead = onCall(options, (request) => markRead(request, getFirestore()));
-export const reactToConversationMessage = onCall(options, (request) => toggleMessageReaction(request, getFirestore()));
-export const deleteConversationMessage = onCall(options, (request) => deleteMessage(request, getFirestore()));
+export const openConversation = onCall(options, (request) => getOrCreateConversation(request, getTargetFirestore()));
+export const sendConversationMessage = onCall(options, (request) => sendMessage(request, getTargetFirestore()));
+export const listConversations = onCall(options, (request) => listParticipantConversations(request, getTargetFirestore()));
+export const markConversationRead = onCall(options, (request) => markRead(request, getTargetFirestore()));
+export const reactToConversationMessage = onCall(options, (request) => toggleMessageReaction(request, getTargetFirestore()));
+export const deleteConversationMessage = onCall(options, (request) => deleteMessage(request, getTargetFirestore()));
 
 function inputObject(data: unknown, fields: string[]): Record<string, unknown> {
   if (!data || typeof data !== 'object' || Array.isArray(data)
