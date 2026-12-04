@@ -14,11 +14,20 @@ import {
   wrapCarouselIndex,
 } from './home-gallery.data';
 import { buildHomeExploreQueryParams } from '../../shared/utils/stay-ui-helpers';
+import { HomeFeaturedSectionsComponent } from './home-featured-sections.component';
+import { HomeLoadingSkeletonComponent } from './home-loading-skeleton.component';
 import { HomeShowcase } from './home-showcase';
 
 @Component({
   selector: 'app-home-page',
-  imports: [ReactiveFormsModule, MatButtonModule, MatIconModule, HomeShowcase],
+  imports: [
+    ReactiveFormsModule,
+    MatButtonModule,
+    MatIconModule,
+    HomeFeaturedSectionsComponent,
+    HomeLoadingSkeletonComponent,
+    HomeShowcase,
+  ],
   templateUrl: './home-page.component.html',
   styleUrl: './home-page.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -44,14 +53,9 @@ export class HomePageComponent implements OnInit {
   readonly galleryPhotos = DESTINATION_GALLERY_PHOTOS;
   readonly experiences = TRAVELER_EXPERIENCES;
 
-  readonly galleryIndex = signal(0);
   readonly experienceIndex = signal(0);
   readonly activeLightboxPhoto = signal<DestinationGalleryPhoto | null>(null);
   readonly failedImageUrls = signal<ReadonlySet<string>>(new Set());
-
-  readonly visibleGalleryPhotos = computed(() =>
-    getVisibleWindow(this.galleryPhotos, this.galleryIndex(), 4),
-  );
 
   readonly visibleExperiences = computed(() =>
     getVisibleWindow(this.experiences, this.experienceIndex(), 3),
@@ -80,12 +84,6 @@ export class HomePageComponent implements OnInit {
     void this.router.navigate(['/explore'], {
       queryParams: destination ? { destination } : {},
     });
-  }
-
-  stepGallery(delta: number): void {
-    this.galleryIndex.update((index) =>
-      wrapCarouselIndex(index, delta, this.galleryPhotos.length),
-    );
   }
 
   stepExperiences(delta: number): void {

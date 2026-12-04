@@ -1,45 +1,5 @@
 @if (isLoading()) {
-  <section class="hero skeleton-hero" aria-label="Loading home page content" role="status">
-    <div class="hero-inner">
-      <div class="hero-copy">
-        <div class="skeleton skeleton-pill"></div>
-        <div class="skeleton skeleton-title"></div>
-        <div class="skeleton skeleton-title short"></div>
-        <div class="skeleton skeleton-lede"></div>
-        <div class="destination-search skeleton-search-box">
-          <div class="skeleton skeleton-line-sm"></div>
-          <div class="search-control">
-            <div class="skeleton skeleton-circle"></div>
-            <div class="skeleton skeleton-input"></div>
-            <div class="skeleton skeleton-btn"></div>
-          </div>
-        </div>
-        <div class="suggestions skeleton-suggestions">
-          <div class="skeleton skeleton-pill-sm"></div>
-          <div class="skeleton skeleton-pill-sm"></div>
-          <div class="skeleton skeleton-pill-sm"></div>
-          <div class="skeleton skeleton-pill-sm"></div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="section-block skeleton-gallery" aria-hidden="true">
-    <div class="section-container">
-      <div class="section-header-row">
-        <div>
-          <div class="skeleton skeleton-title-lg"></div>
-          <div class="skeleton skeleton-line-md"></div>
-        </div>
-      </div>
-      <div class="gallery-grid">
-        <div class="skeleton skeleton-portrait"></div>
-        <div class="skeleton skeleton-portrait"></div>
-        <div class="skeleton skeleton-portrait"></div>
-        <div class="skeleton skeleton-portrait"></div>
-      </div>
-    </div>
-  </section>
+  <app-home-loading-skeleton />
 } @else {
   <!-- Full-bleed Nature Hero with multi-field stay availability bar -->
   <section class="hero" aria-labelledby="welcome-heading">
@@ -133,143 +93,14 @@
     </div>
   </section>
 
-  <!-- Destination Gallery -->
-  <section class="section-block gallery-section" aria-labelledby="gallery-heading">
-    <div class="section-container">
-      <div class="section-header-row">
-        <div class="section-title-group">
-          <h2 id="gallery-heading" class="editorial-heading">Destination Gallery</h2>
-          <span class="coral-rule" aria-hidden="true"></span>
-          <p class="section-subtitle">
-            Authentic nature scenes and quiet pathways captured by travelers and hosts around the world.
-          </p>
-        </div>
-
-        <div class="carousel-controls" role="group" aria-label="Gallery navigation">
-          <button
-            type="button"
-            class="carousel-btn carousel-btn--dark"
-            aria-label="Previous gallery photos"
-            title="Previous gallery photos"
-            (click)="stepGallery(-1)"
-          >
-            <mat-icon aria-hidden="true">chevron_left</mat-icon>
-          </button>
-          <button
-            type="button"
-            class="carousel-btn carousel-btn--coral"
-            aria-label="Next gallery photos"
-            title="Next gallery photos"
-            (click)="stepGallery(1)"
-          >
-            <mat-icon aria-hidden="true">chevron_right</mat-icon>
-          </button>
-        </div>
-      </div>
-
-      <div class="gallery-grid" data-testid="destination-gallery-grid">
-        @for (photo of visibleGalleryPhotos(); track photo.id) {
-          <button
-            type="button"
-            class="gallery-card"
-            [attr.aria-label]="'Inspect ' + photo.title + ' in ' + photo.location"
-            (click)="openLightbox(photo)"
-          >
-            <div class="gallery-media" [class.media-fallback]="isImageFailed(photo.imageUrl)">
-              @if (!isImageFailed(photo.imageUrl)) {
-                <img
-                  [src]="photo.imageUrl"
-                  [alt]="photo.imageAlt"
-                  referrerpolicy="no-referrer"
-                  loading="lazy"
-                  (error)="markImageFailed(photo.imageUrl)"
-                />
-              } @else {
-                <div class="fallback-content">
-                  <mat-icon aria-hidden="true">landscape</mat-icon>
-                  <span>{{ photo.location }}</span>
-                </div>
-              }
-              <div class="gallery-scrim" aria-hidden="true"></div>
-              <div class="gallery-overlay-text">
-                <span class="gallery-location">{{ photo.location }}</span>
-                <h3>{{ photo.title }}</h3>
-              </div>
-            </div>
-          </button>
-        }
-      </div>
-    </div>
-  </section>
-
-  <!-- Curated Nature Stays -->
-  <section class="section-block stays-section" aria-labelledby="stays-heading">
-    <div class="section-container">
-      <div class="section-header-row">
-        <div class="section-title-group">
-          <h2 id="stays-heading" class="editorial-heading">Curated Nature Stays</h2>
-          <span class="coral-rule" aria-hidden="true"></span>
-          <p class="section-subtitle">
-            Thoughtfully matched local homes surrounded by mountains, cedar groves, waterfalls, and coastlines.
-          </p>
-        </div>
-        <button
-          type="button"
-          class="view-all-btn"
-          (click)="exploreStay('')"
-        >
-          <span>View all stays</span>
-          <mat-icon aria-hidden="true">arrow_forward</mat-icon>
-        </button>
-      </div>
-
-      <div class="stays-grid">
-        @for (stay of curatedStays; track stay.id) {
-          <article class="stay-card">
-            <div class="stay-media" [class.media-fallback]="isImageFailed(stay.imageUrl)">
-              @if (!isImageFailed(stay.imageUrl)) {
-                <img
-                  [src]="stay.imageUrl"
-                  [alt]="stay.imageAlt"
-                  referrerpolicy="no-referrer"
-                  loading="lazy"
-                  (error)="markImageFailed(stay.imageUrl)"
-                />
-              } @else {
-                <div class="fallback-content">
-                  <mat-icon aria-hidden="true">forest</mat-icon>
-                  <span>{{ stay.destination }}</span>
-                </div>
-              }
-            </div>
-            <div class="stay-body">
-              <div class="stay-meta-row">
-                <span>{{ stay.category }}</span>
-                <span aria-hidden="true">·</span>
-                <span>{{ stay.durationLabel }}</span>
-              </div>
-              <h3>{{ stay.title }}</h3>
-              <p class="stay-summary">{{ stay.hostSummary }}</p>
-              <div class="stay-footer">
-                <span class="stay-rating" [attr.aria-label]="'Rated ' + stay.rating + ' out of 5'">
-                  <mat-icon aria-hidden="true">star</mat-icon>
-                  <span class="tabular-nums">{{ stay.rating }}</span>
-                </span>
-                <button
-                  type="button"
-                  class="stay-cta"
-                  (click)="exploreStay(stay.destination)"
-                >
-                  <span>Explore {{ stay.destination }}</span>
-                  <mat-icon aria-hidden="true">north_east</mat-icon>
-                </button>
-              </div>
-            </div>
-          </article>
-        }
-      </div>
-    </div>
-  </section>
+  <app-home-featured-sections
+    [galleryPhotos]="galleryPhotos"
+    [curatedStays]="curatedStays"
+    [failedImageUrls]="failedImageUrls()"
+    (exploreRequested)="exploreStay($event)"
+    (imageFailed)="markImageFailed($event)"
+    (photoSelected)="openLightbox($event)"
+  />
 
   <app-home-showcase (browseRequested)="exploreStay('')" />
 

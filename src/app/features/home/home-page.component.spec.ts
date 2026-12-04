@@ -104,6 +104,35 @@ describe('HomePageComponent', () => {
     });
   });
 
+  it('routes curated stay actions through Explore', async () => {
+    vi.useFakeTimers();
+    await TestBed.configureTestingModule({
+      imports: [HomePageComponent],
+      providers: [provideRouter([])],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(HomePageComponent);
+    fixture.detectChanges();
+    vi.advanceTimersByTime(300);
+    fixture.detectChanges();
+
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    const compiled = fixture.nativeElement as HTMLElement;
+    const stayButton = compiled.querySelector('.stay-cta') as HTMLButtonElement;
+    const destination = stayButton.querySelector('span')?.textContent?.trim().replace(/^Explore\s*/, '');
+
+    stayButton.click();
+    expect(navigate).toHaveBeenLastCalledWith(['/explore'], {
+      queryParams: { destination },
+    });
+
+    (compiled.querySelector('.view-all-btn') as HTMLButtonElement).click();
+    expect(navigate).toHaveBeenLastCalledWith(['/explore'], {
+      queryParams: {},
+    });
+  });
+
   it('cycles destination gallery and opens lightbox viewer on photo click', async () => {
     vi.useFakeTimers();
     await TestBed.configureTestingModule({
