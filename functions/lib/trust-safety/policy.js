@@ -16,6 +16,7 @@ const node_crypto_1 = require("node:crypto");
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
+const firestore_db_js_1 = require("../firestore-db.js");
 exports.STAFF_ROLES = [
     'SUPER_ADMIN',
     'MODERATOR',
@@ -44,10 +45,10 @@ const uidPattern = /^[^/]{1,128}$/;
 const caseIdPattern = /^[a-f0-9]{64}$/;
 const idempotencyPattern = /^[A-Za-z0-9_-]{16,128}$/;
 const reasonMaxLength = 2000;
-exports.setStaffRole = (0, https_1.onCall)(staffOptions, (request) => changeStaffRole(request, (0, firestore_1.getFirestore)()));
-exports.listStaffRoles = (0, https_1.onCall)(staffOptions, (request) => readStaffRoles(request, (0, firestore_1.getFirestore)()));
-exports.applyModerationRestriction = (0, https_1.onCall)(staffOptions, (request) => applyRestriction(request, (0, firestore_1.getFirestore)()));
-exports.revokeModerationRestriction = (0, https_1.onCall)(staffOptions, (request) => revokeRestriction(request, (0, firestore_1.getFirestore)()));
+exports.setStaffRole = (0, https_1.onCall)(staffOptions, (request) => changeStaffRole(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.listStaffRoles = (0, https_1.onCall)(staffOptions, (request) => readStaffRoles(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.applyModerationRestriction = (0, https_1.onCall)(staffOptions, (request) => applyRestriction(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.revokeModerationRestriction = (0, https_1.onCall)(staffOptions, (request) => revokeRestriction(request, (0, firestore_db_js_1.getTargetFirestore)()));
 function restrictionRef(db, uid, restrictionId) {
     return db.doc(`userRestrictions/${uid}/items/${restrictionId}`);
 }

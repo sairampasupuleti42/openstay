@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { Timestamp } from 'firebase-admin/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { getTargetFirestore } from '../firestore-db.js';
 import { assertStaffPermission, TRUST_SAFETY_POLICY } from './policy.js';
 
 const retentionCallableOptions = {
@@ -26,12 +27,12 @@ const retainedCollections = [
 ] as const;
 
 export const setModerationCaseLegalHold = onCall(retentionCallableOptions, (request) =>
-  updateCaseLegalHold(request, getFirestore()));
+  updateCaseLegalHold(request, getTargetFirestore()));
 
 export const purgeExpiredTrustSafetyRecords = onSchedule(
   { schedule: 'every 24 hours', timeZone: 'UTC', region: 'us-central1' },
   async () => {
-    await purgeExpiredRecords(getFirestore());
+    await purgeExpiredRecords(getTargetFirestore());
   },
 );
 

@@ -11,7 +11,6 @@ import { BrowserNotificationService } from './core/services/browser-notification
 import { PwaStatusService } from './core/services/pwa-status.service';
 import { LanguageService } from './services/language.service';
 import { TranslatePipe } from '@ngx-translate/core';
-import { ChatbotPanelComponent } from './shared/components/chatbot-panel/chatbot-panel.component';
 import { LanguageSwitcher } from './shared/components/language-switcher/language-switcher';
 import { OfflineIndicator } from './shared/components/offline-indicator/offline-indicator';
 import { ThemeToggle } from './shared/components/theme-toggle/theme-toggle';
@@ -32,7 +31,6 @@ interface BeforeInstallPromptEvent extends Event {
     MatIconModule,
     MatToolbarModule,
     TranslatePipe,
-    ChatbotPanelComponent,
     LanguageSwitcher,
     OfflineIndicator,
     ThemeToggle,

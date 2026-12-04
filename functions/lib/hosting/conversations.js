@@ -11,6 +11,7 @@ const node_crypto_1 = require("node:crypto");
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
+const firestore_db_js_1 = require("../firestore-db.js");
 const host_participation_js_1 = require("./host-participation.js");
 const public_listings_js_1 = require("./public-listings.js");
 const blocking_js_1 = require("../trust/blocking.js");
@@ -29,12 +30,12 @@ const cursorLifetimeMs = 15 * 60 * 1000;
 const maxActiveConversationCursors = 100;
 const allowedReactionEmojis = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 const replyPreviewMaxLength = 120;
-exports.openConversation = (0, https_1.onCall)(options, (request) => getOrCreateConversation(request, (0, firestore_1.getFirestore)()));
-exports.sendConversationMessage = (0, https_1.onCall)(options, (request) => sendMessage(request, (0, firestore_1.getFirestore)()));
-exports.listConversations = (0, https_1.onCall)(options, (request) => listParticipantConversations(request, (0, firestore_1.getFirestore)()));
-exports.markConversationRead = (0, https_1.onCall)(options, (request) => markRead(request, (0, firestore_1.getFirestore)()));
-exports.reactToConversationMessage = (0, https_1.onCall)(options, (request) => toggleMessageReaction(request, (0, firestore_1.getFirestore)()));
-exports.deleteConversationMessage = (0, https_1.onCall)(options, (request) => deleteMessage(request, (0, firestore_1.getFirestore)()));
+exports.openConversation = (0, https_1.onCall)(options, (request) => getOrCreateConversation(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.sendConversationMessage = (0, https_1.onCall)(options, (request) => sendMessage(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.listConversations = (0, https_1.onCall)(options, (request) => listParticipantConversations(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.markConversationRead = (0, https_1.onCall)(options, (request) => markRead(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.reactToConversationMessage = (0, https_1.onCall)(options, (request) => toggleMessageReaction(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.deleteConversationMessage = (0, https_1.onCall)(options, (request) => deleteMessage(request, (0, firestore_db_js_1.getTargetFirestore)()));
 function inputObject(data, fields) {
     if (!data || typeof data !== 'object' || Array.isArray(data)
         || Object.keys(data).some((key) => !fields.includes(key))) {

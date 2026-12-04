@@ -1,7 +1,6 @@
 import {
   FieldPath,
   Timestamp,
-  getFirestore,
 } from 'firebase-admin/firestore';
 import {
   CallableRequest,
@@ -9,6 +8,7 @@ import {
   onCall,
 } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { getTargetFirestore } from '../firestore-db.js';
 import {
   HOST_PARTICIPATION_TERMS_DIGEST,
   HOST_PARTICIPATION_TERMS_VERSION,
@@ -219,12 +219,12 @@ interface ValidPublicHostData extends Record<string, unknown> {
 
 export const searchPublishedListings = onCall(
   { enforceAppCheck, region: FUNCTIONS_REGION },
-  (request) => searchPublicListings(request, getFirestore()),
+  (request) => searchPublicListings(request, getTargetFirestore()),
 );
 
 export const getPublicListingDetails = onCall(
   { enforceAppCheck, region: FUNCTIONS_REGION },
-  (request) => loadPublicListingDetails(request, getFirestore()),
+  (request) => loadPublicListingDetails(request, getTargetFirestore()),
 );
 
 export async function searchPublicListings(

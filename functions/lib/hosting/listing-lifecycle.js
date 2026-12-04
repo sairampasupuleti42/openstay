@@ -6,6 +6,7 @@ const node_crypto_1 = require("node:crypto");
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
+const firestore_db_js_1 = require("../firestore-db.js");
 const host_participation_js_1 = require("./host-participation.js");
 const public_listings_js_1 = require("./public-listings.js");
 const policy_js_1 = require("../trust-safety/policy.js");
@@ -79,7 +80,7 @@ exports.publishListing = (0, https_1.onCall)({ enforceAppCheck: app_check_js_1.e
 exports.pauseListing = (0, https_1.onCall)({ enforceAppCheck: app_check_js_1.enforceAppCheck, region: FUNCTIONS_REGION }, (request) => transitionListing(request, 'pause'));
 exports.resumeListing = (0, https_1.onCall)({ enforceAppCheck: app_check_js_1.enforceAppCheck, region: FUNCTIONS_REGION }, (request) => transitionListing(request, 'resume'));
 exports.archiveListing = (0, https_1.onCall)({ enforceAppCheck: app_check_js_1.enforceAppCheck, region: FUNCTIONS_REGION }, (request) => transitionListing(request, 'archive'));
-async function transitionListing(request, action, db = (0, firestore_1.getFirestore)()) {
+async function transitionListing(request, action, db = (0, firestore_db_js_1.getTargetFirestore)()) {
     const uid = request.auth?.uid;
     if (!uid)
         throw new https_1.HttpsError('unauthenticated', 'Sign in to manage this listing.');

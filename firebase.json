@@ -5,7 +5,7 @@
     "rewrites": [{ "source": "**", "destination": "/index.csr.html" }]
   },
   "firestore": {
-    "database": "(default)",
+    "database": "ai-studio-openstay-20290013-588c-471b-a107-af926b068fd8",
     "rules": "firebase/firestore.rules",
     "indexes": "firebase/firestore.indexes.json"
   },

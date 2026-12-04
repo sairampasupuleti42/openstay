@@ -14,6 +14,7 @@ const https_1 = require("firebase-functions/v2/https");
 const scheduler_1 = require("firebase-functions/v2/scheduler");
 const logger_1 = require("firebase-functions/logger");
 const app_check_js_1 = require("../app-check.js");
+const firestore_db_js_1 = require("../firestore-db.js");
 const policy_js_1 = require("../trust-safety/policy.js");
 const region = 'us-central1';
 const options = { region, enforceAppCheck: app_check_js_1.enforceAppCheck };
@@ -82,28 +83,29 @@ const content = {
         message: 'A participant submitted a review about a completed stay.',
     },
 };
-exports.notifyHostingRequestCreated = (0, firestore_2.onDocumentCreated)({ document: 'hostingRequests/{requestId}', region, retry: true }, async (event) => {
+exports.notifyHostingRequestCreated = (0, firestore_2.onDocumentCreated)({ document: 'hostingRequests/{requestId}', database: firestore_db_js_1.TARGET_FIRESTORE_DATABASE_ID, region, retry: true }, async (event) => {
     const snapshot = event.data;
     if (!snapshot)
         return;
     await processRequestCreatedNotification({
         requestId: event.params.requestId,
         data: snapshot.data(),
-    }, (0, firestore_1.getFirestore)());
+    }, (0, firestore_db_js_1.getTargetFirestore)());
 });
-exports.notifyHostingRequestTransition = (0, firestore_2.onDocumentCreated)({ document: 'hostingRequests/{requestId}/events/{eventId}', region, retry: true }, async (event) => {
+exports.notifyHostingRequestTransition = (0, firestore_2.onDocumentCreated)({ document: 'hostingRequests/{requestId}/events/{eventId}', database: firestore_db_js_1.TARGET_FIRESTORE_DATABASE_ID, region, retry: true }, async (event) => {
     const snapshot = event.data;
     if (!snapshot)
         return;
-    const request = await (0, firestore_1.getFirestore)().doc(`hostingRequests/${event.params.requestId}`).get();
+    const db = (0, firestore_db_js_1.getTargetFirestore)();
+    const request = await db.doc(`hostingRequests/${event.params.requestId}`).get();
     await processRequestTransitionNotification({
         requestId: event.params.requestId,
         eventId: event.params.eventId,
         event: snapshot.data(),
         request: request.data(),
-    }, (0, firestore_1.getFirestore)());
+    }, db);
 });
-exports.notifyNewConversationMessage = (0, firestore_2.onDocumentCreated)({ document: 'conversations/{conversationId}/messages/{messageId}', region, retry: true }, async (event) => {
+exports.notifyNewConversationMessage = (0, firestore_2.onDocumentCreated)({ document: 'conversations/{conversationId}/messages/{messageId}', database: firestore_db_js_1.TARGET_FIRESTORE_DATABASE_ID, region, retry: true }, async (event) => {
     const snapshot = event.data;
     if (!snapshot)
         return;
@@ -111,11 +113,11 @@ exports.notifyNewConversationMessage = (0, firestore_2.onDocumentCreated)({ docu
         conversationId: event.params.conversationId,
         messageId: event.params.messageId,
         message: snapshot.data(),
-    }, (0, firestore_1.getFirestore)());
+    }, (0, firestore_db_js_1.getTargetFirestore)());
 });
-exports.markNotificationRead = (0, https_1.onCall)(options, (request) => readOneNotification(request, (0, firestore_1.getFirestore)()));
-exports.markAllNotificationsRead = (0, https_1.onCall)(options, (request) => readAllNotifications(request, (0, firestore_1.getFirestore)()));
-exports.purgeExpiredNotifications = (0, scheduler_1.onSchedule)({ region, schedule: 'every 5 minutes', timeoutSeconds: 540 }, async () => { await deleteExpiredNotifications((0, firestore_1.getFirestore)()); });
+exports.markNotificationRead = (0, https_1.onCall)(options, (request) => readOneNotification(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.markAllNotificationsRead = (0, https_1.onCall)(options, (request) => readAllNotifications(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.purgeExpiredNotifications = (0, scheduler_1.onSchedule)({ region, schedule: 'every 5 minutes', timeoutSeconds: 540 }, async () => { await deleteExpiredNotifications((0, firestore_db_js_1.getTargetFirestore)()); });
 function caller(request) {
     const uid = request.auth?.uid;
     if (!uid)

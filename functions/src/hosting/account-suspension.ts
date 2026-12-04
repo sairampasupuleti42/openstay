@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { FieldValue } from 'firebase-admin/firestore';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
+import { getTargetFirestore, TARGET_FIRESTORE_DATABASE_ID } from '../firestore-db.js';
 import { pausePublishedListings } from './listing-state.js';
 
 function suspensionRefs(db: FirebaseFirestore.Firestore, uid: string) {
@@ -88,6 +89,7 @@ export async function reactivateAccount(
 export const pauseListingsOnAccountSuspension = onDocumentUpdated(
   {
     document: 'users/{uid}',
+    database: TARGET_FIRESTORE_DATABASE_ID,
     region: 'us-central1',
     retry: true,
   },
@@ -100,7 +102,7 @@ export const pauseListingsOnAccountSuspension = onDocumentUpdated(
     ) {
       return;
     }
-    await pauseListingsForSuspendedAccount(getFirestore(), event.params.uid);
+    await pauseListingsForSuspendedAccount(getTargetFirestore(), event.params.uid);
   },
 );
 

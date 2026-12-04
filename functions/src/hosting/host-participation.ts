@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
-  getFirestore,
   FieldValue,
   Timestamp,
 } from 'firebase-admin/firestore';
@@ -10,6 +9,7 @@ import {
   onCall,
 } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { getTargetFirestore } from '../firestore-db.js';
 import { pausePublishedListings } from './listing-state.js';
 import { assertEligible } from '../trust-safety/policy.js';
 
@@ -68,7 +68,7 @@ export async function recordParticipationEvent(
   }
   const idempotencyKey = data['idempotencyKey'];
 
-  const db = getFirestore();
+  const db = getTargetFirestore();
   const userRef = db.doc(`users/${uid}`);
   const eventId = createHash('sha256')
     .update(`${uid}\0${idempotencyKey}`)

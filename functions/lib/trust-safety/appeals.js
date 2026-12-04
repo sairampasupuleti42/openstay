@@ -12,6 +12,7 @@ const node_crypto_1 = require("node:crypto");
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
+const firestore_db_js_1 = require("../firestore-db.js");
 const policy_js_1 = require("./policy.js");
 const callableOptions = {
     region: 'us-central1',
@@ -20,13 +21,13 @@ const callableOptions = {
 const idPattern = /^[a-f0-9]{64}$/;
 const idempotencyPattern = /^[A-Za-z0-9_-]{16,128}$/;
 const pageSize = 25;
-exports.submitModerationAppeal = (0, https_1.onCall)(callableOptions, (request) => submitAppeal(request, (0, firestore_1.getFirestore)()));
-exports.listMyModerationAppeals = (0, https_1.onCall)(callableOptions, (request) => listMemberAppeals(request, (0, firestore_1.getFirestore)()));
-exports.listMyAppealableDecisions = (0, https_1.onCall)(callableOptions, (request) => listAppealableDecisions(request, (0, firestore_1.getFirestore)()));
-exports.getMyModerationAppeal = (0, https_1.onCall)(callableOptions, (request) => getMemberAppeal(request, (0, firestore_1.getFirestore)()));
-exports.listAppealsForReview = (0, https_1.onCall)(callableOptions, (request) => listReviewAppeals(request, (0, firestore_1.getFirestore)()));
-exports.claimAppealForReview = (0, https_1.onCall)(callableOptions, (request) => claimAppeal(request, (0, firestore_1.getFirestore)()));
-exports.decideModerationAppeal = (0, https_1.onCall)(callableOptions, (request) => decideAppeal(request, (0, firestore_1.getFirestore)()));
+exports.submitModerationAppeal = (0, https_1.onCall)(callableOptions, (request) => submitAppeal(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.listMyModerationAppeals = (0, https_1.onCall)(callableOptions, (request) => listMemberAppeals(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.listMyAppealableDecisions = (0, https_1.onCall)(callableOptions, (request) => listAppealableDecisions(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.getMyModerationAppeal = (0, https_1.onCall)(callableOptions, (request) => getMemberAppeal(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.listAppealsForReview = (0, https_1.onCall)(callableOptions, (request) => listReviewAppeals(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.claimAppealForReview = (0, https_1.onCall)(callableOptions, (request) => claimAppeal(request, (0, firestore_db_js_1.getTargetFirestore)()));
+exports.decideModerationAppeal = (0, https_1.onCall)(callableOptions, (request) => decideAppeal(request, (0, firestore_db_js_1.getTargetFirestore)()));
 function caller(request) {
     const uid = request.auth?.uid;
     if (!uid)

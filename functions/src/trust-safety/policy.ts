@@ -3,10 +3,10 @@ import {
   FieldPath,
   FieldValue,
   Timestamp,
-  getFirestore,
 } from 'firebase-admin/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { getTargetFirestore } from '../firestore-db.js';
 
 export const STAFF_ROLES = [
   'SUPER_ADMIN',
@@ -44,13 +44,13 @@ const idempotencyPattern = /^[A-Za-z0-9_-]{16,128}$/;
 const reasonMaxLength = 2000;
 
 export const setStaffRole = onCall(staffOptions, (request) =>
-  changeStaffRole(request, getFirestore()));
+  changeStaffRole(request, getTargetFirestore()));
 export const listStaffRoles = onCall(staffOptions, (request) =>
-  readStaffRoles(request, getFirestore()));
+  readStaffRoles(request, getTargetFirestore()));
 export const applyModerationRestriction = onCall(staffOptions, (request) =>
-  applyRestriction(request, getFirestore()));
+  applyRestriction(request, getTargetFirestore()));
 export const revokeModerationRestriction = onCall(staffOptions, (request) =>
-  revokeRestriction(request, getFirestore()));
+  revokeRestriction(request, getTargetFirestore()));
 
 export function restrictionRef(
   db: FirebaseFirestore.Firestore,

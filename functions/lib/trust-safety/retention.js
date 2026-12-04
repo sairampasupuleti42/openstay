@@ -8,6 +8,7 @@ const firestore_1 = require("firebase-admin/firestore");
 const scheduler_1 = require("firebase-functions/v2/scheduler");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
+const firestore_db_js_1 = require("../firestore-db.js");
 const policy_js_1 = require("./policy.js");
 const retentionCallableOptions = {
     region: 'us-central1',
@@ -25,10 +26,12 @@ const retainedCollections = [
     'auditLogs',
     'staffRoleOperations',
     'legalHoldOperations',
+    'communityPostOperations',
+    'communityRateLimits',
 ];
-exports.setModerationCaseLegalHold = (0, https_1.onCall)(retentionCallableOptions, (request) => updateCaseLegalHold(request, (0, firestore_1.getFirestore)()));
+exports.setModerationCaseLegalHold = (0, https_1.onCall)(retentionCallableOptions, (request) => updateCaseLegalHold(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.purgeExpiredTrustSafetyRecords = (0, scheduler_1.onSchedule)({ schedule: 'every 24 hours', timeZone: 'UTC', region: 'us-central1' }, async () => {
-    await purgeExpiredRecords((0, firestore_1.getFirestore)());
+    await purgeExpiredRecords((0, firestore_db_js_1.getTargetFirestore)());
 });
 function caller(request) {
     const uid = request.auth?.uid;

@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { FieldPath, FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { FieldPath, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { getTargetFirestore } from '../firestore-db.js';
 import { HOST_PARTICIPATION_TERMS_DIGEST, HOST_PARTICIPATION_TERMS_VERSION } from './host-participation.js';
 import { isSafePublicText, isValidPublicListing } from './public-listings.js';
 import { expireCompletionWindow, projectCompletion } from './stay-completion.js';
@@ -13,11 +14,11 @@ const idPattern = /^[^/]{1,150}$/;
 const requestIdPattern = /^[a-f0-9]{64}$/;
 const pageSize = 20;
 
-export const createHostingRequest = onCall(options, (request) => createRequest(request, getFirestore()));
-export const listTravellerHostingRequests = onCall(options, (request) => listRequests(request, 'travellerUid', getFirestore()));
-export const listHostHostingRequests = onCall(options, (request) => listRequests(request, 'hostUid', getFirestore()));
-export const getHostingRequest = onCall(options, (request) => getRequest(request, getFirestore()));
-export const decideHostingRequest = onCall(options, (request) => transitionRequest(request, getFirestore()));
+export const createHostingRequest = onCall(options, (request) => createRequest(request, getTargetFirestore()));
+export const listTravellerHostingRequests = onCall(options, (request) => listRequests(request, 'travellerUid', getTargetFirestore()));
+export const listHostHostingRequests = onCall(options, (request) => listRequests(request, 'hostUid', getTargetFirestore()));
+export const getHostingRequest = onCall(options, (request) => getRequest(request, getTargetFirestore()));
+export const decideHostingRequest = onCall(options, (request) => transitionRequest(request, getTargetFirestore()));
 
 function caller(request: CallableRequest<unknown>): string {
   if (!request.auth?.uid) throw new HttpsError('unauthenticated', 'Sign in to manage hosting requests.');
