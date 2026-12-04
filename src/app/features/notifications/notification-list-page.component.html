@@ -10,6 +10,38 @@
     </button>
   </header>
 
+  <section class="preferences" aria-labelledby="community-preferences-heading">
+    <h2 id="community-preferences-heading">Community engagement notifications</h2>
+    <p>These are generic in-app notifications. They are off until you enable a category.</p>
+    @if (preferencesLoading()) {
+      <p role="status">Loading community preferences…</p>
+    } @else if (preferencesError()) {
+      <p class="error" role="alert">{{ preferencesError() }}</p>
+      <button mat-stroked-button type="button" (click)="loadEngagementPreferences()">Try again</button>
+    } @else if (engagementPreferences(); as preferences) {
+      <label>
+        <input type="checkbox" [checked]="preferences.followers"
+          (change)="updateEngagementPreference('followers', $event)" />
+        New followers
+      </label>
+      <label>
+        <input type="checkbox" [checked]="preferences.likes"
+          (change)="updateEngagementPreference('likes', $event)" />
+        Likes on my posts
+      </label>
+      <label>
+        <input type="checkbox" [checked]="preferences.comments"
+          (change)="updateEngagementPreference('comments', $event)" />
+        Comments on my posts
+      </label>
+      <button mat-stroked-button type="button" [disabled]="preferencesSaving()"
+        (click)="saveEngagementPreferences()">
+        {{ preferencesSaving() ? 'Saving…' : 'Save community preferences' }}
+      </button>
+      @if (preferencesMessage()) { <p role="status">{{ preferencesMessage() }}</p> }
+    }
+  </section>
+
   @if (browserNotifications.permission() === 'default') {
     <button mat-stroked-button type="button" (click)="browserNotifications.enable()">
       Enable browser notifications
@@ -41,6 +73,7 @@
     <div class="list" aria-label="Your notifications">
       @for (notification of items(); track notification.notificationId) {
         <article class="card" [class.unread]="!notification.read">
+          @if (!notification.read) { <p class="unread-label">Unread</p> }
           <h2>{{ notification.title }}</h2>
           <p>{{ notification.message }}</p>
           <time [attr.datetime]="notification.createdAt.toDate().toISOString()">
@@ -48,7 +81,7 @@
           </time>
           <div class="actions">
             <button mat-stroked-button type="button" [disabled]="updatingId() === notification.notificationId" (click)="open(notification)">
-              {{ notification.type === 'new_message' ? 'Open conversation' : 'View request or stay' }}
+              {{ notification.type === 'community_new_follower' ? 'Mark as read' : notification.communityPostId ? 'Open community post' : notification.type === 'new_message' ? 'Open conversation' : 'View request or stay' }}
             </button>
             @if (!notification.read) {
               <button mat-button type="button" [disabled]="updatingId() === notification.notificationId" (click)="markOne(notification)">

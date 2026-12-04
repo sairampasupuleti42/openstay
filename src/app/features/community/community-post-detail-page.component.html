@@ -21,7 +21,83 @@
           [queryParams]="{ targetType: 'communityPost', targetId: item.postId }">
           Report this post privately
         </a>
+        @if (engagement(); as stats) {
+          <div class="engagement-actions">
+            <button type="button" [attr.aria-pressed]="stats.likedByMe" (click)="toggleLike()">
+              {{ stats.likedByMe ? 'Unlike' : 'Like' }} · {{ stats.reactionCount }}
+            </button>
+            <span>{{ stats.commentCount }} comments</span>
+          </div>
+        }
       </article>
+      <section class="discussion" aria-labelledby="discussion-heading">
+        <h2 id="discussion-heading">Discussion</h2>
+        <p class="muted">Comments are text-only and do not support replies.</p>
+        <label for="comment-body">Add a comment</label>
+        <textarea id="comment-body" rows="4" [value]="commentBody()" (input)="updateCommentBody($event)"
+          [disabled]="commentSaving() || !!pendingComment()" aria-describedby="comment-hint"></textarea>
+        <p id="comment-hint" class="muted">{{ commentBytes() }} / 2048 bytes</p>
+        @if (pendingComment()) {
+          <p role="status">The comment may already have been saved. Retry with the same text to avoid duplicates.</p>
+        }
+        <button type="button" [disabled]="commentSaving() || !commentBody().trim()"
+          (click)="createComment()">
+          {{ commentSaving() ? 'Posting…' : pendingComment() ? 'Retry comment' : 'Post comment' }}
+        </button>
+        @if (commentActionError()) {
+          <p class="error" role="alert">{{ commentActionError() }}</p>
+        }
+        @if (commentsLoading() && comments().length === 0) {
+          <p role="status">Loading comments…</p>
+        } @else if (commentsError()) {
+          <p class="error" role="alert">{{ commentsError() }}</p>
+          <button type="button" (click)="retryComments()">Try loading comments again</button>
+        } @else if (comments().length === 0) {
+          <p class="muted">No comments yet.</p>
+        }
+        <ol class="comments">
+          @for (comment of comments(); track comment.commentId) {
+            <li>
+              <article class="comment">
+                <header>
+                  <p class="author">{{ comment.author.displayName }} <span>&#64;{{ comment.author.username }}</span></p>
+                  <time [attr.datetime]="comment.updatedAt">{{ comment.updatedAt | date:'medium' }}</time>
+                </header>
+                @if (editingCommentId() === comment.commentId) {
+                  <label [for]="'edit-comment-' + comment.commentId">Edit your comment</label>
+                  <textarea [id]="'edit-comment-' + comment.commentId" rows="3" [value]="editBody()"
+                    (input)="updateEditBody($event)" [disabled]="editSaving()"></textarea>
+                  <div class="comment-actions">
+                    <button type="button" [disabled]="editSaving() || !editBody().trim()"
+                      (click)="saveEdit(comment)">Save edit</button>
+                    <button type="button" [disabled]="editSaving()" (click)="cancelEdit()">Cancel</button>
+                  </div>
+                } @else {
+                  <p class="comment-body">{{ comment.body }}</p>
+                  <a class="report-link" [routerLink]="['/account/trust/report']"
+                    [queryParams]="{
+                      targetType: 'communityComment',
+                      targetId: comment.postId + '/' + comment.commentId
+                    }">
+                    Report comment privately
+                  </a>
+                  @if (comment.own) {
+                    <div class="comment-actions">
+                      <button type="button" (click)="beginEdit(comment)">Edit</button>
+                      <button type="button" (click)="deleteComment(comment)">Delete</button>
+                    </div>
+                  }
+                }
+              </article>
+            </li>
+          }
+        </ol>
+        @if (hasMoreComments()) {
+          <button type="button" [disabled]="commentsLoading()" (click)="loadMoreComments()">
+            {{ commentsLoading() ? 'Loading…' : 'Load more comments' }}
+          </button>
+        }
+      </section>
     }
   </section>
 </main>

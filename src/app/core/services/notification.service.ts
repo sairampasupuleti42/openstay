@@ -43,7 +43,14 @@ const notificationTypes: NotificationType[] = [
   'stay_completion_window_expired',
   'stay_completed',
   'stay_review_received',
+  'community_new_follower',
+  'community_post_liked',
+  'community_post_commented',
 ];
+
+function isNotificationType(value: unknown): value is NotificationType {
+  return typeof value === 'string' && notificationTypes.includes(value as NotificationType);
+}
 
 @Injectable({ providedIn: 'root' })
 export class NotificationService {
@@ -125,7 +132,10 @@ export class NotificationService {
             if (change.type !== 'added' || seen.has(change.doc.id)) continue;
             seen.add(change.doc.id);
             const item = this.notification(change.doc, uid);
-            if (!oldestInitial || item.createdAt.toMillis() > oldestInitial.toMillis()) next(item);
+            if (!item.type.startsWith('community_')
+                && (!oldestInitial || item.createdAt.toMillis() > oldestInitial.toMillis())) {
+              next(item);
+            }
           }
         } catch (validationError) {
           error(validationError);
@@ -227,9 +237,18 @@ export class NotificationService {
     const data = snapshot.data();
     if (data['notificationId'] !== snapshot.id
         || data['recipientUid'] !== uid
-        || !notificationTypes.includes(data['type'])
-        || typeof data['requestId'] !== 'string'
-        || !/^[a-f0-9]{64}$/.test(data['requestId'])
+        || !isNotificationType(data['type'])
+        || (data['requestId'] !== undefined
+          && (typeof data['requestId'] !== 'string'
+            || !/^[a-f0-9]{64}$/.test(data['requestId'])))
+        || (data['communityPostId'] !== undefined
+          && (typeof data['communityPostId'] !== 'string'
+            || !/^[a-f0-9]{64}$/.test(data['communityPostId'])))
+        || (data['type'] === 'community_new_follower'
+          ? data['communityPostId'] !== undefined || data['requestId'] !== undefined
+          : data['type'].startsWith('community_')
+            ? typeof data['communityPostId'] !== 'string' || data['requestId'] !== undefined
+            : typeof data['requestId'] !== 'string')
         || typeof data['title'] !== 'string'
         || data['title'].length > 100
         || typeof data['message'] !== 'string'
@@ -245,8 +264,10 @@ export class NotificationService {
       notificationId: data['notificationId'],
       recipientUid: data['recipientUid'],
       type: data['type'],
-      requestId: data['requestId'],
+      ...(typeof data['requestId'] === 'string' ? { requestId: data['requestId'] } : {}),
       ...(typeof data['conversationId'] === 'string' ? { conversationId: data['conversationId'] } : {}),
+      ...(typeof data['communityPostId'] === 'string'
+        ? { communityPostId: data['communityPostId'] } : {}),
       title: data['title'],
       message: data['message'],
       createdAt: data['createdAt'],

@@ -7,6 +7,7 @@ import { RealtimeMessagePage } from '../core/models/conversation.model';
 import { ConversationService } from '../core/services/conversation.service';
 import { BlockService } from '../core/services/block.service';
 import { NotificationService } from '../core/services/notification.service';
+import { CommunityService } from '../core/services/community.service';
 import { BrowserNotificationService } from '../core/services/browser-notification.service';
 import { ConversationDetailPageComponent } from './messages/conversation-detail-page.component';
 import { ConversationListPageComponent } from './messages/conversation-list-page.component';
@@ -29,6 +30,8 @@ describe('M4.3 messaging and notification pages', () => {
   const watchUnreadCount = vi.fn();
   const markNotificationRead = vi.fn();
   const markAllNotificationsRead = vi.fn();
+  const loadCommunityPreferences = vi.fn();
+  const saveCommunityPreferences = vi.fn();
   const route = { snapshot: { paramMap: { get: () => requestId } } };
 
   beforeEach(async () => {
@@ -66,6 +69,10 @@ describe('M4.3 messaging and notification pages', () => {
     blockUser.mockResolvedValue(undefined);
     markConversationRead.mockResolvedValue(undefined);
     markNotificationRead.mockResolvedValue(undefined);
+    loadCommunityPreferences.mockResolvedValue({
+      followers: false, likes: false, comments: false,
+    });
+    saveCommunityPreferences.mockImplementation(async (preferences) => preferences);
     watchMessages.mockImplementation((_id, next) => {
       next({
         items: [{
@@ -145,6 +152,14 @@ describe('M4.3 messaging and notification pages', () => {
             watchUnreadCount,
             markRead: markNotificationRead,
             markAllRead: markAllNotificationsRead,
+            errorMessage: (error: unknown) => error instanceof Error ? error.message : 'Error',
+          },
+        },
+        {
+          provide: CommunityService,
+          useValue: {
+            notificationPreferences: loadCommunityPreferences,
+            updateNotificationPreferences: saveCommunityPreferences,
             errorMessage: (error: unknown) => error instanceof Error ? error.message : 'Error',
           },
         },
@@ -236,6 +251,29 @@ describe('M4.3 messaging and notification pages', () => {
     );
     emitPage({ items: [], cursor, hasOlder: false });
     expect(fixture.componentInstance.items()).toEqual([]);
+    fixture.destroy();
+  });
+
+  it('loads engagement preferences as off and saves only the member-selected categories', async () => {
+    const fixture = TestBed.createComponent(NotificationListPageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const inputs = [...fixture.nativeElement.querySelectorAll('.preferences input')] as HTMLInputElement[];
+    expect(inputs).toHaveLength(3);
+    expect(inputs.every((input) => !input.checked)).toBe(true);
+    inputs[1].click();
+    fixture.detectChanges();
+    await fixture.componentInstance.saveEngagementPreferences();
+    fixture.detectChanges();
+
+    expect(loadCommunityPreferences).toHaveBeenCalledOnce();
+    expect(saveCommunityPreferences).toHaveBeenCalledWith({
+      followers: false, likes: true, comments: false,
+    });
+    expect(fixture.nativeElement.textContent)
+      .toContain('Community notification preferences saved.');
     fixture.destroy();
   });
 

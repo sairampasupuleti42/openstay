@@ -13,14 +13,18 @@ export type NotificationType =
   | 'stay_completion_disputed'
   | 'stay_completion_window_expired'
   | 'stay_completed'
-  | 'stay_review_received';
+  | 'stay_review_received'
+  | 'community_new_follower'
+  | 'community_post_liked'
+  | 'community_post_commented';
 
 export interface StayNotification {
   notificationId: string;
   recipientUid: string;
   type: NotificationType;
-  requestId: string;
+  requestId?: string;
   conversationId?: string;
+  communityPostId?: string;
   title: string;
   message: string;
   createdAt: Timestamp;

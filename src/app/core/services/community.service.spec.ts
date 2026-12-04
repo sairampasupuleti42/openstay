@@ -38,4 +38,30 @@ describe('CommunityService', () => {
     await service.get('post-id');
     expect(mocks.httpsCallable).toHaveBeenLastCalledWith(expect.anything(), 'getCommunityPost');
   });
+
+  it('uses server callables for feeds, engagement, comments, and notification preferences', async () => {
+    const call = vi.fn().mockResolvedValue({ data: {} });
+    mocks.getFunctions.mockReturnValue({});
+    mocks.httpsCallable.mockReturnValue(call);
+    TestBed.configureTestingModule({
+      providers: [CommunityService, { provide: FirebaseApp, useValue: {} }],
+    });
+    const service = TestBed.inject(CommunityService);
+
+    await service.feed('following', 'cursor-token');
+    expect(mocks.httpsCallable).toHaveBeenLastCalledWith(expect.anything(), 'getCommunityFeed');
+    expect(call).toHaveBeenLastCalledWith({ feed: 'following', cursor: 'cursor-token' });
+    await service.follow('member_name', true, 'follow-operation-key');
+    expect(mocks.httpsCallable).toHaveBeenLastCalledWith(expect.anything(), 'setCommunityFollow');
+    await service.react('post-id', true, 'reaction-operation-key');
+    expect(mocks.httpsCallable).toHaveBeenLastCalledWith(expect.anything(), 'setCommunityReaction');
+    await service.comments('post-id', null);
+    expect(mocks.httpsCallable).toHaveBeenLastCalledWith(expect.anything(), 'listCommunityComments');
+    await service.createComment('post-id', 'A comment', 'comment-operation-key');
+    expect(mocks.httpsCallable).toHaveBeenLastCalledWith(expect.anything(), 'createCommunityComment');
+    await service.updateNotificationPreferences({ followers: true, likes: false, comments: true });
+    expect(mocks.httpsCallable).toHaveBeenLastCalledWith(
+      expect.anything(), 'setCommunityNotificationPreferences',
+    );
+  });
 });

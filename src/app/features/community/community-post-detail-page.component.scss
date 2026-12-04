@@ -14,6 +14,18 @@ h1 { margin: 0 0 22px; font-size: clamp(34px, 7vw, 50px); line-height: 1.05; }
 .post-body { margin: 0; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
 .muted { margin: 0; }
 .report-link { width: fit-content; }
+.engagement-actions, .comment-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.engagement-actions { margin-top: 8px; }
+.discussion { display: grid; gap: 12px; margin-top: 28px; }
+.discussion h2 { margin: 0; font-size: 24px; }
+.discussion textarea { width: 100%; max-width: 100%; padding: 12px; border: 1px solid var(--openstay-border); border-radius: 10px; background: var(--openstay-warm-white); color: var(--openstay-text); font: inherit; resize: vertical; }
+.comments { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.comment { display: grid; gap: 8px; padding: 16px; border: 1px solid var(--openstay-border); border-radius: 14px; background: var(--openstay-warm-white); }
+.comment header { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 8px; }
+.comment .author { margin: 0; }
+.comment time { color: var(--openstay-muted); font-size: 13px; }
+.comment-body { margin: 0; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.discussion button { min-height: 44px; }
 .state { padding: 16px; border-radius: 14px; background: var(--openstay-cream); }
 .error { color: var(--openstay-member-error); }
 button { min-height: 44px; padding: 0 16px; border: 1px solid var(--openstay-border); border-radius: 10px; background: var(--openstay-warm-white); color: var(--openstay-text); font: inherit; cursor: pointer; }

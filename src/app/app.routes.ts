@@ -106,6 +106,14 @@ export const routes: Routes = [
       ),
   },
   {
+    path: 'community/feed',
+    canActivate: [authenticatedGuard],
+    loadComponent: () =>
+      import('./features/community/community-feed-page.component').then(
+        (module) => module.CommunityFeedPageComponent,
+      ),
+  },
+  {
     path: 'community/:username',
     canActivate: [authenticatedGuard],
     loadComponent: () =>

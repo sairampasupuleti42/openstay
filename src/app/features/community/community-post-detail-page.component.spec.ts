@@ -41,6 +41,10 @@ describe('CommunityPostDetailPageComponent', () => {
   it('renders the authorized post details and links to private reporting', async () => {
     const service = {
       get: vi.fn().mockResolvedValue(post),
+      postEngagement: vi.fn().mockResolvedValue({
+        reactionCount: 0, commentCount: 0, likedByMe: false, commentPreview: [],
+      }),
+      comments: vi.fn().mockResolvedValue({ items: [], hasMore: false, nextCursor: null }),
       errorMessage: (error: unknown) => String(error),
     };
     const fixture = await createPage(service);
@@ -59,6 +63,10 @@ describe('CommunityPostDetailPageComponent', () => {
   it('shows an error and retries the authorized detail request', async () => {
     const service = {
       get: vi.fn().mockRejectedValueOnce({ code: 'functions/not-found' }).mockResolvedValue(post),
+      postEngagement: vi.fn().mockResolvedValue({
+        reactionCount: 0, commentCount: 0, likedByMe: false, commentPreview: [],
+      }),
+      comments: vi.fn().mockResolvedValue({ items: [], hasMore: false, nextCursor: null }),
       errorMessage: () => 'This community post is unavailable.',
     };
     const fixture = await createPage(service);

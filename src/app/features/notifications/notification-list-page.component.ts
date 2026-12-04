@@ -7,6 +7,10 @@ import { AuthService } from '../../core/auth/auth.service';
 import { NotificationPage, StayNotification } from '../../core/models/notification.model';
 import { NotificationService } from '../../core/services/notification.service';
 import { BrowserNotificationService } from '../../core/services/browser-notification.service';
+import {
+  CommunityNotificationPreferences,
+} from '../../core/models/community.model';
+import { CommunityService } from '../../core/services/community.service';
 
 @Component({
   selector: 'app-notification-list-page',
@@ -17,6 +21,7 @@ import { BrowserNotificationService } from '../../core/services/browser-notifica
 export class NotificationListPageComponent implements OnInit, OnDestroy {
   private readonly auth = inject(AuthService);
   private readonly service = inject(NotificationService);
+  private readonly community = inject(CommunityService);
   private readonly router = inject(Router);
   readonly browserNotifications = inject(BrowserNotificationService);
   private unsubscribeNotifications?: () => void;
@@ -35,6 +40,11 @@ export class NotificationListPageComponent implements OnInit, OnDestroy {
   readonly error = signal('');
   readonly actionError = signal('');
   readonly success = signal('');
+  readonly engagementPreferences = signal<CommunityNotificationPreferences | null>(null);
+  readonly preferencesLoading = signal(true);
+  readonly preferencesSaving = signal(false);
+  readonly preferencesError = signal('');
+  readonly preferencesMessage = signal('');
 
   ngOnInit(): void {
     this.uid = this.auth.currentUser?.uid ?? '';
@@ -44,6 +54,7 @@ export class NotificationListPageComponent implements OnInit, OnDestroy {
       return;
     }
     this.startWatch();
+    void this.loadEngagementPreferences();
   }
 
   ngOnDestroy(): void {
@@ -82,13 +93,58 @@ export class NotificationListPageComponent implements OnInit, OnDestroy {
       return;
     }
     this.updatingId.set('');
-    if (notification.type === 'new_message' && notification.conversationId
+    if (notification.type === 'community_new_follower') {
+      this.success.set('Notification marked as read.');
+    } else if (notification.communityPostId && /^[a-f0-9]{64}$/.test(notification.communityPostId)) {
+      await this.router.navigateByUrl(`/community/posts/${notification.communityPostId}`);
+    } else if (notification.type === 'new_message' && notification.conversationId
         && /^[a-f0-9]{64}$/.test(notification.conversationId)) {
       await this.router.navigateByUrl(`/messages/${notification.conversationId}`);
-    } else if (/^[a-f0-9]{64}$/.test(notification.requestId)) {
+    } else if (typeof notification.requestId === 'string'
+        && /^[a-f0-9]{64}$/.test(notification.requestId)) {
       await this.router.navigateByUrl(`/requests/${notification.requestId}`);
     } else {
       this.actionError.set('This notification has an invalid destination.');
+    }
+  }
+
+  updateEngagementPreference(
+    key: keyof CommunityNotificationPreferences,
+    event: Event,
+  ): void {
+    if (!(event.target instanceof HTMLInputElement)) return;
+    const checked = event.target.checked;
+    this.engagementPreferences.update((preferences) => preferences
+      ? { ...preferences, [key]: checked }
+      : preferences);
+    this.preferencesMessage.set('');
+  }
+
+  async loadEngagementPreferences(): Promise<void> {
+    this.preferencesLoading.set(true);
+    this.preferencesError.set('');
+    try {
+      this.engagementPreferences.set(await this.community.notificationPreferences());
+    } catch (error) {
+      this.preferencesError.set(this.community.errorMessage(error));
+    } finally {
+      this.preferencesLoading.set(false);
+    }
+  }
+
+  async saveEngagementPreferences(): Promise<void> {
+    const preferences = this.engagementPreferences();
+    if (!preferences || this.preferencesSaving()) return;
+    this.preferencesSaving.set(true);
+    this.preferencesError.set('');
+    this.preferencesMessage.set('');
+    try {
+      this.engagementPreferences.set(await this.community.updateNotificationPreferences(preferences));
+      this.preferencesMessage.set('Community notification preferences saved.');
+    } catch (error) {
+      this.preferencesError.set(this.community.errorMessage(error));
+    } finally {
+      this.preferencesSaving.set(false);
     }
   }
 
