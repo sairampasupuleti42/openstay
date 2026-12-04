@@ -349,7 +349,9 @@ export async function loadPublicListingDetails(
 }
 
 export function isSafePublicText(value: string): boolean {
-  const normalized = normalizeDecimalDigits(value);
+  const normalized = normalizeDecimalDigits(
+    value.normalize('NFKC').replace(/\p{Cf}/gu, ''),
+  );
   return !EMAIL_PATTERN.test(normalized)
     && !URL_PATTERN.test(normalized)
     && !hasPhoneNumber(normalized)

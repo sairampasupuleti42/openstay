@@ -15,6 +15,10 @@
     <section class="composer" aria-labelledby="composer-heading">
       <h2 id="composer-heading">{{ selectedPostId() ? 'Edit post' : 'Create a post draft' }}</h2>
       <p>Text only. Maximum 2 KiB of UTF-8 text. No media or location data.</p>
+      <p class="muted">
+        Publishing screens for contact details, common address patterns, and coordinates.
+        Detection is heuristic and may miss disclosures; never include private information.
+      </p>
       <p class="muted">An unresolved draft save is temporarily stored in this browser tab for recovery. Avoid shared devices.</p>
       <label for="post-body">Post text</label>
       <textarea id="post-body" rows="6" [value]="body.value" (input)="updateBody($event)"

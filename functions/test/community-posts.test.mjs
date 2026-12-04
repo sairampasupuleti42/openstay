@@ -209,6 +209,74 @@ test('author edits are safe, unpublishing revokes reads, and republishing needs 
     .data().firstPublishTimestamps.length, 1);
 });
 
+test('publishing rejects contact details, common addresses, and exact coordinates', async () => {
+  const unsafeBodies = [
+    'Email host@example.com to arrange a visit.',
+    'Visit 221B Baker Street when you arrive.',
+    'Visit 221\u200bB Baker Street when you arrive.',
+    'Visit 221\u200cB Baker Street when you arrive.',
+    'Visit 221\u200dB Baker Street when you arrive.',
+    'Visit 221\ufeffB Baker Street when you arrive.',
+    'Find the house at 37.774900, -122.419400.',
+  ];
+
+  for (const [index, body] of unsafeBodies.entries()) {
+    const authorUid = uid(`unsafe-community-text-author-${index}`);
+    await seedMember(authorUid);
+    const draft = await createDraft(authorUid, 'unsafe-text', index + 1, body);
+    await assert.rejects(publish(authorUid, draft.postId, 30 + index), {
+      code: 'invalid-argument',
+      message: /contact details, exact addresses, and coordinates/,
+    });
+    const stored = (await db.doc(`communityPosts/${draft.postId}`).get()).data();
+    assert.equal(stored?.['status'], 'draft');
+    assert.equal(stored?.['audience'], 'private');
+  }
+});
+
+test('published edits reject unsafe text and detail reads fail closed for legacy unsafe posts', async () => {
+  const authorUid = uid('unsafe-edit-author');
+  const readerUid = uid('unsafe-edit-reader');
+  await Promise.all([seedMember(authorUid), seedMember(readerUid)]);
+
+  const draft = await createDraft(authorUid, 'safe-before-edit');
+  await publish(authorUid, draft.postId, 31);
+  await assert.rejects(updatePostDraft(call(authorUid, {
+    postId: draft.postId,
+    body: 'Visit 221\u200bB Baker Street when you arrive.',
+    idempotencyKey: key('unsafe-edit'),
+  }), db), {
+    code: 'invalid-argument',
+    message: /contact details, exact addresses, and coordinates/,
+  });
+  assert.equal((await readCommunityPost(call(readerUid, { postId: draft.postId }), db)).body,
+    'A useful travel note.');
+
+  const legacyDraft = await createDraft(authorUid, 'legacy-published');
+  await publish(authorUid, legacyDraft.postId, 32);
+  await db.doc(`communityPosts/${legacyDraft.postId}`).update({
+    body: 'Find the home at 221\u200bB Baker Street.',
+  });
+  await assert.rejects(readCommunityPost(call(readerUid, { postId: legacyDraft.postId }), db), {
+    code: 'not-found',
+  });
+});
+
+test('safe published text retains its original Unicode formatting', async () => {
+  const authorUid = uid('unicode-safe-author');
+  const readerUid = uid('unicode-safe-reader');
+  const safeBody = 'The family 👩‍👩‍👧‍👦 enjoyed the city walk.';
+  await Promise.all([seedMember(authorUid), seedMember(readerUid)]);
+
+  const draft = await createDraft(authorUid, 'safe-unicode-body', 1, safeBody);
+  const published = await publish(authorUid, draft.postId, 33);
+  const read = await readCommunityPost(call(readerUid, { postId: draft.postId }), db);
+
+  assert.equal(published.body, safeBody);
+  assert.equal(read.body, safeBody);
+  assert.equal((await db.doc(`communityPosts/${draft.postId}`).get()).data()?.['body'], safeBody);
+});
+
 test('block state does not leak or alter C1 reads while D18 visibility policy is deferred', async () => {
   const authorUid = uid('visibility-author');
   const readerUid = uid('visibility-reader');

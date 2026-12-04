@@ -122,6 +122,19 @@ test('screens common international street-address formats in public text', () =>
   assert.equal(isSafePublicText('A ten-minute walk to the main road.'), true);
 });
 
+test('screens street addresses when invisible Unicode format characters split the text', () => {
+  for (const formatCharacter of ['\u200b', '\u200c', '\u200d', '\ufeff']) {
+    const address = `Visit 221${formatCharacter}B Baker Street when you arrive.`;
+    assert.equal(isSafePublicText(address), false, `Expected address to be rejected: ${JSON.stringify(address)}`);
+  }
+  for (const safeText of [
+    'A ten-minute walk to the main road.',
+    'The family 👩‍👩‍👧‍👦 enjoyed the city walk.',
+  ]) {
+    assert.equal(isSafePublicText(safeText), true, `Expected safe text: ${safeText}`);
+  }
+});
+
 test('distinguishes phone numbers from dates, quantities and ordinary listing descriptions', () => {
   for (const text of [
     'Bookings are open from 2025-2026 for guests visiting the city.',

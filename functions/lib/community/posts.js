@@ -28,6 +28,19 @@ const mutationWindowMs = 24 * 60 * 60 * 1000;
 const maxMutationsPerWindow = 6;
 const maxPublishesPerWindow = 3;
 const audienceConsentVersion = 'community-audience-v1';
+const unsafePublicTextMessage = 'Remove contact details, exact addresses, and coordinates before publishing.';
+const postFields = new Set([
+    'authorUid',
+    'body',
+    'audience',
+    'status',
+    'createdAt',
+    'updatedAt',
+    'publishedAt',
+    'firstPublishedAt',
+    'audienceConsentAt',
+    'audienceConsentVersion',
+]);
 exports.createCommunityPostDraft = (0, https_1.onCall)(callableOptions, (request) => createPostDraft(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.updateCommunityPostDraft = (0, https_1.onCall)(callableOptions, (request) => updatePostDraft(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.publishCommunityPost = (0, https_1.onCall)(callableOptions, (request) => publishPost(request, (0, firestore_db_js_1.getTargetFirestore)()));
@@ -70,13 +83,17 @@ function timestampValue(value) {
 }
 function validatePost(postId, data) {
     if (!data
+        || Object.keys(data).length !== postFields.size
+        || Object.keys(data).some((field) => !postFields.has(field))
         || typeof data['authorUid'] !== 'string'
+        || !/^[^/]{1,128}$/.test(data['authorUid'])
         || typeof data['body'] !== 'string'
         || Buffer.byteLength(data['body'], 'utf8') > maxBodyBytes
         || !['private', 'community'].includes(String(data['audience']))
         || !['draft', 'published', 'deleted'].includes(String(data['status']))
         || !timestampValue(data['createdAt'])
         || !timestampValue(data['updatedAt'])
+        || data['createdAt'].toMillis() > data['updatedAt'].toMillis()
         || (data['publishedAt'] !== null && !timestampValue(data['publishedAt']))
         || (data['firstPublishedAt'] !== null && !timestampValue(data['firstPublishedAt']))
         || (data['audienceConsentAt'] !== null && !timestampValue(data['audienceConsentAt']))
@@ -86,11 +103,19 @@ function validatePost(postId, data) {
     }
     const status = data['status'];
     const audience = data['audience'];
-    if ((status === 'published' && audience !== 'community')
-        || (status !== 'published' && audience !== 'private')
-        || (status === 'published'
-            && (!timestampValue(data['audienceConsentAt'])
-                || data['audienceConsentVersion'] !== audienceConsentVersion))) {
+    const lifecycleFieldsAreValid = status === 'published'
+        ? audience === 'community'
+            && timestampValue(data['publishedAt'])
+            && timestampValue(data['firstPublishedAt'])
+            && timestampValue(data['audienceConsentAt'])
+            && data['audienceConsentVersion'] === audienceConsentVersion
+            && data['body'].trim().length > 0
+        : audience === 'private'
+            && data['publishedAt'] === null
+            && data['audienceConsentAt'] === null
+            && data['audienceConsentVersion'] === null
+            && (status === 'deleted' || data['body'].trim().length > 0);
+    if (!lifecycleFieldsAreValid) {
         throw new https_1.HttpsError('failed-precondition', 'This community post requires attention.');
     }
     return {
@@ -271,6 +296,9 @@ async function updatePostDraft(request, db) {
         if (!current || current.status === 'deleted') {
             throw new https_1.HttpsError('not-found', 'This community post is unavailable.');
         }
+        if (current.status === 'published' && !(0, public_listings_js_1.isSafePublicText)(body)) {
+            throw new https_1.HttpsError('invalid-argument', unsafePublicTextMessage);
+        }
         if (current.body === body)
             return { data: current };
         const data = { ...current, body, updatedAt: now };
@@ -291,6 +319,9 @@ async function publishPost(request, db) {
     return runMutation(uid, db, 'publish', postId, key, inputFingerprint, async (_transaction, postRef, current, now) => {
         if (!current || current.status === 'deleted') {
             throw new https_1.HttpsError('not-found', 'This community draft is unavailable.');
+        }
+        if (!(0, public_listings_js_1.isSafePublicText)(current.body)) {
+            throw new https_1.HttpsError('invalid-argument', unsafePublicTextMessage);
         }
         if (current.status === 'published' && current.audience === 'community') {
             return { data: current };
@@ -427,6 +458,9 @@ async function readCommunityPost(request, db) {
             throw new https_1.HttpsError('not-found', 'This community post is unavailable.');
         }
         const post = validatePost(postId, data);
+        if (!(0, public_listings_js_1.isSafePublicText)(post.body)) {
+            throw new https_1.HttpsError('not-found', 'This community post is unavailable.');
+        }
         const displayName = author.data()?.['displayName'];
         const username = author.data()?.['username'];
         if (typeof displayName !== 'string' || displayName.trim().length === 0

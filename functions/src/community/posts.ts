@@ -28,6 +28,8 @@ const mutationWindowMs = 24 * 60 * 60 * 1000;
 const maxMutationsPerWindow = 6;
 const maxPublishesPerWindow = 3;
 const audienceConsentVersion = 'community-audience-v1';
+const unsafePublicTextMessage =
+  'Remove contact details, exact addresses, and coordinates before publishing.';
 const postFields = new Set([
   'authorUid',
   'body',
@@ -383,6 +385,9 @@ export async function updatePostDraft(
       if (!current || current.status === 'deleted') {
         throw new HttpsError('not-found', 'This community post is unavailable.');
       }
+      if (current.status === 'published' && !isSafePublicText(body)) {
+        throw new HttpsError('invalid-argument', unsafePublicTextMessage);
+      }
       if (current.body === body) return { data: current };
       const data = { ...current, body, updatedAt: now };
       return {
@@ -407,6 +412,9 @@ export async function publishPost(
     async (_transaction, postRef, current, now) => {
       if (!current || current.status === 'deleted') {
         throw new HttpsError('not-found', 'This community draft is unavailable.');
+      }
+      if (!isSafePublicText(current.body)) {
+        throw new HttpsError('invalid-argument', unsafePublicTextMessage);
       }
       if (current.status === 'published' && current.audience === 'community') {
         return { data: current };
@@ -555,6 +563,9 @@ export async function readCommunityPost(
       throw new HttpsError('not-found', 'This community post is unavailable.');
     }
     const post = validatePost(postId, data);
+    if (!isSafePublicText(post.body)) {
+      throw new HttpsError('not-found', 'This community post is unavailable.');
+    }
     const displayName = author.data()?.['displayName'];
     const username = author.data()?.['username'];
     if (typeof displayName !== 'string' || displayName.trim().length === 0
