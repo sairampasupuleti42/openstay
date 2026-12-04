@@ -1,0 +1,27 @@
+<main class="page">
+  <section class="panel" aria-labelledby="post-heading">
+    <a class="back-link" routerLink="/community/posts">Back to your posts</a>
+    <p class="eyebrow">Openstay community</p>
+    <h1 id="post-heading">Community post</h1>
+    <p role="status" aria-live="polite">{{ loading() ? 'Loading post…' : post() ? 'Post loaded.' : '' }}</p>
+    <p class="error" role="alert">{{ error() }}</p>
+    @if (!loading() && error()) {
+      <div class="state error">
+        <button type="button" (click)="retry()">Try again</button>
+      </div>
+    } @else if (!loading() && post(); as item) {
+      <article class="post">
+        <p class="author">{{ item.author.displayName }} <span>&#64;{{ item.author.username }}</span></p>
+        <p class="post-body">{{ item.body }}</p>
+        <p class="muted">Published {{ item.publishedAt | date:'medium' }}</p>
+        @if (item.updatedAt !== item.createdAt) {
+          <p class="muted">Updated {{ item.updatedAt | date:'medium' }}</p>
+        }
+        <a class="report-link" [routerLink]="['/account/trust/report']"
+          [queryParams]="{ targetType: 'communityPost', targetId: item.postId }">
+          Report this post privately
+        </a>
+      </article>
+    }
+  </section>
+</main>

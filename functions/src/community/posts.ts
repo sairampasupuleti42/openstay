@@ -28,6 +28,18 @@ const mutationWindowMs = 24 * 60 * 60 * 1000;
 const maxMutationsPerWindow = 6;
 const maxPublishesPerWindow = 3;
 const audienceConsentVersion = 'community-audience-v1';
+const postFields = new Set([
+  'authorUid',
+  'body',
+  'audience',
+  'status',
+  'createdAt',
+  'updatedAt',
+  'publishedAt',
+  'firstPublishedAt',
+  'audienceConsentAt',
+  'audienceConsentVersion',
+]);
 
 export const createCommunityPostDraft = onCall(callableOptions, (request) =>
   createPostDraft(request, getTargetFirestore()));
@@ -110,13 +122,17 @@ function validatePost(
   data: FirebaseFirestore.DocumentData | undefined,
 ): CommunityPostData {
   if (!data
+      || Object.keys(data).length !== postFields.size
+      || Object.keys(data).some((field) => !postFields.has(field))
       || typeof data['authorUid'] !== 'string'
+      || !/^[^/]{1,128}$/.test(data['authorUid'])
       || typeof data['body'] !== 'string'
       || Buffer.byteLength(data['body'], 'utf8') > maxBodyBytes
       || !['private', 'community'].includes(String(data['audience']))
       || !['draft', 'published', 'deleted'].includes(String(data['status']))
       || !timestampValue(data['createdAt'])
       || !timestampValue(data['updatedAt'])
+      || data['createdAt'].toMillis() > data['updatedAt'].toMillis()
       || (data['publishedAt'] !== null && !timestampValue(data['publishedAt']))
       || (data['firstPublishedAt'] !== null && !timestampValue(data['firstPublishedAt']))
       || (data['audienceConsentAt'] !== null && !timestampValue(data['audienceConsentAt']))
@@ -126,11 +142,19 @@ function validatePost(
   }
   const status = data['status'] as PostStatus;
   const audience = data['audience'] as PostAudience;
-  if ((status === 'published' && audience !== 'community')
-      || (status !== 'published' && audience !== 'private')
-      || (status === 'published'
-        && (!timestampValue(data['audienceConsentAt'])
-          || data['audienceConsentVersion'] !== audienceConsentVersion))) {
+  const lifecycleFieldsAreValid = status === 'published'
+    ? audience === 'community'
+      && timestampValue(data['publishedAt'])
+      && timestampValue(data['firstPublishedAt'])
+      && timestampValue(data['audienceConsentAt'])
+      && data['audienceConsentVersion'] === audienceConsentVersion
+      && data['body'].trim().length > 0
+    : audience === 'private'
+      && data['publishedAt'] === null
+      && data['audienceConsentAt'] === null
+      && data['audienceConsentVersion'] === null
+      && (status === 'deleted' || data['body'].trim().length > 0);
+  if (!lifecycleFieldsAreValid) {
     throw new HttpsError('failed-precondition', 'This community post requires attention.');
   }
   return {

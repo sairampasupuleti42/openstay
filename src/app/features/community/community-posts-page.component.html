@@ -9,23 +9,31 @@
       address or private stay details.
     </p>
 
-    @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
-    @if (message()) { <p role="status">{{ message() }}</p> }
+    <p class="error" role="alert">{{ error() }}</p>
+    <p role="status">{{ message() }}</p>
 
     <section class="composer" aria-labelledby="composer-heading">
       <h2 id="composer-heading">{{ selectedPostId() ? 'Edit post' : 'Create a post draft' }}</h2>
       <p>Text only. Maximum 2 KiB of UTF-8 text. No media or location data.</p>
+      <p class="muted">An unresolved draft save is temporarily stored in this browser tab for recovery. Avoid shared devices.</p>
       <label for="post-body">Post text</label>
       <textarea id="post-body" rows="6" [value]="body.value" (input)="updateBody($event)"
-        [disabled]="saving()" aria-describedby="post-body-hint"></textarea>
+        [disabled]="saving() || !!pendingCreate()" [attr.aria-invalid]="bodyInvalid() ? 'true' : null"
+        [attr.aria-describedby]="bodyInvalid() ? 'post-body-hint post-body-error' : 'post-body-hint'"></textarea>
       <p id="post-body-hint" class="muted">{{ bodyBytes() }} / 2048 bytes</p>
-      @if (body.touched && body.invalid) {
-        <p class="error">Post text is required and must fit within 2 KiB.</p>
+      @if (bodyInvalid()) {
+        <p id="post-body-error" class="error">Post text is required and must fit within 2 KiB.</p>
       }
+      <p role="status">{{ pendingCreate() && !saving() ? 'The draft may already have been saved. Retry to avoid creating a duplicate.' : '' }}</p>
       <div class="actions">
         <button mat-flat-button class="primary" type="button" [disabled]="saving()" (click)="saveDraft()">
-          {{ saving() ? 'Saving…' : selectedPostId() ? 'Save changes' : 'Save private draft' }}
+          {{ saving() ? 'Saving…' : pendingCreate() ? 'Retry saving draft' : selectedPostId() ? 'Save changes' : 'Save private draft' }}
         </button>
+        @if (pendingCreate()) {
+          <button mat-stroked-button type="button" [disabled]="saving()" (click)="discardPendingCreate()">
+            Start over
+          </button>
+        }
         @if (selectedPostId()) {
           <button mat-stroked-button type="button" [disabled]="saving()" (click)="newDraft()">New draft</button>
         }
@@ -34,9 +42,15 @@
 
     <section class="posts" aria-labelledby="posts-heading">
       <h2 id="posts-heading">Saved posts</h2>
+      <p class="error" role="alert">{{ listError() }}</p>
+      @if (listError()) {
+        <button mat-stroked-button type="button" [disabled]="loading()" (click)="loadPosts(listRetryMore())">
+          Try loading posts again
+        </button>
+      }
       @if (loading() && posts().length === 0) {
         <p role="status">Loading your posts…</p>
-      } @else if (!loading() && posts().length === 0 && !error()) {
+      } @else if (!loading() && posts().length === 0 && !listError()) {
         <p class="empty" role="status">You have no posts yet. Save a private draft to begin.</p>
       } @else {
         <ul>
@@ -50,7 +64,10 @@
                 <p class="muted">Updated {{ post.updatedAt | date:'medium' }}</p>
                 @if (post.status !== 'deleted') {
                   <div class="actions">
-                    <button mat-button type="button" [disabled]="saving()" (click)="edit(post)">Edit</button>
+                    <button mat-button type="button" [disabled]="saving() || !!pendingCreate()" (click)="edit(post)">Edit</button>
+                    @if (post.status === 'published') {
+                      <a mat-button [routerLink]="['/community/posts', post.postId]">View published post</a>
+                    }
                     @if (post.status === 'draft') {
                       <label class="publish-confirmation">
                         <input type="checkbox" [checked]="confirmedPostId() === post.postId"
@@ -73,7 +90,7 @@
             </li>
           }
         </ul>
-        @if (hasMore()) {
+        @if (hasMore() && !listError()) {
           <button mat-stroked-button type="button" [disabled]="loading()" (click)="loadPosts(true)">
             {{ loading() ? 'Loading…' : 'Load more posts' }}
           </button>

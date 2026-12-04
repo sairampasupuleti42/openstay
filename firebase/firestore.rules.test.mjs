@@ -1870,6 +1870,16 @@ test('moderation state is private and hosting restrictions protect direct client
         category: 'SAFETY',
         description: 'Private report content',
       }),
+      setDoc(doc(adminDb, `communityRateLimits/${'h'.repeat(64)}`), {
+        uidDigest: 'h'.repeat(64),
+        mutationTimestamps: [],
+        firstPublishTimestamps: [],
+      }),
+      setDoc(doc(adminDb, `communityPostOperations/${'i'.repeat(64)}`), {
+        uidDigest: 'h'.repeat(64),
+        action: 'publish',
+        postId: 'j'.repeat(64),
+      }),
       setDoc(doc(adminDb, `reportRateLimits/${'g'.repeat(64)}`), {
         uidDigest: 'g'.repeat(64),
         reportTimestamps: [],
@@ -1907,6 +1917,8 @@ test('moderation state is private and hosting restrictions protect direct client
     `staffRoles/${hostUid}`,
     `userRestrictions/${hostUid}/items/${hostingRestrictionId}`,
     `reports/${'b'.repeat(64)}`,
+    `communityRateLimits/${'h'.repeat(64)}`,
+    `communityPostOperations/${'i'.repeat(64)}`,
     `reportRateLimits/${'g'.repeat(64)}`,
     `moderationCases/${'c'.repeat(64)}`,
     `moderationActions/${'d'.repeat(64)}`,

@@ -210,6 +210,10 @@ test('community post reports reuse private M5.3 intake and reject unavailable or
   assert.equal(saved.targetUid, authorUid);
   assert.equal((await db.doc(`moderationCases/${report.caseId}`).get()).data().targetType,
     'communityPost');
+  const reportedPost = (await db.doc(`communityPosts/${postId}`).get()).data();
+  assert.equal(reportedPost.status, 'published');
+  assert.equal(reportedPost.audience, 'community');
+  assert.equal(Object.hasOwn(reportedPost, 'reporterUid'), false);
 
   await assert.rejects(submitReport(call(authorUid, {
     targetType: 'communityPost',

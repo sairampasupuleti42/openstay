@@ -81,6 +81,21 @@ async function publish(userId, postId, index = 1, confirmed = true) {
   }), db);
 }
 
+test('a retried draft creation returns the original post without consuming another mutation', async () => {
+  const authorUid = uid('retry-create-author');
+  await seedMember(authorUid);
+  const original = await createDraft(authorUid, 'retry-create');
+  const retry = await createDraft(authorUid, 'retry-create');
+  assert.deepEqual(retry, original);
+  const posts = await db.collection('communityPosts').where('authorUid', '==', authorUid).get();
+  assert.equal(posts.size, 1);
+  const rate = (await db.doc(`communityRateLimits/${digest(authorUid)}`).get()).data();
+  assert.equal(rate.mutationTimestamps.length, 1);
+  await assert.rejects(createDraft(authorUid, 'retry-create', 1, 'Different text'), {
+    code: 'already-exists',
+  });
+});
+
 test('draft and publish operations enforce caller, verification, ownership, and allowlisted response data', async () => {
   const authorUid = uid('author');
   const otherUid = uid('other');
@@ -333,6 +348,17 @@ test('owner pages return at most ten posts and continue without duplicates', asy
   assert.equal(secondPage.hasMore, false);
   assert.equal(secondPage.nextCursor, null);
   assert.equal(new Set([...firstPage.items, ...secondPage.items].map((post) => post.postId)).size, 11);
+});
+
+test('malformed post document shapes fail closed during owner reads', async () => {
+  const authorUid = uid('malformed-post-author');
+  await seedMember(authorUid);
+  const postId = await seedDraft(authorUid, 1);
+  await db.doc(`communityPosts/${postId}`).update({ moderationStatus: 'approved' });
+
+  await assert.rejects(listMemberPosts(call(authorUid, { cursor: null }), db), {
+    code: 'failed-precondition',
+  });
 });
 
 test('deletion preserves body only while the existing moderation case has a legal hold', async () => {
