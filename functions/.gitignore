@@ -1,2 +1,7 @@
 /lib/
+!/lib/
+/lib/*
+!/lib/community/
+/lib/community/*
+!/lib/community/engagement.js
 /node_modules/

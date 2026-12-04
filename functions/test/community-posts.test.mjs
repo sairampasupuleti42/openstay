@@ -277,7 +277,7 @@ test('safe published text retains its original Unicode formatting', async () => 
   assert.equal((await db.doc(`communityPosts/${draft.postId}`).get()).data()?.['body'], safeBody);
 });
 
-test('block state does not leak or alter C1 reads while D18 visibility policy is deferred', async () => {
+test('block state hides community post detail without disclosing the relationship', async () => {
   const authorUid = uid('visibility-author');
   const readerUid = uid('visibility-reader');
   await Promise.all([seedMember(authorUid), seedMember(readerUid)]);
@@ -288,12 +288,10 @@ test('block state does not leak or alter C1 reads while D18 visibility policy is
     targetUid: authorUid,
   });
 
-  const response = await readCommunityPost(call(readerUid, { postId: draft.postId }), db);
-  assert.equal(response.body, 'A useful travel note.');
-  assert.deepEqual(Object.keys(response).sort(), [
-    'author', 'body', 'createdAt', 'postId', 'publishedAt', 'status', 'updatedAt', 'audience',
-  ].sort());
-  assert.equal(JSON.stringify(response).includes('block'), false);
+  await assert.rejects(readCommunityPost(call(readerUid, { postId: draft.postId }), db), {
+    code: 'not-found',
+    message: 'This community post is unavailable.',
+  });
 });
 
 test('restricted or unavailable accounts cannot publish or read, and unavailable authors are hidden', async () => {

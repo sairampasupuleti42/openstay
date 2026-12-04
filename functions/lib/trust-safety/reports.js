@@ -12,6 +12,8 @@ const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
 const firestore_db_js_1 = require("../firestore-db.js");
+const blocking_js_1 = require("../trust/blocking.js");
+const public_listings_js_1 = require("../hosting/public-listings.js");
 const eligibility_js_1 = require("../community/eligibility.js");
 const policy_js_1 = require("./policy.js");
 exports.REPORT_CATEGORIES = [
@@ -29,6 +31,7 @@ exports.REPORT_TARGET_TYPES = [
     'conversationMessage',
     'stayReview',
     'communityPost',
+    'communityComment',
 ];
 const callableOptions = {
     region: 'us-central1',
@@ -343,6 +346,39 @@ async function resolveReportTarget(transaction, db, reporterUid, targetType, tar
             return null;
         }
         return { targetUid: data['authorUid'] };
+    }
+    if (targetType === 'communityComment') {
+        const [postId, commentId, extra] = targetId.split('/');
+        if (extra !== undefined || !idPattern.test(postId ?? '')
+            || !idPattern.test(commentId ?? ''))
+            return null;
+        await (0, policy_js_1.assertEligible)(transaction, db, reporterUid, 'FULL_ACCOUNT');
+        const [post, comment] = await Promise.all([
+            transaction.get(db.doc(`communityPosts/${postId}`)),
+            transaction.get(db.doc(`communityPosts/${postId}/comments/${commentId}`)),
+        ]);
+        const postData = post.data();
+        const commentData = comment.data();
+        if (!postData || postData['status'] !== 'published'
+            || postData['audience'] !== 'community'
+            || !commentData || commentData['status'] !== 'active'
+            || commentData['postId'] !== postId
+            || typeof commentData['authorUid'] !== 'string'
+            || commentData['authorUid'] === reporterUid
+            || typeof commentData['body'] !== 'string'
+            || !(0, public_listings_js_1.isSafePublicText)(commentData['body']))
+            return null;
+        const targetUid = commentData['authorUid'];
+        const [author, authorRestrictions, block] = await Promise.all([
+            transaction.get(db.doc(`users/${targetUid}`)),
+            transaction.get(db.doc(`userRestrictions/${targetUid}`)),
+            (0, blocking_js_1.readBlockRelationship)(transaction, db, reporterUid, targetUid),
+        ]);
+        if (block.blocked || author.data()?.['accountStatus'] !== 'active'
+            || (0, policy_js_1.summaryHasActiveRestriction)(authorRestrictions.data(), targetUid, 'FULL_ACCOUNT')
+            || !(await (0, eligibility_js_1.hasVerifiedEmail)(targetUid)))
+            return null;
+        return { targetUid };
     }
     if (!idPattern.test(targetId))
         return null;

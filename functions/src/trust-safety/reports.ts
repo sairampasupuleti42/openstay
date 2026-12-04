@@ -11,6 +11,8 @@ import {
 } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
 import { getTargetFirestore } from '../firestore-db.js';
+import { readBlockRelationship } from '../trust/blocking.js';
+import { isSafePublicText } from '../hosting/public-listings.js';
 import { hasVerifiedEmail } from '../community/eligibility.js';
 import {
   assertEligible,
@@ -37,6 +39,7 @@ export const REPORT_TARGET_TYPES = [
   'conversationMessage',
   'stayReview',
   'communityPost',
+  'communityComment',
 ] as const;
 export type ReportTargetType = typeof REPORT_TARGET_TYPES[number];
 
@@ -390,6 +393,37 @@ async function resolveReportTarget(
       return null;
     }
     return { targetUid: data['authorUid'] };
+  }
+
+  if (targetType === 'communityComment') {
+    const [postId, commentId, extra] = targetId.split('/');
+    if (extra !== undefined || !idPattern.test(postId ?? '')
+        || !idPattern.test(commentId ?? '')) return null;
+    await assertEligible(transaction, db, reporterUid, 'FULL_ACCOUNT');
+    const [post, comment] = await Promise.all([
+      transaction.get(db.doc(`communityPosts/${postId}`)),
+      transaction.get(db.doc(`communityPosts/${postId}/comments/${commentId}`)),
+    ]);
+    const postData = post.data();
+    const commentData = comment.data();
+    if (!postData || postData['status'] !== 'published'
+        || postData['audience'] !== 'community'
+        || !commentData || commentData['status'] !== 'active'
+        || commentData['postId'] !== postId
+        || typeof commentData['authorUid'] !== 'string'
+        || commentData['authorUid'] === reporterUid
+        || typeof commentData['body'] !== 'string'
+        || !isSafePublicText(commentData['body'])) return null;
+    const targetUid = commentData['authorUid'];
+    const [author, authorRestrictions, block] = await Promise.all([
+      transaction.get(db.doc(`users/${targetUid}`)),
+      transaction.get(db.doc(`userRestrictions/${targetUid}`)),
+      readBlockRelationship(transaction, db, reporterUid, targetUid),
+    ]);
+    if (block.blocked || author.data()?.['accountStatus'] !== 'active'
+        || summaryHasActiveRestriction(authorRestrictions.data(), targetUid, 'FULL_ACCOUNT')
+        || !(await hasVerifiedEmail(targetUid))) return null;
+    return { targetUid };
   }
 
   if (!idPattern.test(targetId)) return null;

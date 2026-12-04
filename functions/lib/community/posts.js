@@ -13,6 +13,7 @@ const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
 const firestore_db_js_1 = require("../firestore-db.js");
+const blocking_js_1 = require("../trust/blocking.js");
 const public_listings_js_1 = require("../hosting/public-listings.js");
 const policy_js_1 = require("../trust-safety/policy.js");
 const eligibility_js_1 = require("./eligibility.js");
@@ -40,7 +41,10 @@ const postFields = new Set([
     'firstPublishedAt',
     'audienceConsentAt',
     'audienceConsentVersion',
+    'reactionCount',
+    'commentCount',
 ]);
+const requiredPostFields = new Set([...postFields].filter((field) => field !== 'reactionCount' && field !== 'commentCount'));
 exports.createCommunityPostDraft = (0, https_1.onCall)(callableOptions, (request) => createPostDraft(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.updateCommunityPostDraft = (0, https_1.onCall)(callableOptions, (request) => updatePostDraft(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.publishCommunityPost = (0, https_1.onCall)(callableOptions, (request) => publishPost(request, (0, firestore_db_js_1.getTargetFirestore)()));
@@ -83,7 +87,7 @@ function timestampValue(value) {
 }
 function validatePost(postId, data) {
     if (!data
-        || Object.keys(data).length !== postFields.size
+        || [...requiredPostFields].some((field) => !(field in data))
         || Object.keys(data).some((field) => !postFields.has(field))
         || typeof data['authorUid'] !== 'string'
         || !/^[^/]{1,128}$/.test(data['authorUid'])
@@ -98,7 +102,11 @@ function validatePost(postId, data) {
         || (data['firstPublishedAt'] !== null && !timestampValue(data['firstPublishedAt']))
         || (data['audienceConsentAt'] !== null && !timestampValue(data['audienceConsentAt']))
         || (data['audienceConsentVersion'] !== null
-            && typeof data['audienceConsentVersion'] !== 'string')) {
+            && typeof data['audienceConsentVersion'] !== 'string')
+        || (data['reactionCount'] !== undefined
+            && (!Number.isInteger(data['reactionCount']) || data['reactionCount'] < 0))
+        || (data['commentCount'] !== undefined
+            && (!Number.isInteger(data['commentCount']) || data['commentCount'] < 0))) {
         throw new https_1.HttpsError('failed-precondition', 'This community post requires attention.');
     }
     const status = data['status'];
@@ -130,6 +138,8 @@ function validatePost(postId, data) {
         firstPublishedAt: data['firstPublishedAt'],
         audienceConsentAt: data['audienceConsentAt'],
         audienceConsentVersion: data['audienceConsentVersion'],
+        reactionCount: data['reactionCount'] ?? 0,
+        commentCount: data['commentCount'] ?? 0,
     };
 }
 function ownerPostResponse(post) {
@@ -264,6 +274,8 @@ async function createPostDraft(request, db) {
             firstPublishedAt: null,
             audienceConsentAt: null,
             audienceConsentVersion: null,
+            reactionCount: 0,
+            commentCount: 0,
             postId,
         };
         return {
@@ -279,6 +291,8 @@ async function createPostDraft(request, db) {
                 firstPublishedAt: null,
                 audienceConsentAt: null,
                 audienceConsentVersion: null,
+                reactionCount: 0,
+                commentCount: 0,
             }),
         };
     });
@@ -455,6 +469,9 @@ async function readCommunityPost(request, db) {
         if (author.data()?.['accountStatus'] !== 'active'
             || (0, policy_js_1.summaryHasActiveRestriction)(authorRestrictions.data(), data['authorUid'], 'FULL_ACCOUNT')
             || !(await (0, eligibility_js_1.hasVerifiedEmail)(data['authorUid']))) {
+            throw new https_1.HttpsError('not-found', 'This community post is unavailable.');
+        }
+        if ((await (0, blocking_js_1.readBlockRelationship)(transaction, db, uid, data['authorUid'])).blocked) {
             throw new https_1.HttpsError('not-found', 'This community post is unavailable.');
         }
         const post = validatePost(postId, data);

@@ -27,6 +27,7 @@ const retainedCollections = [
     'staffRoleOperations',
     'legalHoldOperations',
     'communityPostOperations',
+    'communityEngagementOperations',
     'communityRateLimits',
 ];
 exports.setModerationCaseLegalHold = (0, https_1.onCall)(retentionCallableOptions, (request) => updateCaseLegalHold(request, (0, firestore_db_js_1.getTargetFirestore)()));

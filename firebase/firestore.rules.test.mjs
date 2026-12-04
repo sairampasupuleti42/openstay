@@ -1986,6 +1986,33 @@ test('community posts remain inaccessible through direct Firestore reads, querie
       audienceConsentAt: Timestamp.now(),
       audienceConsentVersion: 'community-audience-v1',
     });
+    await Promise.all([
+      setDoc(doc(context.firestore(), `communityPosts/${postId}/comments/${'d'.repeat(64)}`), {
+        authorUid,
+        body: 'A private interaction record.',
+        status: 'active',
+      }),
+      setDoc(doc(context.firestore(), `communityPosts/${postId}/reactions/${authorUid}`), {
+        memberUid: authorUid,
+      }),
+      setDoc(doc(context.firestore(), `communityFollows/${authorUid}/following/community-target`), {
+        followerUid: authorUid,
+        followedUid: 'community-target',
+      }),
+      setDoc(doc(context.firestore(), `communityEngagementOperations/${'e'.repeat(64)}`), {
+        actorUid: authorUid,
+      }),
+      setDoc(doc(context.firestore(), `communityFollowCounts/${authorUid}`), {
+        uid: authorUid,
+        count: 1,
+      }),
+      setDoc(doc(context.firestore(), `communityNotificationPreferences/${authorUid}`), {
+        uid: authorUid,
+        followers: true,
+        likes: true,
+        comments: true,
+      }),
+    ]);
   });
 
   const author = authenticatedDb(authorUid, true);
@@ -2011,5 +2038,27 @@ test('community posts remain inaccessible through direct Firestore reads, querie
       moderationStatus: 'approved',
     }));
     await assertFails(deleteDoc(doc(db, `communityPosts/${postId}`)));
+    await assertFails(getDoc(doc(db, `communityPosts/${postId}/comments/${'d'.repeat(64)}`)));
+    await assertFails(setDoc(doc(db, `communityPosts/${postId}/comments/forged`), {
+      authorUid: 'forged',
+      body: 'A forged comment.',
+      status: 'active',
+    }));
+    await assertFails(getDoc(doc(db, `communityPosts/${postId}/reactions/${authorUid}`)));
+    await assertFails(setDoc(doc(db, `communityPosts/${postId}/reactions/forged`), {
+      memberUid: 'forged',
+    }));
+    await assertFails(getDoc(doc(db, `communityFollows/${authorUid}/following/community-target`)));
+    await assertFails(setDoc(doc(db, `communityFollows/${authorUid}/following/forged`), {
+      followerUid: 'forged',
+      followedUid: 'forged',
+    }));
+    await assertFails(getDoc(doc(db, `communityEngagementOperations/${'e'.repeat(64)}`)));
+    await assertFails(getDoc(doc(db, `communityFollowCounts/${authorUid}`)));
+    await assertFails(setDoc(doc(db, `communityFollowCounts/${authorUid}`), {
+      uid: authorUid,
+      count: 0,
+    }));
+    await assertFails(getDoc(doc(db, `communityNotificationPreferences/${authorUid}`)));
   }
 });

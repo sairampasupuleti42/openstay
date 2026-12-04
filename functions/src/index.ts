@@ -100,3 +100,15 @@ export {
   unpublishCommunityPost,
   updateCommunityPostDraft,
 } from './community/posts.js';
+export {
+  createCommunityComment,
+  deleteCommunityComment,
+  getCommunityFeed,
+  getCommunityNotificationPreferences,
+  getCommunityPostEngagement,
+  listCommunityComments,
+  setCommunityFollow,
+  setCommunityNotificationPreferences,
+  setCommunityReaction,
+  updateCommunityComment,
+} from './community/engagement.js';

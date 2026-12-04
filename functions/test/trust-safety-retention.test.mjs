@@ -130,9 +130,10 @@ test('case legal holds are independent, audited, and pause linked retention clea
   assert.equal((await db.doc(`moderationCases/${caseId}`).get()).exists, false);
 });
 
-test('community post idempotency and rate-limit state are cleaned after the approved rolling window', async () => {
+test('community post and engagement operation state is cleaned after its retention window', async () => {
   const rateId = id('community-rate-limit');
   const operationId = id('community-post-operation');
+  const engagementOperationId = id('community-engagement-operation');
   const expiredAt = Timestamp.fromMillis(Date.now() - 1);
   await Promise.all([
     db.doc(`communityRateLimits/${rateId}`).set({
@@ -150,10 +151,20 @@ test('community post idempotency and rate-limit state are cleaned after the appr
       createdAt: expiredAt,
       retentionAt: expiredAt,
     }),
+    db.doc(`communityEngagementOperations/${engagementOperationId}`).set({
+      actorUid: uid('engagement-actor'),
+      postId: id('engagement-post'),
+      action: 'create',
+      createdAt: expiredAt,
+      retentionAt: expiredAt,
+    }),
   ]);
 
   const result = await purgeExpiredRecords(db, Timestamp.now());
-  assert.equal(result.deletedCount, 2);
+  assert.equal(result.deletedCount, 3);
   assert.equal((await db.doc(`communityRateLimits/${rateId}`).get()).exists, false);
   assert.equal((await db.doc(`communityPostOperations/${operationId}`).get()).exists, false);
+  assert.equal((await db.doc(
+    `communityEngagementOperations/${engagementOperationId}`,
+  ).get()).exists, false);
 });

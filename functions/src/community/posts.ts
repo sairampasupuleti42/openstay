@@ -9,6 +9,7 @@ import {
 } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
 import { getTargetFirestore } from '../firestore-db.js';
+import { readBlockRelationship } from '../trust/blocking.js';
 import { isSafePublicText } from '../hosting/public-listings.js';
 import {
   assertEligible,
@@ -41,7 +42,11 @@ const postFields = new Set([
   'firstPublishedAt',
   'audienceConsentAt',
   'audienceConsentVersion',
+  'reactionCount',
+  'commentCount',
 ]);
+const requiredPostFields = new Set([...postFields].filter((field) =>
+  field !== 'reactionCount' && field !== 'commentCount'));
 
 export const createCommunityPostDraft = onCall(callableOptions, (request) =>
   createPostDraft(request, getTargetFirestore()));
@@ -72,6 +77,8 @@ interface CommunityPostData extends FirebaseFirestore.DocumentData {
   firstPublishedAt: Timestamp | null;
   audienceConsentAt: Timestamp | null;
   audienceConsentVersion: string | null;
+  reactionCount: number;
+  commentCount: number;
 }
 
 interface MutationPlan {
@@ -124,7 +131,7 @@ function validatePost(
   data: FirebaseFirestore.DocumentData | undefined,
 ): CommunityPostData {
   if (!data
-      || Object.keys(data).length !== postFields.size
+      || [...requiredPostFields].some((field) => !(field in data))
       || Object.keys(data).some((field) => !postFields.has(field))
       || typeof data['authorUid'] !== 'string'
       || !/^[^/]{1,128}$/.test(data['authorUid'])
@@ -139,7 +146,11 @@ function validatePost(
       || (data['firstPublishedAt'] !== null && !timestampValue(data['firstPublishedAt']))
       || (data['audienceConsentAt'] !== null && !timestampValue(data['audienceConsentAt']))
       || (data['audienceConsentVersion'] !== null
-        && typeof data['audienceConsentVersion'] !== 'string')) {
+        && typeof data['audienceConsentVersion'] !== 'string')
+      || (data['reactionCount'] !== undefined
+        && (!Number.isInteger(data['reactionCount']) || data['reactionCount'] < 0))
+      || (data['commentCount'] !== undefined
+        && (!Number.isInteger(data['commentCount']) || data['commentCount'] < 0))) {
     throw new HttpsError('failed-precondition', 'This community post requires attention.');
   }
   const status = data['status'] as PostStatus;
@@ -171,6 +182,8 @@ function validatePost(
     firstPublishedAt: data['firstPublishedAt'],
     audienceConsentAt: data['audienceConsentAt'],
     audienceConsentVersion: data['audienceConsentVersion'],
+    reactionCount: (data['reactionCount'] as number | undefined) ?? 0,
+    commentCount: (data['commentCount'] as number | undefined) ?? 0,
   };
 }
 
@@ -348,6 +361,8 @@ export async function createPostDraft(
         firstPublishedAt: null,
         audienceConsentAt: null,
         audienceConsentVersion: null,
+        reactionCount: 0,
+        commentCount: 0,
         postId,
       };
       return {
@@ -363,6 +378,8 @@ export async function createPostDraft(
           firstPublishedAt: null,
           audienceConsentAt: null,
           audienceConsentVersion: null,
+          reactionCount: 0,
+          commentCount: 0,
         }),
       };
     });
@@ -560,6 +577,9 @@ export async function readCommunityPost(
     if (author.data()?.['accountStatus'] !== 'active'
         || summaryHasActiveRestriction(authorRestrictions.data(), data['authorUid'], 'FULL_ACCOUNT')
         || !(await hasVerifiedEmail(data['authorUid']))) {
+      throw new HttpsError('not-found', 'This community post is unavailable.');
+    }
+    if ((await readBlockRelationship(transaction, db, uid, data['authorUid'])).blocked) {
       throw new HttpsError('not-found', 'This community post is unavailable.');
     }
     const post = validatePost(postId, data);

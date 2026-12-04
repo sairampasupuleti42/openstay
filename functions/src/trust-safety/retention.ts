@@ -23,6 +23,7 @@ const retainedCollections = [
   'staffRoleOperations',
   'legalHoldOperations',
   'communityPostOperations',
+  'communityEngagementOperations',
   'communityRateLimits',
 ] as const;
 
