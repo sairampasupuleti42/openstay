@@ -28,7 +28,6 @@ import { environment } from '../environments/environment';
 import { HttpBackend, provideHttpClient } from '@angular/common/http';
 import { provideTranslateLoader, provideTranslateService } from '@ngx-translate/core';
 import { MultiTranslateHttpLoader } from 'ngx-translate-multi-http-loader';
-import { assertAppCheckSiteKeyConfigured } from './app-check-config';
 
 function initializeConfiguredFirebase() {
   if (!environment.useEmulators) {
@@ -38,12 +37,6 @@ function initializeConfiguredFirebase() {
     if (missingOptions.length > 0) {
       throw new Error(
         `Firebase configuration is incomplete. Set: ${missingOptions.join(', ')}.`,
-      );
-    }
-    if (isPlatformBrowser(inject(PLATFORM_ID))) {
-      assertAppCheckSiteKeyConfigured(
-        environment.useEmulators,
-        environment.appCheckSiteKey,
       );
     }
   }

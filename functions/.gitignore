@@ -1,10 +1,2 @@
 /lib/
-!/lib/
-/lib/*
-!/lib/community/
-/lib/community/*
-!/lib/community/engagement.js
-!/lib/account/
-/lib/account/*
-!/lib/account/data-export.js
 /node_modules/
