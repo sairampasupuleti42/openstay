@@ -79,6 +79,10 @@ export {
   updateModerationCase,
 } from './trust-safety/reports.js';
 export {
+  listMyCommunityModerationDecisions,
+  moderateCommunityContent,
+} from './trust-safety/community-moderation.js';
+export {
   claimAppealForReview,
   decideModerationAppeal,
   getMyModerationAppeal,

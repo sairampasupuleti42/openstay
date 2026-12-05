@@ -13,6 +13,7 @@ const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
 const firestore_db_js_1 = require("../firestore-db.js");
+const community_moderation_js_1 = require("./community-moderation.js");
 const policy_js_1 = require("./policy.js");
 const callableOptions = {
     region: 'us-central1',
@@ -72,10 +73,13 @@ function assertIndependentReviewer(appeal, action, caseData, reviewerUid) {
 }
 async function submitAppeal(request, db) {
     const uid = caller(request);
-    const input = inputObject(request.data, ['decisionActionId', 'reason', 'idempotencyKey']);
-    const { decisionActionId, reason, idempotencyKey } = input;
+    const input = inputObject(request.data, [
+        'decisionActionId', 'reason', 'additionalEvidence', 'idempotencyKey',
+    ]);
+    const { decisionActionId, reason, additionalEvidence, idempotencyKey } = input;
     if (typeof decisionActionId !== 'string' || !idPattern.test(decisionActionId)
         || !text(reason, 4000)
+        || (additionalEvidence !== undefined && !text(additionalEvidence, 8000))
         || typeof idempotencyKey !== 'string' || !idempotencyPattern.test(idempotencyKey)) {
         throw new https_1.HttpsError('invalid-argument', 'The appeal details are invalid.');
     }
@@ -94,7 +98,9 @@ async function submitAppeal(request, db) {
         ]);
         if (existingOperation.exists) {
             const saved = existingOperation.data();
-            if (saved?.['appealId'] !== appealId || saved?.['reason'] !== reason.trim()) {
+            if (saved?.['appealId'] !== appealId || saved?.['reason'] !== reason.trim()
+                || saved?.['additionalEvidence'] !== (typeof additionalEvidence === 'string'
+                    ? additionalEvidence.trim() : null)) {
                 throw new https_1.HttpsError('already-exists', 'This appeal key was used for different details.');
             }
             return { appealId, status: 'submitted' };
@@ -104,8 +110,17 @@ async function submitAppeal(request, db) {
         }
         const decision = action.data();
         if (!decision || decision['targetUid'] !== uid
-            || !['warning_issued', 'restriction_applied'].includes(String(decision['action']))) {
+            || !['warning_issued', 'restriction_applied', 'community_content_removed']
+                .includes(String(decision['action']))) {
             throw new https_1.HttpsError('not-found', 'This decision is not eligible for appeal.');
+        }
+        if (decision['action'] === 'community_content_removed') {
+            const notifiedAt = decision['notifiedAt'] instanceof firestore_1.Timestamp
+                ? decision['notifiedAt']
+                : decision['createdAt'] instanceof firestore_1.Timestamp ? decision['createdAt'] : null;
+            if (!notifiedAt || firestore_1.Timestamp.now().toMillis() > notifiedAt.toMillis() + 30 * 86_400_000) {
+                throw new https_1.HttpsError('failed-precondition', 'The appeal deadline has passed.');
+            }
         }
         if (existingAppeal.exists) {
             throw new https_1.HttpsError('already-exists', 'An appeal has already been submitted for this decision.');
@@ -118,7 +133,31 @@ async function submitAppeal(request, db) {
         if (!caseSnapshot.exists) {
             throw new https_1.HttpsError('failed-precondition', 'The decision case is unavailable.');
         }
+        if (decision['action'] === 'community_content_removed') {
+            const targetType = decision['targetType'];
+            const targetId = decision['targetId'];
+            const contentRef = targetType === 'communityPost' && typeof targetId === 'string'
+                && idPattern.test(targetId)
+                ? db.doc(`communityPosts/${targetId}`)
+                : targetType === 'communityComment' && typeof targetId === 'string'
+                    && idPattern.test(targetId.split('/')[0] ?? '')
+                    && idPattern.test(targetId.split('/')[1] ?? '')
+                    && targetId.split('/').length === 2
+                    ? db.doc(`communityPosts/${targetId.split('/')[0]}/comments/${targetId.split('/')[1]}`)
+                    : null;
+            if (!contentRef) {
+                throw new https_1.HttpsError('failed-precondition', 'The original content is unavailable.');
+            }
+            const content = (await transaction.get(contentRef)).data();
+            if (content?.['status'] !== 'moderation_removed'
+                || content['moderationDecisionId'] !== decisionActionId) {
+                throw new https_1.HttpsError('failed-precondition', 'This removal is no longer appealable.');
+            }
+        }
         const now = firestore_1.Timestamp.now();
+        if (decision['action'] === 'community_content_removed') {
+            await (0, community_moderation_js_1.queueModerationNotification)(transaction, db, uid, appealId, 'community_appeal_submitted', now);
+        }
         transaction.create(appealRef, {
             appealId,
             decisionActionId,
@@ -135,6 +174,13 @@ async function submitAppeal(request, db) {
             originalRestrictionId: decision['restrictionId'] ?? null,
             originalScope: decision['scope'] ?? null,
             originalLevel: decision['level'] ?? 1,
+            ...(decision['action'] === 'community_content_removed' ? {
+                contentTargetType: decision['targetType'],
+                contentTargetId: decision['targetId'],
+                evidenceId: decision['evidenceId'],
+            } : {}),
+            additionalEvidence: typeof additionalEvidence === 'string'
+                ? additionalEvidence.trim() : null,
             submissionOperationId: operationId,
         });
         transaction.create(operationRef, {
@@ -142,6 +188,8 @@ async function submitAppeal(request, db) {
             appealId,
             caseId: appealCaseId,
             reason: reason.trim(),
+            additionalEvidence: typeof additionalEvidence === 'string'
+                ? additionalEvidence.trim() : null,
             createdAt: now,
             retentionAt: null,
         });
@@ -210,8 +258,9 @@ async function listAppealableDecisions(request, db) {
     const existingAppeals = appealRefs.length ? await db.getAll(...appealRefs) : [];
     const appealed = new Set(existingAppeals.filter((appeal) => appeal.exists)
         .map((appeal) => appeal.data()?.['decisionActionId']));
+    const appealable = eligible.filter((doc) => !appealed.has(doc.id));
     return {
-        items: eligible.filter((doc) => !appealed.has(doc.id)).map((doc) => ({
+        items: appealable.map((doc) => ({
             decisionActionId: doc.id,
             action: doc.data()['action'],
             scope: doc.data()['scope'] ?? null,
@@ -241,6 +290,7 @@ async function getMemberAppeal(request, db) {
         appealId,
         status: data['status'],
         reason: data['reason'],
+        additionalEvidence: data['additionalEvidence'] ?? null,
         outcome: data['outcome'] ?? null,
         decisionReason: data['decisionReason'] ?? null,
         submittedAt: data['submittedAt'] instanceof firestore_1.Timestamp
@@ -269,12 +319,21 @@ async function listReviewAppeals(request, db) {
     }
     const snapshot = await query.get();
     const docs = snapshot.docs.slice(0, pageSize);
-    const relatedSnapshots = docs.length
-        ? await db.getAll(...docs.flatMap((doc) => [
-            db.doc(`moderationActions/${doc.data()['decisionActionId']}`),
-            db.doc(`moderationCases/${doc.data()['caseId']}`),
-        ]))
+    const relatedRefs = docs.flatMap((doc) => [
+        db.doc(`moderationActions/${doc.data()['decisionActionId']}`),
+        db.doc(`moderationCases/${doc.data()['caseId']}`),
+    ]);
+    const relatedSnapshots = relatedRefs.length ? await db.getAll(...relatedRefs) : [];
+    const evidenceRefs = docs.map((doc, index) => {
+        const action = relatedSnapshots[index * 2]?.data();
+        return typeof action?.['evidenceId'] === 'string'
+            ? db.doc(`communityModerationEvidence/${action['evidenceId']}`)
+            : null;
+    });
+    const evidenceSnapshots = evidenceRefs.some(Boolean)
+        ? await db.getAll(...evidenceRefs.filter((ref) => ref !== null))
         : [];
+    const evidenceById = new Map(evidenceSnapshots.map((evidence) => [evidence.id, evidence.data()]));
     const items = docs.flatMap((doc, index) => {
         const appeal = doc.data();
         const action = relatedSnapshots[index * 2]?.data();
@@ -298,6 +357,14 @@ async function listReviewAppeals(request, db) {
                     scope: action['scope'] ?? null,
                     level: action['level'] ?? null,
                 },
+                ...(action['action'] === 'community_content_removed' ? {
+                    additionalEvidence: appeal['additionalEvidence'] ?? null,
+                    contentEvidence: typeof action['evidenceId'] === 'string'
+                        ? evidenceById.get(action['evidenceId'])?.['body'] ?? null
+                        : null,
+                    targetType: action['targetType'],
+                    targetId: action['targetId'],
+                } : {}),
                 submittedAt: appeal['submittedAt'].toDate().toISOString(),
             }];
     });
@@ -340,6 +407,10 @@ async function claimAppeal(request, db) {
             throw new https_1.HttpsError('failed-precondition', 'This appeal is already assigned or decided.');
         }
         const now = firestore_1.Timestamp.now();
+        if (appeal['contentTargetType'] === 'communityPost'
+            || appeal['contentTargetType'] === 'communityComment') {
+            await (0, community_moderation_js_1.queueModerationNotification)(transaction, db, uid, `${appealId}\0${uid}`, 'community_appeal_assigned', now);
+        }
         transaction.update(appealRef, {
             assignedTo: uid,
             status: 'under_review',
@@ -424,12 +495,61 @@ async function decideAppeal(request, db) {
         if (appeal['status'] !== 'under_review' || appeal['assignedTo'] !== uid) {
             throw new https_1.HttpsError('failed-precondition', 'Claim the appeal before deciding it.');
         }
+        const now = firestore_1.Timestamp.now();
+        const isContentDecision = action['action'] === 'community_content_removed';
+        let restoredContentRef = null;
+        let restoredParentPostRef = null;
+        let restoredContent;
+        let contentEvidence;
+        let restoredParentPost;
+        if (isContentDecision) {
+            if (outcome === 'modified') {
+                throw new https_1.HttpsError('invalid-argument', 'Community content decisions can only be upheld or overturned.');
+            }
+            if (outcome === 'overturned') {
+                const targetType = action['targetType'];
+                const targetId = action['targetId'];
+                if (targetType === 'communityPost' && typeof targetId === 'string'
+                    && idPattern.test(targetId)) {
+                    restoredContentRef = db.doc(`communityPosts/${targetId}`);
+                }
+                else if (targetType === 'communityComment' && typeof targetId === 'string') {
+                    const [postId, commentId, extra] = targetId.split('/');
+                    if (extra === undefined && idPattern.test(postId ?? '')
+                        && idPattern.test(commentId ?? '')) {
+                        restoredContentRef = db.doc(`communityPosts/${postId}/comments/${commentId}`);
+                        restoredParentPostRef = db.doc(`communityPosts/${postId}`);
+                    }
+                }
+                if (!restoredContentRef || typeof action['evidenceId'] !== 'string'
+                    || !idPattern.test(action['evidenceId'])) {
+                    throw new https_1.HttpsError('failed-precondition', 'The original content evidence is unavailable.');
+                }
+                const [contentSnapshot, evidenceSnapshot, parentSnapshot] = await Promise.all([
+                    transaction.get(restoredContentRef),
+                    transaction.get(db.doc(`communityModerationEvidence/${action['evidenceId']}`)),
+                    restoredParentPostRef
+                        ? transaction.get(restoredParentPostRef)
+                        : Promise.resolve(null),
+                ]);
+                restoredContent = contentSnapshot.data();
+                contentEvidence = evidenceSnapshot.data();
+                restoredParentPost = parentSnapshot?.data();
+                if (!restoredContent || restoredContent['status'] !== 'moderation_removed'
+                    || restoredContent['moderationDecisionId'] !== actionId
+                    || !contentEvidence || contentEvidence['caseId'] !== caseId
+                    || (restoredParentPostRef && (!restoredParentPost
+                        || !Number.isInteger(restoredParentPost['commentCount'])
+                        || Number(restoredParentPost['commentCount']) < 0))) {
+                    throw new https_1.HttpsError('failed-precondition', 'The original content state has changed.');
+                }
+            }
+        }
         if (outcome === 'modified' && level === 5 && role !== 'SUPER_ADMIN') {
             throw new https_1.HttpsError('permission-denied', 'Permanent restrictions require senior authorization.');
         }
         const targetUid = appeal['targetUid'];
         const scope = appeal['originalScope'];
-        const now = firestore_1.Timestamp.now();
         const levelValue = outcome === 'modified' ? level : null;
         const activeScopes = activeRestrictionSummary(summary, targetUid, now);
         let activeRestrictions = [];
@@ -451,6 +571,9 @@ async function decideAppeal(request, db) {
                     throw new https_1.HttpsError('failed-precondition', 'The original restriction is no longer active.');
                 }
             }
+        }
+        if (isContentDecision) {
+            await (0, community_moderation_js_1.queueModerationNotification)(transaction, db, appeal['targetUid'], operationId, 'community_appeal_decided', now);
         }
         const actionRecordId = operationId;
         const retentionAt = firestore_1.Timestamp.fromMillis(now.toMillis() + policy_js_1.TRUST_SAFETY_POLICY.appealRetentionDaysAfterDecision * 86_400_000);
@@ -507,6 +630,27 @@ async function decideAppeal(request, db) {
                 updatedAt: now,
             });
         }
+        if (isContentDecision && outcome === 'overturned' && restoredContentRef
+            && contentEvidence) {
+            const isPost = action['targetType'] === 'communityPost';
+            transaction.update(restoredContentRef, {
+                body: contentEvidence['body'],
+                status: contentEvidence['originalStatus'],
+                ...(isPost ? {
+                    audience: contentEvidence['originalAudience'],
+                    publishedAt: now,
+                    audienceConsentAt: contentEvidence['originalAudienceConsentAt'],
+                    audienceConsentVersion: contentEvidence['originalAudienceConsentVersion'],
+                } : {}),
+                updatedAt: now,
+                moderationDecisionId: null,
+            });
+            if (restoredParentPostRef && restoredParentPost) {
+                transaction.update(restoredParentPostRef, {
+                    commentCount: Number(restoredParentPost['commentCount']) + 1,
+                });
+            }
+        }
         const auditRetentionAt = firestore_1.Timestamp.fromMillis(now.toMillis() + policy_js_1.TRUST_SAFETY_POLICY.securityAuditRetentionDays * 86_400_000);
         const permanentRestrictionUpheld = outcome === 'upheld'
             && action['level'] === 5 && action['restrictionEndsAt'] === null;
@@ -519,6 +663,7 @@ async function decideAppeal(request, db) {
             outcome,
             decidedBy: uid,
             decisionReason: reason.trim(),
+            additionalEvidence: appeal['additionalEvidence'] ?? null,
             replacementRestrictionId,
             decidedAt: now,
             updatedAt: now,
@@ -545,7 +690,9 @@ async function decideAppeal(request, db) {
             actorUid: uid,
             targetUid,
             caseId,
-            action: 'appeal_decided',
+            action: isContentDecision && outcome === 'overturned'
+                ? 'community_content_restored_after_appeal'
+                : 'appeal_decided',
             outcome,
             reason: reason.trim(),
             restrictionId: originalRestrictionId ?? null,

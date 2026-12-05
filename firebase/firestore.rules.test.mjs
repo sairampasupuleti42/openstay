@@ -1870,6 +1870,16 @@ test('moderation state is private and hosting restrictions protect direct client
       setDoc(doc(adminDb, `staffRoles/${hostUid}`), {
         uid: hostUid, role: 'SUPER_ADMIN', status: 'active',
       }),
+      setDoc(doc(adminDb, 'platformGovernance/superAdmin'), {
+        uid: hostUid,
+        email: 'sairampasupuleti.42@gmail.com',
+        status: 'active',
+        bindingVersion: 1,
+      }),
+      setDoc(doc(adminDb, `superAdminProvisioningOperations/${hostUid}`), {
+        action: 'super_admin_provisioned',
+        targetUid: hostUid,
+      }),
       setDoc(doc(adminDb, `userRestrictions/${hostUid}/items/${hostingRestrictionId}`), {
         uid: hostUid,
         scope: 'HOSTING',
@@ -1936,6 +1946,8 @@ test('moderation state is private and hosting restrictions protect direct client
   }));
   for (const path of [
     `staffRoles/${hostUid}`,
+    'platformGovernance/superAdmin',
+    `superAdminProvisioningOperations/${hostUid}`,
     `userRestrictions/${hostUid}/items/${hostingRestrictionId}`,
     `reports/${'b'.repeat(64)}`,
     `communityRateLimits/${'h'.repeat(64)}`,
@@ -1943,6 +1955,11 @@ test('moderation state is private and hosting restrictions protect direct client
     `reportRateLimits/${'g'.repeat(64)}`,
     `moderationCases/${'c'.repeat(64)}`,
     `moderationActions/${'d'.repeat(64)}`,
+    `appeals/${'j'.repeat(64)}`,
+    `communityModerationEvidence/${'k'.repeat(64)}`,
+    `communityModerationOperations/${'l'.repeat(64)}`,
+    `appealOperations/${'m'.repeat(64)}`,
+    `legalHoldOperations/${'n'.repeat(64)}`,
     `auditLogs/${'e'.repeat(64)}`,
     `memberDiscoverySettings/${hostUid}`,
     `publicMemberDiscovery/${hostUid}`,

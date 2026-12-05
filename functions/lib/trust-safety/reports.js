@@ -5,6 +5,7 @@ exports.submitReport = submitReport;
 exports.listReporterReports = listReporterReports;
 exports.listCases = listCases;
 exports.getCase = getCase;
+exports.getStaffAccess = getStaffAccess;
 exports.updateCase = updateCase;
 exports.addCaseNote = addCaseNote;
 const node_crypto_1 = require("node:crypto");
@@ -93,30 +94,23 @@ async function submitReport(request, db) {
     const reporterUid = caller(request);
     const input = inputObject(request.data, [
         'targetType', 'targetId', 'category', 'description', 'idempotencyKey',
-        'rateLimitOverrideReason',
     ]);
     const { targetType, targetId, category, description, idempotencyKey } = input;
-    const overrideReason = input['rateLimitOverrideReason'];
     if (!selectedTargetType(targetType)
         || !text(targetId, 256)
         || !selectedCategory(category)
         || !text(description, 2000)
         || typeof idempotencyKey !== 'string'
-        || !idempotencyPattern.test(idempotencyKey)
-        || (overrideReason !== undefined && !text(overrideReason, 500))) {
+        || !idempotencyPattern.test(idempotencyKey)) {
         throw new https_1.HttpsError('invalid-argument', 'The report details are invalid.');
     }
     const normalizedDescription = description.trim();
-    const normalizedOverrideReason = typeof overrideReason === 'string'
-        ? overrideReason.trim()
-        : undefined;
     const reportId = digest(`report\0${reporterUid}\0${idempotencyKey}`);
     const reportRef = db.doc(`reports/${reportId}`);
     const statusRef = db.doc(`reportStatuses/${reportId}`);
     const caseId = digest(`case\0${targetType}\0${targetId}`);
     const caseRef = db.doc(`moderationCases/${caseId}`);
     const rateRef = db.doc(`reportRateLimits/${digest(reporterUid)}`);
-    const auditRef = db.doc(`auditLogs/${(0, node_crypto_1.randomUUID)()}`);
     return db.runTransaction(async (transaction) => {
         const [existingReport, rateSnapshot] = await Promise.all([
             transaction.get(reportRef),
@@ -177,14 +171,7 @@ async function submitReport(request, db) {
                 .map((doc) => doc.data()['createdAt'])
                 .filter((value) => value instanceof firestore_1.Timestamp);
         }
-        let overrideRole = null;
-        if (overrideReason !== undefined) {
-            overrideRole = await (0, policy_js_1.assertStaffPermission)(transaction, db, reporterUid, 'staff.manage');
-            if (overrideRole !== 'SUPER_ADMIN') {
-                throw new https_1.HttpsError('permission-denied', 'Only a super administrator can override report limits.');
-            }
-        }
-        if (reportTimestamps.length >= maxReportsPerWindow && overrideRole === null) {
+        if (reportTimestamps.length >= maxReportsPerWindow) {
             throw new https_1.HttpsError('resource-exhausted', 'You have reached the report limit. Please try again later.');
         }
         const target = await resolveReportTarget(transaction, db, reporterUid, targetType, targetId);
@@ -251,18 +238,6 @@ async function submitReport(request, db) {
                 .slice(0, maxReportsPerWindow),
             updatedAt: now,
         });
-        if (overrideRole !== null) {
-            transaction.create(auditRef, {
-                auditId: auditRef.id,
-                actorUid: reporterUid,
-                action: 'report_rate_limit_overridden',
-                reportId,
-                caseId,
-                reason: normalizedOverrideReason,
-                createdAt: now,
-                retentionAt: firestore_1.Timestamp.fromMillis(now.toMillis() + policy_js_1.TRUST_SAFETY_POLICY.securityAuditRetentionDays * 86_400_000),
-            });
-        }
         return { reportId, caseId, status: 'submitted' };
     });
 }
@@ -333,14 +308,17 @@ async function resolveReportTarget(transaction, db, reporterUid, targetType, tar
         const post = await transaction.get(db.doc(`communityPosts/${targetId}`));
         const data = post.data();
         if (!data || data['status'] !== 'published' || data['audience'] !== 'community'
-            || typeof data['authorUid'] !== 'string' || data['authorUid'] === reporterUid) {
+            || typeof data['authorUid'] !== 'string' || !uidPattern.test(data['authorUid'])
+            || data['authorUid'] === reporterUid) {
             return null;
         }
-        const [author, authorRestrictions] = await Promise.all([
+        const [author, authorRestrictions, block] = await Promise.all([
             transaction.get(db.doc(`users/${data['authorUid']}`)),
             transaction.get(db.doc(`userRestrictions/${data['authorUid']}`)),
+            (0, blocking_js_1.readBlockRelationship)(transaction, db, reporterUid, data['authorUid']),
         ]);
-        if (author.data()?.['accountStatus'] !== 'active'
+        if (block.blocked || typeof data['body'] !== 'string' || !(0, public_listings_js_1.isSafePublicText)(data['body'])
+            || author.data()?.['accountStatus'] !== 'active'
             || (0, policy_js_1.summaryHasActiveRestriction)(authorRestrictions.data(), data['authorUid'], 'FULL_ACCOUNT')
             || !(await (0, eligibility_js_1.hasVerifiedEmail)(data['authorUid']))) {
             return null;
@@ -361,20 +339,31 @@ async function resolveReportTarget(transaction, db, reporterUid, targetType, tar
         const commentData = comment.data();
         if (!postData || postData['status'] !== 'published'
             || postData['audience'] !== 'community'
+            || typeof postData['authorUid'] !== 'string'
+            || !uidPattern.test(postData['authorUid'])
+            || typeof postData['body'] !== 'string' || !(0, public_listings_js_1.isSafePublicText)(postData['body'])
             || !commentData || commentData['status'] !== 'active'
             || commentData['postId'] !== postId
             || typeof commentData['authorUid'] !== 'string'
+            || !uidPattern.test(commentData['authorUid'])
             || commentData['authorUid'] === reporterUid
             || typeof commentData['body'] !== 'string'
             || !(0, public_listings_js_1.isSafePublicText)(commentData['body']))
             return null;
         const targetUid = commentData['authorUid'];
-        const [author, authorRestrictions, block] = await Promise.all([
+        const [author, authorRestrictions, block, postAuthor, postAuthorRestrictions, postBlock] = await Promise.all([
             transaction.get(db.doc(`users/${targetUid}`)),
             transaction.get(db.doc(`userRestrictions/${targetUid}`)),
             (0, blocking_js_1.readBlockRelationship)(transaction, db, reporterUid, targetUid),
+            transaction.get(db.doc(`users/${postData['authorUid']}`)),
+            transaction.get(db.doc(`userRestrictions/${postData['authorUid']}`)),
+            (0, blocking_js_1.readBlockRelationship)(transaction, db, reporterUid, postData['authorUid']),
         ]);
-        if (block.blocked || author.data()?.['accountStatus'] !== 'active'
+        if (block.blocked || postBlock.blocked
+            || postAuthor.data()?.['accountStatus'] !== 'active'
+            || (0, policy_js_1.summaryHasActiveRestriction)(postAuthorRestrictions.data(), postData['authorUid'], 'FULL_ACCOUNT')
+            || !(await (0, eligibility_js_1.hasVerifiedEmail)(postData['authorUid']))
+            || author.data()?.['accountStatus'] !== 'active'
             || (0, policy_js_1.summaryHasActiveRestriction)(authorRestrictions.data(), targetUid, 'FULL_ACCOUNT')
             || !(await (0, eligibility_js_1.hasVerifiedEmail)(targetUid)))
             return null;
@@ -515,6 +504,31 @@ async function getCase(request, db) {
             .where('caseId', '==', caseId).limit(50));
         const notesSnapshot = await transaction.get(caseRef.collection('notes')
             .orderBy('createdAt', 'asc').limit(50));
+        const actionsSnapshot = await transaction.get(db.collection('moderationActions')
+            .where('caseId', '==', caseId).limit(51));
+        let communityContent = null;
+        if (data['targetType'] === 'communityPost' || data['targetType'] === 'communityComment') {
+            const targetId = data['targetId'];
+            const parts = typeof targetId === 'string' ? targetId.split('/') : [];
+            const validTarget = data['targetType'] === 'communityPost'
+                ? parts.length === 1 && idPattern.test(parts[0])
+                : parts.length === 2 && parts.every((part) => idPattern.test(part));
+            if (!validTarget) {
+                throw new https_1.HttpsError('failed-precondition', 'The community case target requires attention.');
+            }
+            const contentRef = data['targetType'] === 'communityPost'
+                ? db.doc(`communityPosts/${parts[0]}`)
+                : db.doc(`communityPosts/${parts[0]}/comments/${parts[1]}`);
+            const content = (await transaction.get(contentRef)).data();
+            if (content) {
+                if (content['authorUid'] !== data['targetUid']
+                    || typeof content['status'] !== 'string'
+                    || typeof content['body'] !== 'string') {
+                    throw new https_1.HttpsError('failed-precondition', 'The community content requires attention.');
+                }
+                communityContent = { status: content['status'], body: content['body'] || null };
+            }
+        }
         const restrictionsSnapshot = fullCase.targetUid
             ? await transaction.get(db.collection(`userRestrictions/${fullCase.targetUid}/items`)
                 .where('status', '==', 'active').limit(51))
@@ -522,6 +536,12 @@ async function getCase(request, db) {
         if (restrictionsSnapshot?.size && restrictionsSnapshot.size > 50) {
             throw new https_1.HttpsError('resource-exhausted', 'This member has too many active restrictions to display safely.');
         }
+        const evidenceSnapshots = await Promise.all(actionsSnapshot.docs.slice(0, 50).map((doc) => {
+            const evidenceId = doc.data()['evidenceId'];
+            return typeof evidenceId === 'string' && idPattern.test(evidenceId)
+                ? transaction.get(db.doc(`communityModerationEvidence/${evidenceId}`))
+                : Promise.resolve(null);
+        }));
         const reports = reportSnapshots.docs.map((doc) => {
             const report = doc.data();
             return {
@@ -556,19 +576,47 @@ async function getCase(request, db) {
                     expiresAt: expiresAt instanceof firestore_1.Timestamp ? expiresAt.toDate().toISOString() : null,
                 }];
         });
-        return { ...fullCase, reports, notes, restrictions };
+        const actions = actionsSnapshot.docs.slice(0, 50).map((doc, index) => {
+            const action = doc.data();
+            const evidence = evidenceSnapshots[index]?.data();
+            return {
+                actionId: doc.id,
+                action: action['action'],
+                reason: action['reason'],
+                scope: action['scope'] ?? null,
+                level: action['level'] ?? null,
+                createdAt: action['createdAt'] instanceof firestore_1.Timestamp
+                    ? action['createdAt'].toDate().toISOString()
+                    : null,
+                ...(action['evidenceId'] ? { evidenceBody: evidence?.['body'] ?? null } : {}),
+            };
+        });
+        return {
+            ...fullCase, reports, notes, restrictions, actions,
+            actionsTruncated: actionsSnapshot.size > 50,
+            ...(data['targetType'] === 'communityPost' || data['targetType'] === 'communityComment'
+                ? { communityContent } : {}),
+        };
     });
 }
 async function getStaffAccess(request, db) {
     const uid = caller(request);
-    const [user, roleSnapshot] = await Promise.all([
+    const [user, roleSnapshot, restrictions, superAdminBinding] = await Promise.all([
         db.doc(`users/${uid}`).get(),
         db.doc(`staffRoles/${uid}`).get(),
+        db.doc(`userRestrictions/${uid}`).get(),
+        db.doc(policy_js_1.SUPER_ADMIN_BINDING_PATH).get(),
     ]);
     const role = roleSnapshot.data()?.['role'];
+    const binding = superAdminBinding.data();
+    const authorizedRole = (0, policy_js_1.isStaffRole)(role)
+        && (role === 'SUPER_ADMIN'
+            ? (0, policy_js_1.isActiveSuperAdminBinding)(binding, uid)
+            : !(0, policy_js_1.isSuperAdminUidBound)(binding, uid));
     const active = user.data()?.['accountStatus'] === 'active'
         && roleSnapshot.data()?.['status'] === 'active'
-        && (0, policy_js_1.isStaffRole)(role);
+        && !(0, policy_js_1.summaryHasAnyActiveRestriction)(restrictions.data(), uid)
+        && authorizedRole;
     return {
         role: active ? role : null,
         canReviewCases: active && ['SUPER_ADMIN', 'MODERATOR', 'SUPPORT'].includes(role),

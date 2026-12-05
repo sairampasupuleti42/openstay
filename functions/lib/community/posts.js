@@ -43,6 +43,7 @@ const postFields = new Set([
     'audienceConsentVersion',
     'reactionCount',
     'commentCount',
+    'moderationDecisionId',
 ]);
 const requiredPostFields = new Set([...postFields].filter((field) => field !== 'reactionCount' && field !== 'commentCount'));
 exports.createCommunityPostDraft = (0, https_1.onCall)(callableOptions, (request) => createPostDraft(request, (0, firestore_db_js_1.getTargetFirestore)()));
@@ -94,7 +95,7 @@ function validatePost(postId, data) {
         || typeof data['body'] !== 'string'
         || Buffer.byteLength(data['body'], 'utf8') > maxBodyBytes
         || !['private', 'community'].includes(String(data['audience']))
-        || !['draft', 'published', 'deleted'].includes(String(data['status']))
+        || !['draft', 'published', 'deleted', 'moderation_removed'].includes(String(data['status']))
         || !timestampValue(data['createdAt'])
         || !timestampValue(data['updatedAt'])
         || data['createdAt'].toMillis() > data['updatedAt'].toMillis()
@@ -106,7 +107,11 @@ function validatePost(postId, data) {
         || (data['reactionCount'] !== undefined
             && (!Number.isInteger(data['reactionCount']) || data['reactionCount'] < 0))
         || (data['commentCount'] !== undefined
-            && (!Number.isInteger(data['commentCount']) || data['commentCount'] < 0))) {
+            && (!Number.isInteger(data['commentCount']) || data['commentCount'] < 0))
+        || (data['moderationDecisionId'] !== undefined
+            && data['moderationDecisionId'] !== null
+            && (typeof data['moderationDecisionId'] !== 'string'
+                || !idPattern.test(data['moderationDecisionId'])))) {
         throw new https_1.HttpsError('failed-precondition', 'This community post requires attention.');
     }
     const status = data['status'];
@@ -258,7 +263,8 @@ async function createPostDraft(request, db) {
     const inputFingerprint = digest(JSON.stringify({ body }));
     return runMutation(uid, db, 'create', postId, key, inputFingerprint, async (_transaction, _postRef, current, now) => {
         if (current) {
-            if (current.authorUid !== uid || current.body !== body || current.status === 'deleted') {
+            if (current.authorUid !== uid || current.body !== body
+                || ['deleted', 'moderation_removed'].includes(current.status)) {
                 throw new https_1.HttpsError('already-exists', 'This operation key was used for different details.');
             }
             return { data: current };
@@ -307,7 +313,7 @@ async function updatePostDraft(request, db) {
     }
     const inputFingerprint = digest(JSON.stringify({ body }));
     return runMutation(uid, db, 'edit', postId, key, inputFingerprint, async (_transaction, postRef, current, now) => {
-        if (!current || current.status === 'deleted') {
+        if (!current || ['deleted', 'moderation_removed'].includes(current.status)) {
             throw new https_1.HttpsError('not-found', 'This community post is unavailable.');
         }
         if (current.status === 'published' && !(0, public_listings_js_1.isSafePublicText)(body)) {
@@ -331,7 +337,7 @@ async function publishPost(request, db) {
     }
     const inputFingerprint = digest(JSON.stringify({ confirmed: true }));
     return runMutation(uid, db, 'publish', postId, key, inputFingerprint, async (_transaction, postRef, current, now) => {
-        if (!current || current.status === 'deleted') {
+        if (!current || ['deleted', 'moderation_removed'].includes(current.status)) {
             throw new https_1.HttpsError('not-found', 'This community draft is unavailable.');
         }
         if (!(0, public_listings_js_1.isSafePublicText)(current.body)) {
@@ -376,7 +382,7 @@ async function unpublishPost(request, db) {
         throw new https_1.HttpsError('invalid-argument', 'The community post request is invalid.');
     }
     return runMutation(uid, db, 'unpublish', postId, key, digest('unpublish'), async (_transaction, postRef, current, now) => {
-        if (!current || current.status === 'deleted') {
+        if (!current || ['deleted', 'moderation_removed'].includes(current.status)) {
             throw new https_1.HttpsError('not-found', 'This community post is unavailable.');
         }
         if (current.status === 'draft' && current.audience === 'private') {
@@ -420,6 +426,14 @@ async function deletePost(request, db) {
             return { data: current };
         const caseId = digest(`case\0communityPost\0${postId}`);
         const moderationCase = await transaction.get(db.doc(`moderationCases/${caseId}`));
+        const decisionId = current.moderationDecisionId;
+        const pendingAppeal = current.status === 'moderation_removed'
+            && typeof decisionId === 'string'
+            ? await transaction.get(db.doc(`appeals/${digest(`appeal\0${uid}\0${decisionId}`)}`))
+            : null;
+        if (['submitted', 'under_review'].includes(String(pendingAppeal?.data()?.['status']))) {
+            throw new https_1.HttpsError('failed-precondition', 'This post cannot be deleted while its appeal is under review.');
+        }
         const retainForLegalHold = moderationCase.data()?.['legalHold'] === true;
         const data = {
             ...current,

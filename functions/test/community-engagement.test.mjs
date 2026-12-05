@@ -401,6 +401,30 @@ test('comments are safe, flat, owner-controlled, paginated and reportable privat
   }), db), { code: 'not-found' });
 });
 
+test('reports cannot target posts or comments hidden by a block on the parent author', async () => {
+  const reporter = uid('blocked-report-reader');
+  const author = uid('blocked-report-post-author');
+  const commenter = uid('blocked-report-commenter');
+  await Promise.all([seedMember(reporter), seedMember(author), seedMember(commenter)]);
+  const postId = await seedPost(author, 'blocked-report-parent');
+  const { commentId } = await createComment(call(commenter, {
+    postId, body: 'A reportable comment.', idempotencyKey: key('blocked-report-comment'),
+  }), db);
+  await db.doc(`userBlocks/${author}/blocked/${reporter}`).set({
+    ownerUid: author, blockedUid: reporter,
+  });
+  for (const [targetType, targetId] of [
+    ['communityPost', postId],
+    ['communityComment', `${postId}/${commentId}`],
+  ]) {
+    await assert.rejects(submitReport(call(reporter, {
+      targetType, targetId, category: 'SAFETY',
+      description: 'This content is not visible to the reporter.',
+      idempotencyKey: key(`blocked-report-${targetType}`),
+    }), db), { code: 'not-found' });
+  }
+});
+
 test('comment reports share the existing five-report rolling limit', async () => {
   const reporter = uid('comment-limit-reporter');
   const author = uid('comment-limit-post-author');

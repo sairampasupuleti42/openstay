@@ -4,6 +4,7 @@ import { after, test } from 'node:test';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { applyRestriction, restrictionRef } from '../lib/trust-safety/policy.js';
+import { moderateContent } from '../lib/trust-safety/community-moderation.js';
 import {
   claimAppeal,
   decideAppeal,
@@ -34,6 +35,14 @@ async function seedUser(userId, role) {
   await db.doc(`users/${userId}`).set({ uid: userId, accountStatus: 'active' });
   if (role) {
     await db.doc(`staffRoles/${userId}`).set({ uid: userId, role, status: 'active' });
+    if (role === 'SUPER_ADMIN') {
+      await db.doc('platformGovernance/superAdmin').set({
+        uid: userId,
+        email: 'sairampasupuleti.42@gmail.com',
+        status: 'active',
+        bindingVersion: 1,
+      });
+    }
   }
 }
 
@@ -194,4 +203,151 @@ test('modified appeals safely replace the selected restriction and preserve othe
   assert.equal(replacement.status, 'active');
   assert.equal(replacement.level, 3);
   assert.ok(replacement.expiresAt.toMillis() > Timestamp.now().toMillis());
+});
+
+test('community content appeals preserve evidence, enforce independence, and restore on overturn', async () => {
+  const targetUid = uid('content-appeal-author');
+  const reporterUid = uid('content-appeal-reporter');
+  const moderatorUid = uid('content-appeal-moderator');
+  const reviewerUid = uid('content-appeal-reviewer');
+  const caseId = id('content-appeal-case');
+  const postId = id('content-appeal-post');
+  const now = Timestamp.now();
+  await Promise.all([
+    seedUser(targetUid),
+    seedUser(reporterUid),
+    seedUser(moderatorUid, 'MODERATOR'),
+    seedUser(reviewerUid, 'APPEALS_REVIEWER'),
+    db.doc(`communityPosts/${postId}`).set({
+      authorUid: targetUid,
+      body: 'Original content preserved for an independent review.',
+      status: 'published',
+      audience: 'community',
+      createdAt: now,
+      updatedAt: now,
+      publishedAt: now,
+      firstPublishedAt: now,
+      audienceConsentAt: now,
+      audienceConsentVersion: 'community-audience-v1',
+    }),
+    db.doc(`moderationCases/${caseId}`).set({
+      caseId,
+      targetType: 'communityPost',
+      targetId: postId,
+      targetUid,
+      reporterUids: [reporterUid],
+      reportCount: 1,
+      assignedTo: null,
+      status: 'investigating',
+      updatedAt: now,
+      legalHold: false,
+    }),
+  ]);
+  const removal = await moderateContent(call(moderatorUid, {
+    caseId,
+    action: 'remove',
+    reason: 'Reason provided to the author.',
+    idempotencyKey: 'content-appeal-remove-action-001',
+  }), db);
+  const removalNotices = await db.collection('notifications')
+    .where('recipientUid', '==', targetUid).get();
+  assert.equal(removalNotices.docs.filter((doc) =>
+    doc.data().type === 'community_content_moderated').length, 1);
+  const originalAction = (await db.doc(`moderationActions/${removal.actionId}`).get()).data();
+  const appeal = await submitAppeal(call(targetUid, {
+    decisionActionId: removal.actionId,
+    reason: 'The post was taken out of context.',
+    additionalEvidence: 'Additional context relevant to the original post.',
+    idempotencyKey: 'content-appeal-submission-0001',
+  }), db);
+  const savedAppeal = (await db.doc(`appeals/${appeal.appealId}`).get()).data();
+  assert.equal(savedAppeal.additionalEvidence,
+    'Additional context relevant to the original post.');
+  assert.equal(savedAppeal.status, 'submitted');
+  const submissionNotices = await db.collection('notifications')
+    .where('recipientUid', '==', targetUid).get();
+  assert.equal(submissionNotices.docs.filter((doc) =>
+    doc.data().type === 'community_appeal_submitted').length, 1);
+  assert.equal((await db.doc(`moderationActions/${removal.actionId}`).get())
+    .data().action, 'community_content_removed');
+  await assert.rejects(submitAppeal(call(targetUid, {
+    decisionActionId: removal.actionId,
+    reason: 'A second appeal.',
+    idempotencyKey: 'content-appeal-submission-0002',
+  }), db), { code: 'already-exists' });
+
+  const queue = await listReviewAppeals(call(reviewerUid, { cursor: null }), db);
+  const queued = queue.items.find((item) => item.appealId === appeal.appealId);
+  assert.equal(queued.additionalEvidence, 'Additional context relevant to the original post.');
+  assert.equal(queued.contentEvidence, 'Original content preserved for an independent review.');
+  assert.ok(!JSON.stringify(queued).includes(reporterUid));
+  await assert.rejects(claimAppeal(call(moderatorUid, { appealId: appeal.appealId }), db), {
+    code: 'permission-denied',
+  });
+  await assert.rejects(claimAppeal(call(reporterUid, { appealId: appeal.appealId }), db), {
+    code: 'permission-denied',
+  });
+  assert.equal((await db.doc(`appeals/${appeal.appealId}`).get()).data().status, 'submitted');
+  await claimAppeal(call(reviewerUid, { appealId: appeal.appealId }), db);
+  const assignmentNotices = await db.collection('notifications')
+    .where('recipientUid', '==', reviewerUid).get();
+  assert.equal(assignmentNotices.docs.filter((doc) =>
+    doc.data().type === 'community_appeal_assigned').length, 1);
+  const decision = await decideAppeal(call(reviewerUid, {
+    appealId: appeal.appealId,
+    outcome: 'overturned',
+    reason: 'Independent review supports restoring the content.',
+    idempotencyKey: 'content-appeal-overturn-decision-001',
+  }), db);
+  assert.equal(decision.outcome, 'overturned');
+  const outcomeNotices = await db.collection('notifications')
+    .where('recipientUid', '==', targetUid).get();
+  assert.equal(outcomeNotices.docs.filter((doc) =>
+    doc.data().type === 'community_appeal_decided').length, 1);
+  const restored = (await db.doc(`communityPosts/${postId}`).get()).data();
+  assert.equal(restored.status, 'published');
+  assert.equal(restored.body, 'Original content preserved for an independent review.');
+  assert.equal((await db.doc(`communityModerationEvidence/${removal.actionId}`).get()).exists, true);
+  assert.equal((await db.doc(`moderationActions/${removal.actionId}`).get()).data().actorUid,
+    originalAction.actorUid);
+
+  const expiredCaseId = id('content-appeal-expired-case');
+  const expiredPostId = id('content-appeal-expired-post');
+  await Promise.all([
+    db.doc(`communityPosts/${expiredPostId}`).set({
+      authorUid: targetUid,
+      body: 'A second removed item.',
+      status: 'published',
+      audience: 'community',
+      createdAt: now,
+      updatedAt: now,
+      publishedAt: now,
+      firstPublishedAt: now,
+      audienceConsentAt: now,
+      audienceConsentVersion: 'community-audience-v1',
+    }),
+    db.doc(`moderationCases/${expiredCaseId}`).set({
+      caseId: expiredCaseId,
+      targetType: 'communityPost',
+      targetId: expiredPostId,
+      targetUid,
+      reporterUids: [reporterUid],
+      status: 'investigating',
+      updatedAt: now,
+    }),
+  ]);
+  const expiredRemoval = await moderateContent(call(moderatorUid, {
+    caseId: expiredCaseId,
+    action: 'remove',
+    reason: 'This decision will be outside the appeal window.',
+    idempotencyKey: 'content-appeal-expired-removal-001',
+  }), db);
+  await db.doc(`moderationActions/${expiredRemoval.actionId}`).update({
+    notifiedAt: Timestamp.fromMillis(Date.now() - 31 * 24 * 60 * 60 * 1000),
+  });
+  await assert.rejects(submitAppeal(call(targetUid, {
+    decisionActionId: expiredRemoval.actionId,
+    reason: 'This appeal is late.',
+    idempotencyKey: 'content-appeal-expired-submit-001',
+  }), db), { code: 'failed-precondition' });
 });

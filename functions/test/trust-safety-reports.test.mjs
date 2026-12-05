@@ -7,11 +7,15 @@ import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import {
   addCaseNote,
   getCase,
+  getStaffAccess,
   listCases,
   listReporterReports,
   submitReport,
   updateCase,
 } from '../lib/trust-safety/reports.js';
+import { moderateContent } from '../lib/trust-safety/community-moderation.js';
+import { listMemberPosts, readCommunityPost } from '../lib/community/posts.js';
+import { listFeed, readComments } from '../lib/community/engagement.js';
 
 if (!process.env.FIRESTORE_EMULATOR_HOST || process.env.GCLOUD_PROJECT !== 'demo-openstay') {
   throw new Error('Trust safety report tests require the demo-openstay Firestore emulator.');
@@ -37,6 +41,14 @@ async function seedMember(userId, role) {
       role,
       status: 'active',
     });
+    if (role === 'SUPER_ADMIN') {
+      await db.doc('platformGovernance/superAdmin').set({
+        uid: userId,
+        email: 'sairampasupuleti.42@gmail.com',
+        status: 'active',
+        bindingVersion: 1,
+      });
+    }
   }
 }
 
@@ -153,7 +165,7 @@ test('report submissions enforce the rolling 24-hour limit and preserve accepted
   assert.deepEqual(duplicate, accepted[0]);
   await assert.rejects(submitReport(call(reporterUid, submission(6, {
     rateLimitOverrideReason: 'Member-supplied override attempt.',
-  })), db), { code: 'permission-denied' });
+  })), db), { code: 'invalid-argument' });
   await assert.rejects(submitReport(call(reporterUid, submission(6)), db), {
     code: 'resource-exhausted',
   });
@@ -181,6 +193,10 @@ test('community post reports reuse private M5.3 intake and reject unavailable or
     uid: authorUid,
     email: `${authorUid}@example.com`,
     emailVerified: true,
+  });
+  await db.doc(`users/${authorUid}`).update({
+    displayName: 'Community Author',
+    username: 'community_author',
   });
   const postId = id('community-post-report-target');
   const now = Timestamp.now();
@@ -215,6 +231,94 @@ test('community post reports reuse private M5.3 intake and reject unavailable or
   assert.equal(reportedPost.audience, 'community');
   assert.equal(Object.hasOwn(reportedPost, 'reporterUid'), false);
 
+  const moderatorUid = uid('community-content-moderator');
+  const inactiveModeratorUid = uid('inactive-community-moderator');
+  const restrictedModeratorUid = uid('restricted-community-moderator');
+  await Promise.all([
+    seedMember(moderatorUid, 'MODERATOR'),
+    seedMember(inactiveModeratorUid, 'MODERATOR'),
+    seedMember(restrictedModeratorUid, 'MODERATOR'),
+  ]);
+  await db.doc(`users/${inactiveModeratorUid}`).update({ accountStatus: 'suspended' });
+  await db.doc(`userRestrictions/${restrictedModeratorUid}`).set({
+    uid: restrictedModeratorUid,
+    activeScopes: { MESSAGING: { expiresAt: null } },
+  });
+  const remove = {
+    caseId: report.caseId,
+    action: 'remove',
+    reason: 'The content violates the community safety rules.',
+    idempotencyKey: 'community-content-removal-action-0001',
+  };
+  await assert.rejects(moderateContent(call(reporterUid, remove), db), {
+    code: 'permission-denied',
+  });
+  await assert.rejects(moderateContent(call(inactiveModeratorUid, remove), db), {
+    code: 'failed-precondition',
+  });
+  await assert.rejects(moderateContent(call(restrictedModeratorUid, remove), db), {
+    code: 'failed-precondition',
+  });
+  const removed = await moderateContent(call(moderatorUid, remove), db);
+  assert.equal(removed.action, 'remove');
+  const removedPost = (await db.doc(`communityPosts/${postId}`).get()).data();
+  assert.equal(removedPost.status, 'moderation_removed');
+  assert.equal(removedPost.body, 'A published community post.');
+  assert.equal(removedPost.audience, 'private');
+  const evidence = (await db.doc(`communityModerationEvidence/${removed.actionId}`).get()).data();
+  assert.equal(evidence.body, 'A published community post.');
+  assert.equal(evidence.removedAt.toMillis(), (await db.doc(
+    `moderationActions/${removed.actionId}`,
+  ).get()).data().notifiedAt.toMillis());
+  assert.equal(evidence.retentionAt.toMillis() - evidence.removedAt.toMillis(),
+    180 * 24 * 60 * 60 * 1000);
+  const removalNotices = await db.collection('notifications')
+    .where('recipientUid', '==', authorUid).get();
+  const removalNotice = removalNotices.docs.find((doc) =>
+    doc.data().type === 'community_content_moderated');
+  assert.ok(removalNotice);
+  assert.equal(removalNotice.data().communityPostId, undefined);
+  assert.equal(removalNotice.data().reporterUid, undefined);
+  const actionRecord = (await db.doc(`moderationActions/${removed.actionId}`).get()).data();
+  assert.equal(actionRecord.actorUid, moderatorUid);
+  assert.equal(actionRecord.targetUid, authorUid);
+  assert.equal(actionRecord.reason, remove.reason);
+  assert.ok(actionRecord.createdAt instanceof Timestamp);
+  const moderationAudits = await db.collection('auditLogs')
+    .where('caseId', '==', report.caseId)
+    .where('action', '==', 'community_content_removed')
+    .get();
+  assert.equal(moderationAudits.size, 1);
+  assert.equal(moderationAudits.docs[0].data().actorUid, moderatorUid);
+  assert.equal(moderationAudits.docs[0].data().reason, remove.reason);
+
+  await assert.rejects(readCommunityPost(call(reporterUid, { postId }), db), {
+    code: 'not-found',
+  });
+  const publicFeed = await listFeed(call(reporterUid, { feed: 'discover', cursor: null }), db);
+  assert.ok(!publicFeed.items.some((item) => item.postId === postId));
+  await assert.rejects(readComments(call(reporterUid, { postId, cursor: null }), db), {
+    code: 'not-found',
+  });
+  const authorPosts = await listMemberPosts(call(authorUid, { cursor: null }), db);
+  assert.equal(authorPosts.items.find((item) => item.postId === postId).body,
+    'A published community post.');
+
+  const restored = await moderateContent(call(moderatorUid, {
+    ...remove,
+    action: 'restore',
+    reason: 'Independent case review found restoration appropriate.',
+    idempotencyKey: 'community-content-restoration-action-001',
+  }), db);
+  assert.equal(restored.action, 'restore');
+  const restoredPost = (await db.doc(`communityPosts/${postId}`).get()).data();
+  assert.equal(restoredPost.status, 'published');
+  assert.equal(restoredPost.body, 'A published community post.');
+  const restorationNotices = await db.collection('notifications')
+    .where('recipientUid', '==', authorUid).get();
+  assert.equal(restorationNotices.docs.filter((doc) =>
+    doc.data().type === 'community_content_moderated').length, 2);
+
   await assert.rejects(submitReport(call(authorUid, {
     targetType: 'communityPost',
     targetId: postId,
@@ -231,6 +335,152 @@ test('community post reports reuse private M5.3 intake and reject unavailable or
     description: 'Deleted post target is unavailable.',
     idempotencyKey: 'community-post-deleted-report-01',
   }), db), { code: 'not-found' });
+});
+
+test('community case details show current content and history only to eligible independent staff', async () => {
+  const reporterUid = uid('community-case-reporter');
+  const authorUid = uid('community-case-author');
+  const moderatorUid = uid('community-case-moderator');
+  const supportUid = uid('community-case-support');
+  const postId = id('community-case-post');
+  const commentId = id('community-case-comment');
+  const now = Timestamp.now();
+  await Promise.all([
+    seedMember(reporterUid, 'MODERATOR'),
+    seedMember(authorUid),
+    seedMember(moderatorUid, 'MODERATOR'),
+    seedMember(supportUid, 'SUPPORT'),
+    db.doc(`communityPosts/${postId}`).set({
+      authorUid, body: 'Current post text', status: 'published',
+    }),
+    db.doc(`communityPosts/${postId}/comments/${commentId}`).set({
+      authorUid, body: 'Current comment text', status: 'active',
+    }),
+  ]);
+  for (const [type, targetId, expected] of [
+    ['communityPost', postId, 'Current post text'],
+    ['communityComment', `${postId}/${commentId}`, 'Current comment text'],
+  ]) {
+    const caseId = id(`details:${type}`);
+    await db.doc(`moderationCases/${caseId}`).set({
+      targetType: type, targetId, targetUid: authorUid, reporterUids: [reporterUid],
+      reportCount: 1, status: 'new', assignedTo: null, updatedAt: now,
+    });
+    await db.doc(`reports/${id(`details-report:${type}`)}`).set({
+      caseId, reporterUid, category: 'SAFETY', description: 'Report details',
+      status: 'submitted', createdAt: now,
+    });
+    await db.doc(`moderationActions/${id(`details-action:${type}`)}`).set({
+      caseId, actorUid: moderatorUid, action: 'warning_issued', reason: 'Prior action',
+      scope: 'HOSTING', level: 1, createdAt: now,
+    });
+    const details = await getCase(call(moderatorUid, { caseId }), db);
+    assert.equal(details.communityContent.body, expected);
+    assert.equal(details.actions[0].reason, 'Prior action');
+    assert.equal(JSON.stringify(details).includes(reporterUid), false);
+    await assert.rejects(getCase(call(reporterUid, { caseId }), db), { code: 'not-found' });
+    await assert.rejects(getCase(call(authorUid, { caseId }), db), { code: 'permission-denied' });
+    const summary = await getCase(call(supportUid, { caseId }), db);
+    assert.equal(summary.communityContent, undefined);
+    assert.equal(summary.actions, undefined);
+    if (type === 'communityComment') {
+      await db.doc(`communityPosts/${postId}/comments/${commentId}`).delete();
+      assert.equal((await getCase(call(moderatorUid, { caseId }), db)).communityContent, null);
+    }
+  }
+});
+
+test('comment moderation removes public visibility and keeps parent comment counts consistent', async () => {
+  const authorUid = uid('moderated-comment-author');
+  const reporterUid = uid('moderated-comment-reporter');
+  const moderatorUid = uid('moderated-comment-moderator');
+  const postId = id('moderated-comment-post');
+  const commentId = id('moderated-comment');
+  const caseId = id('moderated-comment-case');
+  const now = Timestamp.now();
+  await Promise.all([
+    seedMember(authorUid),
+    seedMember(reporterUid),
+    seedMember(moderatorUid, 'MODERATOR'),
+  ]);
+  await getAuth(app).createUser({
+    uid: authorUid,
+    email: `${authorUid}@example.com`,
+    emailVerified: true,
+  });
+  await db.doc(`users/${authorUid}`).update({
+    displayName: 'Comment Author',
+    username: 'comment_author',
+  });
+  await Promise.all([
+    db.doc(`communityPosts/${postId}`).set({
+      authorUid,
+      body: 'A community post with one comment.',
+      audience: 'community',
+      status: 'published',
+      createdAt: now,
+      updatedAt: now,
+      publishedAt: now,
+      firstPublishedAt: now,
+      audienceConsentAt: now,
+      audienceConsentVersion: 'community-audience-v1',
+      commentCount: 1,
+      reactionCount: 0,
+    }),
+    db.doc(`communityPosts/${postId}/comments/${commentId}`).set({
+      postId,
+      authorUid,
+      body: 'A comment subject to moderation.',
+      status: 'active',
+      createdAt: now,
+      updatedAt: now,
+    }),
+    db.doc(`moderationCases/${caseId}`).set({
+      caseId,
+      targetType: 'communityComment',
+      targetId: `${postId}/${commentId}`,
+      targetUid: authorUid,
+      reporterUids: [reporterUid],
+      reportCount: 1,
+      status: 'investigating',
+      assignedTo: null,
+      updatedAt: now,
+    }),
+  ]);
+
+  assert.equal((await readComments(call(reporterUid, { postId, cursor: null }), db)).items.length, 1);
+  const removed = await moderateContent(call(moderatorUid, {
+    caseId,
+    action: 'remove',
+    reason: 'The comment breaches the community rules.',
+    idempotencyKey: 'comment-moderation-remove-action-001',
+  }), db);
+  assert.equal((await db.doc(`communityPosts/${postId}`).get()).data().commentCount, 0);
+  assert.deepEqual((await readComments(call(reporterUid, { postId, cursor: null }), db)).items, []);
+
+  await moderateContent(call(moderatorUid, {
+    caseId,
+    action: 'restore',
+    reason: 'The comment is appropriate after review.',
+    idempotencyKey: 'comment-moderation-restore-action-001',
+  }), db);
+  assert.equal((await db.doc(`communityPosts/${postId}`).get()).data().commentCount, 1);
+  const restored = await readComments(call(reporterUid, { postId, cursor: null }), db);
+  assert.equal(restored.items[0].commentId, commentId);
+  assert.equal(restored.items[0].body, 'A comment subject to moderation.');
+  assert.ok((await db.doc(`communityModerationEvidence/${removed.actionId}`).get()).exists);
+});
+
+test('staff access presentation excludes members with an active scoped restriction', async () => {
+  const moderatorUid = uid('restricted-staff-access');
+  await seedMember(moderatorUid, 'MODERATOR');
+  await db.doc(`userRestrictions/${moderatorUid}`).set({
+    uid: moderatorUid, activeScopes: { MESSAGING: { expiresAt: null } },
+  });
+  const access = await getStaffAccess(call(moderatorUid, {}), db);
+  assert.equal(access.role, null);
+  assert.equal(access.canManageCases, false);
+  assert.equal(access.canReviewCases, false);
 });
 
 test('first use counts recent pre-existing reports without changing them', async () => {
@@ -281,7 +531,7 @@ test('first use counts recent pre-existing reports without changing them', async
     .update(reporterUid).digest('hex')}`).get()).exists, false);
 });
 
-test('SUPER_ADMIN report-limit overrides require a reason and create an audit record', async () => {
+test('the five-report rolling limit also applies to the bound SUPER_ADMIN', async () => {
   const reporterUid = uid('override-super-admin');
   const targetUid = uid('override-target');
   const listingId = id('override-listing');
@@ -302,27 +552,19 @@ test('SUPER_ADMIN report-limit overrides require a reason and create an audit re
   for (let index = 1; index <= 5; index += 1) {
     await submitReport(call(reporterUid, submission(index)), db);
   }
+  await assert.rejects(submitReport(call(reporterUid, submission(6, {
+    rateLimitOverrideReason: 'Super Admin exception attempt.',
+  })), db), { code: 'invalid-argument' });
   await assert.rejects(submitReport(call(reporterUid, submission(6)), db), {
     code: 'resource-exhausted',
   });
-  await assert.rejects(submitReport(call(reporterUid, submission(6, {
-    rateLimitOverrideReason: '   ',
-  })), db), { code: 'invalid-argument' });
-  const overridden = await submitReport(call(reporterUid, submission(6, {
-    rateLimitOverrideReason: 'Documented emergency review exception.',
-  })), db);
-  assert.deepEqual(await submitReport(call(reporterUid, submission(6, {
-    rateLimitOverrideReason: 'Documented emergency review exception.',
-  })), db), overridden);
   const audits = await db.collection('auditLogs')
     .where('actorUid', '==', reporterUid)
     .where('action', '==', 'report_rate_limit_overridden')
     .get();
-  assert.equal(audits.size, 1);
-  assert.equal(audits.docs[0].data().reportId, overridden.reportId);
-  assert.equal(audits.docs[0].data().reason, 'Documented emergency review exception.');
+  assert.equal(audits.size, 0);
   assert.equal(await db.collection('reports').where('reporterUid', '==', reporterUid).count().get()
-    .then((snapshot) => snapshot.data().count), 6);
+    .then((snapshot) => snapshot.data().count), 5);
 });
 
 test('concurrent report submissions cannot exceed the member limit', async () => {
