@@ -10,7 +10,10 @@ import {
 import { enforceAppCheck } from '../app-check.js';
 import { getTargetFirestore } from '../firestore-db.js';
 import { readBlockRelationship } from '../trust/blocking.js';
-import { isSafePublicText } from '../hosting/public-listings.js';
+import {
+  assertPublicTextAllowed,
+  isSafePublicText,
+} from '../hosting/public-listings.js';
 import {
   assertEligible,
   summaryHasActiveRestriction,
@@ -29,8 +32,6 @@ const mutationWindowMs = 24 * 60 * 60 * 1000;
 const maxMutationsPerWindow = 6;
 const maxPublishesPerWindow = 3;
 const audienceConsentVersion = 'community-audience-v1';
-const unsafePublicTextMessage =
-  'Remove contact details, exact addresses, and coordinates before publishing.';
 const postFields = new Set([
   'authorUid',
   'body',
@@ -410,8 +411,8 @@ export async function updatePostDraft(
       if (!current || ['deleted', 'moderation_removed'].includes(current.status)) {
         throw new HttpsError('not-found', 'This community post is unavailable.');
       }
-      if (current.status === 'published' && !isSafePublicText(body)) {
-        throw new HttpsError('invalid-argument', unsafePublicTextMessage);
+      if (current.status === 'published') {
+        assertPublicTextAllowed(body);
       }
       if (current.body === body) return { data: current };
       const data = { ...current, body, updatedAt: now };
@@ -438,9 +439,7 @@ export async function publishPost(
       if (!current || ['deleted', 'moderation_removed'].includes(current.status)) {
         throw new HttpsError('not-found', 'This community draft is unavailable.');
       }
-      if (!isSafePublicText(current.body)) {
-        throw new HttpsError('invalid-argument', unsafePublicTextMessage);
-      }
+      assertPublicTextAllowed(current.body);
       if (current.status === 'published' && current.audience === 'community') {
         return { data: current };
       }

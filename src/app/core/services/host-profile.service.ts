@@ -7,8 +7,6 @@ import {
   doc,
   getDoc,
   getDocFromServer,
-  serverTimestamp,
-  setDoc,
 } from '@angular/fire/firestore';
 import { environment } from '../../../environments/environment';
 import { OperationType, rethrowFirestoreError } from '../errors/firestore-error';
@@ -36,6 +34,18 @@ const PROFILE_FIELDS = [
   'languages',
   'visibility',
 ] as const;
+
+type HostProfileSaveRequest =
+  | {
+    action: 'create';
+    expectedUid: string;
+    profile: Pick<HostProfile, 'displayName' | 'introduction' | 'languages'>;
+  }
+  | {
+    action: 'update';
+    expectedUid: string;
+    updates: HostProfileUpdates;
+  };
 
 let hostingFunctions: ReturnType<typeof import('firebase/functions').getFunctions> | undefined;
 const FUNCTIONS_REGION = 'us-central1';
@@ -153,18 +163,12 @@ export class HostProfileService {
   async createProfile(input: HostProfileInput): Promise<void> {
     const uid = this.requireCurrentUid();
     const profile = validateHostProfileInput(input);
-    try {
-      await setDoc(doc(this.firestore, 'hostProfiles', uid), {
-        uid,
-        ...profile,
-        visibility: 'private',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      this.cache.remove(hostProfileCacheKey(uid));
-    } catch (error) {
-      rethrowFirestoreError(this.auth, error, OperationType.CREATE, `hostProfiles/${uid}`);
-    }
+    await this.saveHostProfile({
+      action: 'create',
+      expectedUid: uid,
+      profile,
+    });
+    this.cache.remove(hostProfileCacheKey(uid));
   }
 
   async updateOwnProfile(updates: HostProfileUpdates): Promise<void> {
@@ -192,16 +196,24 @@ export class HostProfileService {
       safeUpdates.visibility = updates.visibility;
     }
 
-    try {
-      await setDoc(
-        doc(this.firestore, 'hostProfiles', uid),
-        { ...safeUpdates, updatedAt: serverTimestamp() },
-        { merge: true },
-      );
-      this.cache.remove(hostProfileCacheKey(uid));
-      this.cache.removeByPrefix(stayDetailCachePrefix());
-    } catch (error) {
-      rethrowFirestoreError(this.auth, error, OperationType.UPDATE, `hostProfiles/${uid}`);
+    await this.saveHostProfile({
+      action: 'update',
+      expectedUid: uid,
+      updates: safeUpdates,
+    });
+    this.cache.remove(hostProfileCacheKey(uid));
+    this.cache.removeByPrefix(stayDetailCachePrefix());
+  }
+
+  private async saveHostProfile(request: HostProfileSaveRequest): Promise<void> {
+    const { sdk, functions } = await getHostingFunctions(this.firebaseApp);
+    const save = sdk.httpsCallable<HostProfileSaveRequest, { saved: true }>(
+      functions,
+      'saveOwnHostProfile',
+    );
+    await save(request);
+    if (this.auth.currentUser?.uid !== request.expectedUid) {
+      throw new Error('CACHE_CONTEXT_CHANGED');
     }
   }
 

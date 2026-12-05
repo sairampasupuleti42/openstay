@@ -20,6 +20,7 @@ export {
   acceptHostParticipation,
   withdrawHostParticipation,
 } from './hosting/host-participation.js';
+export { saveOwnHostProfile } from './hosting/host-profile.js';
 export {
   archiveListing,
   pauseListing,

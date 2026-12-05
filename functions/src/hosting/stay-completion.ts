@@ -9,7 +9,7 @@ import {
   HOST_PARTICIPATION_TERMS_DIGEST,
   HOST_PARTICIPATION_TERMS_VERSION,
 } from './host-participation.js';
-import { isSafePublicText } from './public-listings.js';
+import { assertPublicTextAllowed } from './public-listings.js';
 import { readBlockRelationship } from '../trust/blocking.js';
 import { assertEligible } from '../trust-safety/policy.js';
 
@@ -530,9 +530,10 @@ function normalizeReviewText(value: unknown): string | undefined {
   }
   const text = value.normalize('NFKC').replace(/\r\n?/g, '\n').trim();
   if (text.length > maxReviewTextLength || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(text)
-      || (text.length > 0 && !isSafePublicText(text))) {
-    throw new HttpsError('invalid-argument', 'Review text must be up to 1,000 characters and exclude contact details or exact addresses.');
+  ) {
+    throw new HttpsError('invalid-argument', 'Review text must be up to 1,000 characters.');
   }
+  if (text.length > 0) assertPublicTextAllowed(text);
   return text || undefined;
 }
 

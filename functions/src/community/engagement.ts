@@ -11,7 +11,10 @@ import {
   assertEligible,
   summaryHasActiveRestriction,
 } from '../trust-safety/policy.js';
-import { isSafePublicText } from '../hosting/public-listings.js';
+import {
+  assertPublicTextAllowed,
+  isSafePublicText,
+} from '../hosting/public-listings.js';
 import { hasVerifiedEmail } from './eligibility.js';
 
 const callableOptions = { region: 'us-central1', enforceAppCheck };
@@ -825,10 +828,11 @@ export async function createComment(request: CallableRequest<unknown>, db: Fireb
   const { postId, idempotencyKey } = input;
   const body = typeof input['body'] === 'string' ? input['body'].trim() : '';
   if (typeof postId !== 'string' || !postIdPattern.test(postId)
-      || !text(body) || !isSafePublicText(body)
+      || !text(body)
       || !validIdempotencyKey(idempotencyKey)) {
     throw new HttpsError('invalid-argument', 'The comment must be safe text within the 2 KiB limit.');
   }
+  assertPublicTextAllowed(body);
   const commentId = digest(`community-comment\0${postId}\0${uid}\0${idempotencyKey}`);
   const commentRef = db.doc(`communityPosts/${postId}/comments/${commentId}`);
   const postRef = db.doc(`communityPosts/${postId}`);
@@ -894,9 +898,10 @@ export async function editComment(request: CallableRequest<unknown>, db: Firebas
   const body = typeof input['body'] === 'string' ? input['body'].trim() : '';
   if (typeof postId !== 'string' || !postIdPattern.test(postId)
       || typeof commentId !== 'string' || !commentIdPattern.test(commentId)
-      || !text(body) || !isSafePublicText(body) || !validIdempotencyKey(idempotencyKey)) {
+      || !text(body) || !validIdempotencyKey(idempotencyKey)) {
     throw new HttpsError('invalid-argument', 'The comment update is invalid.');
   }
+  assertPublicTextAllowed(body);
   const operationRef = db.doc(`communityEngagementOperations/${digest(`comment-edit\0${uid}\0${idempotencyKey}`)}`);
   const commentRef = db.doc(`communityPosts/${postId}/comments/${commentId}`);
   const caseId = digest(`case\0communityComment\0${postId}/${commentId}`);

@@ -226,7 +226,7 @@ test('publishing rejects contact details, common addresses, and exact coordinate
     const draft = await createDraft(authorUid, 'unsafe-text', index + 1, body);
     await assert.rejects(publish(authorUid, draft.postId, 30 + index), {
       code: 'invalid-argument',
-      message: /contact details, exact addresses, and coordinates/,
+      message: /remove contact details, exact addresses, or coordinates/i,
     });
     const stored = (await db.doc(`communityPosts/${draft.postId}`).get()).data();
     assert.equal(stored?.['status'], 'draft');
@@ -247,7 +247,7 @@ test('published edits reject unsafe text and detail reads fail closed for legacy
     idempotencyKey: key('unsafe-edit'),
   }), db), {
     code: 'invalid-argument',
-    message: /contact details, exact addresses, and coordinates/,
+    message: /remove contact details, exact addresses, or coordinates/i,
   });
   assert.equal((await readCommunityPost(call(readerUid, { postId: draft.postId }), db)).body,
     'A useful travel note.');

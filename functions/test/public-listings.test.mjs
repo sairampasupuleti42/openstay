@@ -5,6 +5,7 @@ import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import {
   getPublicListingDetails,
+  assertPublicTextAllowed,
   isSafePublicText,
   loadPublicListingDetails,
   searchPublicListings,
@@ -133,6 +134,23 @@ test('screens street addresses when invisible Unicode format characters split th
   ]) {
     assert.equal(isSafePublicText(safeText), true, `Expected safe text: ${safeText}`);
   }
+});
+
+test('server screening blocks clear detections and returns safe warnings for uncertain matches', () => {
+  assert.throws(
+    () => assertPublicTextAllowed('Email member@example.com to arrange a visit.'),
+    (error) => error.code === 'invalid-argument'
+      && /remove contact details, exact addresses, or coordinates/i.test(error.message)
+      && !error.message.includes('member@example.com'),
+  );
+  assert.throws(
+    () => assertPublicTextAllowed('The reference number is 9876543210.'),
+    (error) => error.code === 'failed-precondition'
+      && /may contain contact or exact-location information/i.test(error.message)
+      && /review it and remove anything private, then resubmit/i.test(error.message)
+      && /cannot guarantee privacy/i.test(error.message)
+      && !error.message.includes('9876543210'),
+  );
 });
 
 test('distinguishes phone numbers from dates, quantities and ordinary listing descriptions', () => {
@@ -418,7 +436,7 @@ test('screens each listing text field during publish, resume, and legacy public 
       await seedListing(uid, listingId, { ...overrides, status });
       await assert.rejects(
         transitionListing(lifecycleRequest(uid, listingId, `${baseId}-${action}-request`), action, db),
-        { code: 'failed-precondition', details: { reason: 'private-content-not-allowed' } },
+        { code: 'invalid-argument' },
       );
       assert.equal((await db.doc(`listings/${listingId}`).get()).data().status, status);
     }
@@ -455,7 +473,7 @@ test('Indian numbered-road addresses and native-digit phones fail lifecycle and 
         'publish',
         db,
       ),
-      { code: 'failed-precondition', details: { reason: 'private-content-not-allowed' } },
+      { code: 'invalid-argument' },
     );
 
     const legacyId = `native-private-legacy-${index}`;

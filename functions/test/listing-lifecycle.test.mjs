@@ -178,7 +178,7 @@ test('rejects publishing a listing with a residential address in area descriptio
 
   await assert.rejects(
     transitionListing(actionRequest(uid, listingId, 'publish-address-area-01'), 'publish', db),
-    { code: 'failed-precondition', details: { reason: 'private-content-not-allowed' } },
+    { code: 'invalid-argument' },
   );
   assert.equal((await db.doc(`listings/${listingId}`).get()).data().status, 'draft');
 });
@@ -239,7 +239,7 @@ test('rejects publication and resumption when listing text contains private deta
         'publish',
         db,
       ),
-      { code: 'failed-precondition', details: { reason: 'private-content-not-allowed' } },
+      { code: 'invalid-argument' },
     );
     assert.equal((await db.doc(`listings/${listingId}`).get()).data().status, 'draft');
   }
@@ -253,7 +253,7 @@ test('rejects publication and resumption when listing text contains private deta
   });
   await assert.rejects(
     transitionListing(actionRequest(uid, listingId, 'private-copy-resume-request-001'), 'resume', db),
-    { code: 'failed-precondition', details: { reason: 'private-content-not-allowed' } },
+    { code: 'invalid-argument' },
   );
   assert.equal((await db.doc(`listings/${listingId}`).get()).data().status, 'paused');
 });

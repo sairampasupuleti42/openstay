@@ -1021,79 +1021,23 @@ test('prevents creating profiles for another UID and denies unspecified collecti
   });
 });
 
-test('host profiles are owner-created as private and support allowlisted updates', async (t) => {
+test('host profile writes must use the server screening callable', async () => {
   const uid = 'host-profile-owner';
   const db = authenticatedDb(uid, true);
   const hostRef = doc(db, `hostProfiles/${uid}`);
 
   await seedHostConsent(uid);
-  await assertSucceeds(setDoc(hostRef, hostProfile(uid)));
-  await assertSucceeds(updateDoc(hostRef, {
+  await assertFails(setDoc(hostRef, hostProfile(uid)));
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), `hostProfiles/${uid}`), hostProfile(uid));
+  });
+  await assertFails(updateDoc(hostRef, {
     displayName: 'Updated Host',
     introduction: 'A short public introduction.',
     languages: ['en', 'mi'],
     updatedAt: serverTimestamp(),
   }));
-  await assertFails(updateDoc(hostRef, {
-    uid: 'different-user',
-    updatedAt: serverTimestamp(),
-  }));
-  await assertFails(updateDoc(hostRef, {
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  }));
-  await assertFails(updateDoc(hostRef, {
-    privatePhoneNumber: '+64000000000',
-    updatedAt: serverTimestamp(),
-  }));
-
-  await t.test('a profile cannot be created as public', async () => {
-    const publicUid = 'public-on-create';
-    await seedHostConsent(publicUid);
-    await assertFails(setDoc(
-      doc(authenticatedDb(publicUid, true), `hostProfiles/${publicUid}`),
-      hostProfile(publicUid, { visibility: 'public' }),
-    ));
-  });
-
-  await t.test('unverified email cannot create or update a host profile', async () => {
-    const unverifiedUid = 'unverified-host';
-    const unverifiedDb = authenticatedDb(unverifiedUid);
-    await seedHostConsent(unverifiedUid);
-    await assertFails(setDoc(
-      doc(unverifiedDb, `hostProfiles/${unverifiedUid}`),
-      hostProfile(unverifiedUid),
-    ));
-  });
-});
-
-test('host profile writes are bound to the authenticated UID', async () => {
-  const attackerUid = 'host-profile-attacker';
-  const victimUid = 'host-profile-victim';
-  const attackerDb = authenticatedDb(attackerUid, true);
-  await seedHostConsent(victimUid);
-
-  await assertFails(setDoc(
-    doc(attackerDb, `hostProfiles/${victimUid}`),
-    hostProfile(victimUid),
-  ));
-});
-
-test('host profile writes require an active account', async () => {
-  const uid = 'suspended-host';
-  const db = authenticatedDb(uid, true);
-  const hostRef = doc(db, `hostProfiles/${uid}`);
-  await seedHostConsent(uid);
-  await assertSucceeds(setDoc(hostRef, hostProfile(uid)));
-  await testEnv.withSecurityRulesDisabled(async (context) => {
-    await updateDoc(doc(context.firestore(), `users/${uid}`), { accountStatus: 'suspended' });
-  });
-  await assertFails(updateDoc(hostRef, { visibility: 'public', updatedAt: serverTimestamp() }));
-  await assertFails(setDoc(hostRef, hostProfile(uid)));
-  await testEnv.withSecurityRulesDisabled(async (context) => {
-    await deleteDoc(doc(context.firestore(), `hostProfiles/${uid}`));
-  });
-  await assertFails(setDoc(hostRef, hostProfile(uid)));
+  await assertFails(deleteDoc(hostRef));
 });
 
 test('host profile document reads are denied to public clients', async () => {
@@ -1101,10 +1045,7 @@ test('host profile document reads are denied to public clients', async () => {
   const owner = authenticatedDb(uid, true);
   const anonymous = testEnv.unauthenticatedContext().firestore();
   await seedHostConsent(uid);
-  await assertSucceeds(setDoc(doc(owner, `hostProfiles/${uid}`), hostProfile(uid)));
-  await assertSucceeds(updateDoc(doc(owner, `hostProfiles/${uid}`), {
-    visibility: 'public', updatedAt: serverTimestamp(),
-  }));
+  await seedHostProfile(uid, { visibility: 'public' });
   await assertFails(getDoc(doc(anonymous, `hostProfiles/${uid}`)));
   await testEnv.withSecurityRulesDisabled(async (context) => {
     await updateDoc(doc(context.firestore(), `users/${uid}`), { accountStatus: 'suspended' });
@@ -1114,53 +1055,16 @@ test('host profile document reads are denied to public clients', async () => {
   await assertSucceeds(getDoc(doc(owner, `hostProfiles/${uid}`)));
 });
 
-test('host profiles cannot be created without trusted current consent', async () => {
-  const uid = 'host-without-consent';
-  await assertFails(setDoc(
-    doc(authenticatedDb(uid, true), `hostProfiles/${uid}`),
-    hostProfile(uid),
-  ));
-});
-
-test('host profile rules reject unknown fields and invalid types', async (t) => {
-  const invalidCases = [
-    ['unknown field', { internalNotes: 'private' }],
-    ['display name type', { displayName: 7 }],
-    ['introduction type', { introduction: false }],
-    ['languages type', { languages: 'en' }],
-    ['language item type', { languages: [7] }],
-    ['invalid language code', { languages: ['English'] }],
-    ['duplicate language', { languages: ['en', 'en'] }],
-    ['too many languages', { languages: Array(11).fill('en') }],
-    ['invalid visibility', { visibility: 'draft' }],
-  ];
-
-  for (const [index, [label, overrides]] of invalidCases.entries()) {
-    await t.test(label, async () => {
-      const uid = `invalid-host-${index}`;
-      await seedHostConsent(uid);
-      await assertFails(setDoc(
-        doc(authenticatedDb(uid, true), `hostProfiles/${uid}`),
-        hostProfile(uid, overrides),
-      ));
-    });
-  }
-});
-
 test('host profile documents are client-private even when profile visibility is public', async () => {
   const uid = 'host-visibility-owner';
   const ownerDb = authenticatedDb(uid, true);
   await seedHostConsent(uid);
-  await assertSucceeds(setDoc(
-    doc(ownerDb, `hostProfiles/${uid}`),
-    hostProfile(uid),
-  ));
+  await seedHostProfile(uid, { visibility: 'public' });
 
   const anonymousDb = testEnv.unauthenticatedContext().firestore();
   await assertFails(getDoc(doc(anonymousDb, `hostProfiles/${uid}`)));
-  await assertSucceeds(updateDoc(doc(ownerDb, `hostProfiles/${uid}`), {
-    visibility: 'public',
-    updatedAt: serverTimestamp(),
+  await assertFails(updateDoc(doc(ownerDb, `hostProfiles/${uid}`), {
+    visibility: 'public', updatedAt: serverTimestamp(),
   }));
   await assertSucceeds(getDoc(doc(ownerDb, `hostProfiles/${uid}`)));
   await assertFails(getDoc(doc(anonymousDb, `hostProfiles/${uid}`)));
@@ -1348,8 +1252,16 @@ async function createListing(db, hostUid, listingId, overrides = {}) {
 
 async function seedListingHost(uid) {
   await seedHostConsent(uid);
-  const db = authenticatedDb(uid, true);
-  await assertSucceeds(setDoc(doc(db, `hostProfiles/${uid}`), hostProfile(uid)));
+  await seedHostProfile(uid);
+}
+
+async function seedHostProfile(uid, overrides = {}) {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(
+      doc(context.firestore(), `hostProfiles/${uid}`),
+      hostProfile(uid, overrides),
+    );
+  });
 }
 
 test('listing writes enforce owner, eligibility, and lifecycle access', async (t) => {
@@ -1371,7 +1283,8 @@ test('listing writes enforce owner, eligibility, and lifecycle access', async (t
     const db = authenticatedDb(uid, true);
     await seedHostConsent(uid);
     await assertFails(createListing(db, uid, 'listing-no-profile'));
-    await assertSucceeds(setDoc(doc(db, `hostProfiles/${uid}`), hostProfile(uid)));
+    await assertFails(setDoc(doc(db, `hostProfiles/${uid}`), hostProfile(uid)));
+    await seedHostProfile(uid);
     await assertSucceeds(createListing(db, uid, 'listing-no-profile'));
   });
 
@@ -1382,7 +1295,7 @@ test('listing writes enforce owner, eligibility, and lifecycle access', async (t
     const otherProfile = await assertSucceeds(getDoc(doc(otherHostDb, `hostProfiles/${otherHostUid}`)));
     assert.equal(otherProfile.data().uid, otherHostUid);
     await assertFails(createListing(db, uid, 'listing-wrong-profile'));
-    await assertSucceeds(setDoc(doc(db, `hostProfiles/${uid}`), hostProfile(uid)));
+    await seedHostProfile(uid);
     await assertSucceeds(createListing(db, uid, 'listing-wrong-profile'));
   });
 

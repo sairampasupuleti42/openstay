@@ -14,7 +14,7 @@ import {
   HOST_PARTICIPATION_TERMS_DIGEST,
   HOST_PARTICIPATION_TERMS_VERSION,
 } from './host-participation.js';
-import { isSafePublicText } from './public-listings.js';
+import { assertPublicTextAllowed } from './public-listings.js';
 import { assertEligible } from '../trust-safety/policy.js';
 
 const FUNCTIONS_REGION = 'us-central1';
@@ -216,15 +216,7 @@ export async function transitionListing(
       );
     }
 
-    if (
-      (action === 'publish' || action === 'resume')
-      && !hasSafePublicContent(listing)
-    ) {
-      throw failedPrecondition(
-        'private-content-not-allowed',
-        'Remove contact details, exact addresses, or coordinates before publishing this listing.',
-      );
-    }
+    if (action === 'publish' || action === 'resume') assertSafePublicContent(listing);
 
     const lifecycleFields: Record<string, unknown> = {
       status: nextStatus,
@@ -420,7 +412,7 @@ function isValidListing(
   return true;
 }
 
-function hasSafePublicContent(listing: Record<string, unknown>): boolean {
+function assertSafePublicContent(listing: Record<string, unknown>): void {
   const values = [
     listing['title'],
     listing['description'],
@@ -430,9 +422,9 @@ function hasSafePublicContent(listing: Record<string, unknown>): boolean {
     listing['areaDescription'],
     ...(Array.isArray(listing['houseRules']) ? listing['houseRules'] : []),
   ];
-  return values.every((value) =>
-    value === undefined || (typeof value === 'string' && isSafePublicText(value)),
-  );
+  for (const value of values) {
+    if (typeof value === 'string') assertPublicTextAllowed(value);
+  }
 }
 
 function isBoundedString(value: unknown, min: number, max: number): value is string {
