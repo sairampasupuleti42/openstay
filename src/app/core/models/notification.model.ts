@@ -16,7 +16,11 @@ export type NotificationType =
   | 'stay_review_received'
   | 'community_new_follower'
   | 'community_post_liked'
-  | 'community_post_commented';
+  | 'community_post_commented'
+  | 'community_content_moderated'
+  | 'community_appeal_submitted'
+  | 'community_appeal_assigned'
+  | 'community_appeal_decided';
 
 export interface StayNotification {
   notificationId: string;

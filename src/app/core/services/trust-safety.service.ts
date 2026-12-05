@@ -62,6 +62,31 @@ export class TrustSafetyService {
     return this.call('setModerationCaseLegalHold', input);
   }
 
+  moderateCommunityContent(input: {
+    caseId: string;
+    action: 'remove' | 'restore';
+    reason: string;
+    idempotencyKey: string;
+  }): Promise<{ actionId: string; action: 'remove' | 'restore' }> {
+    return this.call('moderateCommunityContent', input);
+  }
+
+  listMyCommunityModerationDecisions(): Promise<{
+    items: {
+      decisionActionId: string;
+      targetType: 'communityPost' | 'communityComment';
+      targetId: string;
+      reason: string;
+      body: string | null;
+      status: string;
+      appealDeadline: string;
+      canAppeal: boolean;
+      createdAt: string;
+    }[];
+  }> {
+    return this.call('listMyCommunityModerationDecisions', {});
+  }
+
   listCases(
     cursor: string | null,
     status?: string,
@@ -111,6 +136,7 @@ export class TrustSafetyService {
   submitAppeal(input: {
     decisionActionId: string;
     reason: string;
+    additionalEvidence?: string;
     idempotencyKey: string;
   }): Promise<{ appealId: string; status: string }> {
     return this.call('submitModerationAppeal', input);

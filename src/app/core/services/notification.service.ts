@@ -46,6 +46,16 @@ const notificationTypes: NotificationType[] = [
   'community_new_follower',
   'community_post_liked',
   'community_post_commented',
+  'community_content_moderated',
+  'community_appeal_submitted',
+  'community_appeal_assigned',
+  'community_appeal_decided',
+];
+const communityTrustNotificationTypes: NotificationType[] = [
+  'community_content_moderated',
+  'community_appeal_submitted',
+  'community_appeal_assigned',
+  'community_appeal_decided',
 ];
 
 function isNotificationType(value: unknown): value is NotificationType {
@@ -245,6 +255,7 @@ export class NotificationService {
           && (typeof data['communityPostId'] !== 'string'
             || !/^[a-f0-9]{64}$/.test(data['communityPostId'])))
         || (data['type'] === 'community_new_follower'
+          || communityTrustNotificationTypes.includes(data['type'])
           ? data['communityPostId'] !== undefined || data['requestId'] !== undefined
           : data['type'].startsWith('community_')
             ? typeof data['communityPostId'] !== 'string' || data['requestId'] !== undefined

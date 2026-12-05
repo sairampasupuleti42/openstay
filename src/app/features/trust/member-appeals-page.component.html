@@ -3,19 +3,19 @@
     <p class="eyebrow">Your account</p>
     <h1 id="appeals-heading">Appeals</h1>
     <p class="intro">
-      You can appeal an eligible warning or restriction. An appeal does not automatically
-      change the decision; an independent reviewer will assess it.
+      You can privately review decisions about your community content and appeal eligible
+      removals within 30 days of notification. An appeal does not automatically change the decision.
     </p>
     @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
     @if (success()) { <p role="status">{{ success() }}</p> }
     @if (loading()) {
       <p class="state" role="status">Loading your appeal options…</p>
-    } @else if (decisions().length === 0 && appeals().length === 0) {
+    } @else if (decisions().length === 0 && communityDecisions().length === 0 && appeals().length === 0) {
       <p class="state">There are no eligible decisions to appeal.</p>
     }
 
     @if (decisions().length > 0) {
-      <h2>Eligible decisions</h2>
+      <h2>Eligible warnings and restrictions</h2>
       <div class="list">
         @for (decision of decisions(); track decision.decisionActionId) {
           <article class="entry">
@@ -45,14 +45,55 @@
       </div>
     }
 
+    @if (communityDecisions().length > 0) {
+      <h2>Community content decisions</h2>
+      <div class="list">
+        @for (decision of communityDecisions(); track decision.decisionActionId) {
+          <article class="entry">
+            <div>
+              <h2>{{ decision.targetType === 'communityPost' ? 'Post removed' : 'Comment removed' }}</h2>
+              <p class="muted">Decision {{ decision.createdAt | date:'medium' }}</p>
+              <p>{{ decision.reason }}</p>
+              @if (decision.body) {
+                <blockquote>{{ decision.body }}</blockquote>
+              } @else {
+                <p class="muted">The retained content copy is no longer available.</p>
+              }
+              @if (decision.status !== 'not_appealed') {
+                <p class="muted">Appeal status: {{ decision.status.replace('_', ' ') }}</p>
+              } @else {
+                <p class="muted">Appeal deadline: {{ decision.appealDeadline | date:'medium' }}</p>
+              }
+            </div>
+            @if (decision.canAppeal) {
+              <button mat-stroked-button type="button" (click)="beginCommunityAppeal(decision)">
+                Appeal this removal
+              </button>
+            }
+          </article>
+        }
+      </div>
+    }
+
     @if (selectedDecision(); as decision) {
       <form [formGroup]="form" (ngSubmit)="submit()" aria-label="Submit an appeal">
-        <h2>Appeal this {{ decision.action === 'warning_issued' ? 'warning' : 'restriction' }}</h2>
+        <h2>Appeal this
+          {{ decision.action === 'community_content_removed'
+            ? 'content removal'
+            : decision.action === 'warning_issued' ? 'warning' : 'restriction' }}
+        </h2>
         <mat-form-field appearance="outline">
           <mat-label>Why should this decision be reviewed?</mat-label>
           <textarea matInput rows="5" maxlength="4000" formControlName="reason"></textarea>
           <mat-hint align="end">{{ form.controls.reason.value.length }}/4000</mat-hint>
         </mat-form-field>
+        @if (decision.action === 'community_content_removed') {
+          <mat-form-field appearance="outline">
+            <mat-label>Additional evidence (optional)</mat-label>
+            <textarea matInput rows="4" maxlength="8000" formControlName="additionalEvidence"></textarea>
+            <mat-hint align="end">{{ form.controls.additionalEvidence.value.length }}/8000</mat-hint>
+          </mat-form-field>
+        }
         <button class="primary" mat-flat-button type="submit" [disabled]="submitting()">
           {{ submitting() ? 'Submitting…' : 'Submit appeal' }}
         </button>

@@ -234,6 +234,29 @@ describe('M4.3 messaging and notification pages', () => {
     fixture.destroy();
   });
 
+  it.each([
+    ['community_content_moderated', '/account/appeals'],
+    ['community_appeal_submitted', '/account/appeals'],
+    ['community_appeal_decided', '/account/appeals'],
+    ['community_appeal_assigned', '/staff/trust/appeals'],
+  ] as const)('routes %s to its private Appeals destination', async (type, destination) => {
+    const fixture = TestBed.createComponent(NotificationListPageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    await fixture.componentInstance.open({
+      notificationId: 'd'.repeat(64),
+      recipientUid: 'traveller-1',
+      type,
+      title: 'Private trust notice',
+      message: 'Review the private Appeals page.',
+      createdAt: stamp,
+      read: false,
+    });
+    expect(navigate).toHaveBeenCalledWith(destination);
+    fixture.destroy();
+  });
+
   it('keeps loaded notifications live when a notification is removed', async () => {
     const cursor = {} as QueryDocumentSnapshot<DocumentData>;
     let emitPage: (page: { items: never[]; cursor: QueryDocumentSnapshot<DocumentData>; hasOlder: boolean }) => void =

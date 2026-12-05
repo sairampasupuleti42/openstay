@@ -41,7 +41,6 @@ export class StaffRolesPageComponent implements OnInit {
     reason: this.formBuilder.control('', [Validators.required, Validators.maxLength(500)]),
   });
   readonly roles: { value: StaffRole | 'NONE'; label: string }[] = [
-    { value: 'SUPER_ADMIN', label: 'Super administrator' },
     { value: 'MODERATOR', label: 'Moderator' },
     { value: 'SUPPORT', label: 'Support' },
     { value: 'APPEALS_REVIEWER', label: 'Appeals reviewer' },
@@ -67,6 +66,7 @@ export class StaffRolesPageComponent implements OnInit {
   }
 
   selectStaff(member: { uid: string; role: StaffRole }): void {
+    if (member.role === 'SUPER_ADMIN') return;
     this.form.patchValue({ targetUid: member.uid, role: member.role, reason: '' });
     this.confirming.set(false);
   }

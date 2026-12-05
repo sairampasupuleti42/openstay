@@ -47,7 +47,6 @@ describe('TrustReportPageComponent', () => {
       targetType: 'user',
       targetId: 'target-uid',
       description: 'A report from an ordinary member.',
-      rateLimitOverrideReason: 'Client-supplied override attempt.',
     });
 
     expect(fixture.nativeElement.textContent).not.toContain('SUPER_ADMIN override reason');
@@ -157,26 +156,24 @@ describe('TrustReportPageComponent', () => {
     fixture.destroy();
   });
 
-  it('shows the audited override field and submits its reason for SUPER_ADMIN', async () => {
+  it('keeps the fixed five-report policy for SUPER_ADMIN', async () => {
     vi.stubGlobal('crypto', { randomUUID: () => 'admin-report-idempotency-key' });
     const { fixture, service } = await createPage('SUPER_ADMIN');
     const component = fixture.componentInstance;
     component.form.patchValue({
       targetType: 'user',
       targetId: 'target-uid',
-      description: 'A report requiring an approved exception.',
-      rateLimitOverrideReason: 'Documented review exception.',
+      description: 'A report from the designated administrator.',
     });
 
-    expect(fixture.nativeElement.textContent).toContain('SUPER_ADMIN override reason');
+    expect(fixture.nativeElement.textContent).not.toContain('SUPER_ADMIN override reason');
     await component.submit();
 
     expect(service.submitReport).toHaveBeenCalledWith({
       targetType: 'user',
       targetId: 'target-uid',
       category: 'SAFETY',
-      description: 'A report requiring an approved exception.',
-      rateLimitOverrideReason: 'Documented review exception.',
+      description: 'A report from the designated administrator.',
       idempotencyKey: 'admin-report-idempotency-key',
     });
     fixture.destroy();

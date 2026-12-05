@@ -81,7 +81,7 @@
           </time>
           <div class="actions">
             <button mat-stroked-button type="button" [disabled]="updatingId() === notification.notificationId" (click)="open(notification)">
-              {{ notification.type === 'community_new_follower' ? 'Mark as read' : notification.communityPostId ? 'Open community post' : notification.type === 'new_message' ? 'Open conversation' : 'View request or stay' }}
+              {{ notification.type === 'community_appeal_assigned' ? 'Open assigned appeal' : notification.type === 'community_content_moderated' || notification.type === 'community_appeal_submitted' || notification.type === 'community_appeal_decided' ? 'Open Appeals' : notification.type === 'community_new_follower' ? 'Mark as read' : notification.communityPostId ? 'Open community post' : notification.type === 'new_message' ? 'Open conversation' : 'View request or stay' }}
             </button>
             @if (!notification.read) {
               <button mat-button type="button" [disabled]="updatingId() === notification.notificationId" (click)="markOne(notification)">

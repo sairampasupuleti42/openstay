@@ -93,7 +93,13 @@ export class NotificationListPageComponent implements OnInit, OnDestroy {
       return;
     }
     this.updatingId.set('');
-    if (notification.type === 'community_new_follower') {
+    if (notification.type === 'community_appeal_assigned') {
+      await this.router.navigateByUrl('/staff/trust/appeals');
+    } else if (notification.type === 'community_content_moderated'
+        || notification.type === 'community_appeal_submitted'
+        || notification.type === 'community_appeal_decided') {
+      await this.router.navigateByUrl('/account/appeals');
+    } else if (notification.type === 'community_new_follower') {
       this.success.set('Notification marked as read.');
     } else if (notification.communityPostId && /^[a-f0-9]{64}$/.test(notification.communityPostId)) {
       await this.router.navigateByUrl(`/community/posts/${notification.communityPostId}`);

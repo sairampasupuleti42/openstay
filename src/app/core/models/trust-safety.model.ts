@@ -43,6 +43,17 @@ export interface TrustSafetyCase extends TrustSafetyCaseSummary {
   targetId?: string;
   targetUid?: string;
   legalHold?: boolean;
+  communityContent?: { status: string; body: string | null } | null;
+  actions?: {
+    actionId: string;
+    action: string;
+    reason: string;
+    scope: string | null;
+    level: number | null;
+    createdAt: string | null;
+    evidenceBody?: string | null;
+  }[];
+  actionsTruncated?: boolean;
   reports?: {
     reportId: string;
     category: TrustReportCategory;
@@ -92,16 +103,24 @@ export interface ModerationAppealReviewSummary extends ModerationAppealSummary {
     scope: string | null;
     level: number | null;
   };
+  additionalEvidence?: string | null;
+  contentEvidence?: string | null;
+  targetType?: 'communityPost' | 'communityComment';
+  targetId?: string;
 }
 
 export interface AppealableDecision {
   decisionActionId: string;
-  action: 'warning_issued' | 'restriction_applied';
+  action: 'warning_issued' | 'restriction_applied' | 'community_content_removed';
   scope: string | null;
   level: number;
   reason: string;
   restrictionEndsAt: string | null;
   createdAt: string;
+  targetType?: 'communityPost' | 'communityComment';
+  targetId?: string;
+  body?: string | null;
+  appealDeadline?: string;
 }
 
 export interface DiscoverableMember {
