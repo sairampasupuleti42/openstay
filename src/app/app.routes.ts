@@ -147,6 +147,14 @@ export const routes: Routes = [
       ),
   },
   {
+    path: 'account/privacy',
+    canActivate: [authenticatedGuard],
+    loadComponent: () =>
+      import('./features/account/privacy-page.component').then(
+        (module) => module.PrivacyPageComponent,
+      ),
+  },
+  {
     path: 'account/lifecycle',
     canActivate: [accountLifecycleGuard],
     loadComponent: () =>

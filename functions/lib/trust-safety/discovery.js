@@ -98,14 +98,14 @@ async function updateDiscoveryConsent(request, db) {
             transaction.get(settingsRef),
             transaction.get(operationRef),
         ]);
+        if (!user.exists || ['deleted', 'deletion_pending', 'deactivated'].includes(user.data()?.['accountStatus'])) {
+            throw new https_1.HttpsError('failed-precondition', 'This account cannot manage discovery consent.');
+        }
         if (operation.exists) {
             if (operation.data()?.['enabled'] !== enabled) {
                 throw new https_1.HttpsError('already-exists', 'This consent key was used for a different action.');
             }
             return { enabled };
-        }
-        if (!user.exists || ['deleted', 'deletion_pending'].includes(user.data()?.['accountStatus'])) {
-            throw new https_1.HttpsError('failed-precondition', 'This account cannot manage discovery consent.');
         }
         if (enabled)
             await (0, policy_js_1.assertEligible)(transaction, db, uid, 'DISCOVERY');
@@ -172,7 +172,7 @@ async function updateDiscoveryVisibility(request, db) {
             transaction.get(settingsRef),
             transaction.get(restrictionRef),
         ]);
-        if (!user.exists || ['deleted', 'deletion_pending'].includes(user.data()?.['accountStatus'])) {
+        if (!user.exists || ['deleted', 'deletion_pending', 'deactivated'].includes(user.data()?.['accountStatus'])) {
             throw new https_1.HttpsError('failed-precondition', 'This account cannot manage discovery settings.');
         }
         const visibility = {

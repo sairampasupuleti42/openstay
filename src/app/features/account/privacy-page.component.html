@@ -1,0 +1,65 @@
+<main class="page">
+  <h1>Privacy and personal data</h1>
+  <p>Manage existing privacy choices and download a copy of your data.</p>
+  @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+  @if (message()) { <p role="status">{{ message() }}</p> }
+  @if (loading()) {
+    <p role="status">Loading your saved preferences...</p>
+  } @else if (!visibility() || !notifications()) {
+    <button mat-stroked-button type="button" (click)="load()">Retry loading preferences</button>
+  } @else {
+    <section class="card" aria-labelledby="discovery-heading">
+      <h2 id="discovery-heading">Member discovery</h2>
+      <p>Discovery is off by default. When enabled, eligible members can find your profile. Your display name and username are always shown there.</p>
+      <p>Currently: <strong>{{ enabled() ? 'On' : 'Off' }}</strong></p>
+      <button mat-stroked-button type="button" [disabled]="saving()" (click)="setConsent()">
+        {{ saving() ? 'Saving...' : enabled() ? 'Turn discovery off' : 'Opt in to discovery' }}
+      </button>
+      <h3>Discovery profile fields</h3>
+      <p>Choose which optional fields appear in discovery and on your discovery profile. Existing members retain their previous visibility unless changed.</p>
+      @for (option of fields; track option.field) {
+        <label><input type="checkbox" [checked]="visibility()![option.field]" [disabled]="saving()"
+          (change)="setVisibility(option.field, $event)" /> {{ option.label }}</label>
+      }
+      <p>Community posts and comments have separate audience rules. Turning discovery off does not hide content you publish to the community.</p>
+      <a routerLink="/community/posts">Manage community posts</a>
+    </section>
+    <section class="card" aria-labelledby="host-heading">
+      <h2 id="host-heading">Hosting profile visibility</h2>
+      <p>This setting is separate from discovery. A public host profile can show your host name, introduction and languages on eligible published listings. Private hides those host profile details; it does not hide the listing itself. Current hosting consent is required to make it public.</p>
+      @if (hostVisibility(); as host) {
+        <p>Currently: <strong>{{ host === 'public' ? 'Public' : 'Private' }}</strong></p>
+        @if (host === 'public') {
+          <button mat-stroked-button type="button" [disabled]="saving()" (click)="setHostVisibility('private')">Make host profile private</button>
+        } @else if (confirmingHostPublic()) {
+          <p>Confirm that these host profile details may appear on eligible published listings.</p>
+          <button mat-stroked-button type="button" [disabled]="saving()" (click)="setHostVisibility('public')">Confirm public host profile</button>
+          <button mat-button type="button" [disabled]="saving()" (click)="confirmingHostPublic.set(false)">Cancel</button>
+        } @else {
+          <button mat-stroked-button type="button" [disabled]="saving()" (click)="confirmingHostPublic.set(true)">Make host profile public</button>
+        }
+      } @else {
+        <p>You do not have a hosting profile yet. New host profiles are private by default.</p>
+      }
+      <a routerLink="/hosting">Manage hosting participation</a>
+    </section>
+    <section class="card" aria-labelledby="notifications-heading">
+      <h2 id="notifications-heading">Community notifications</h2>
+      <p>Choose which new community engagement notifications to receive. These are off by default; changing them does not remove existing notifications or affect stay and message notifications.</p>
+      @for (option of notificationFields; track option.field) {
+        <label><input type="checkbox" [checked]="notifications()![option.field]" [disabled]="saving()"
+          (change)="setNotification(option.field, $event)" /> {{ option.label }}</label>
+      }
+    </section>
+  }
+  <section class="card" aria-labelledby="export-heading">
+    <h2 id="export-heading">Download personal data</h2>
+    <p>The JSON file includes your profile, supported preferences, posts, accessible comments and reactions, follow activity, notifications, listings, requests, your reviews, and your own messages in accessible conversations. Some records contain only limited details.</p>
+    <p>It excludes credentials, tokens, staff-only records, other members' private data, and restricted shared content. Data can change while the export is being prepared. The file is private: store and share it carefully.</p>
+    <button mat-flat-button type="button" [disabled]="exporting()" (click)="download()">
+      {{ exporting() ? 'Preparing download...' : 'Download my data' }}
+    </button>
+    @if (exporting()) { <p role="status">Preparing {{ progress() }}...</p> }
+  </section>
+  <p><a routerLink="/account/lifecycle">Account status and deletion</a> · <a routerLink="/dashboard">Back to dashboard</a></p>
+</main>

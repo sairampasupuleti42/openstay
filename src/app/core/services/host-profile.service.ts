@@ -54,7 +54,7 @@ export class HostProfileService {
 
     let snapshot;
     try {
-      snapshot = await getDoc(doc(this.firestore, 'hostProfiles', uid));
+      snapshot = await (forceRefresh ? getDocFromServer : getDoc)(doc(this.firestore, 'hostProfiles', uid));
     } catch (error) {
       rethrowFirestoreError(this.auth, error, OperationType.GET, `hostProfiles/${uid}`);
     }

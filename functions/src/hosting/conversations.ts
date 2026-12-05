@@ -118,6 +118,46 @@ function validConversation(
     && data['participantUids'][1] === travellerUid;
 }
 
+export async function canExportConversation(
+  tx: FirebaseFirestore.Transaction,
+  db: FirebaseFirestore.Firestore,
+  uid: string,
+  conversationId: string,
+): Promise<boolean> {
+  if (!idPattern.test(conversationId)) return false;
+  const [conversation, stay] = await Promise.all([
+    tx.get(db.doc(`conversations/${conversationId}`)),
+    tx.get(db.doc(`hostingRequests/${conversationId}`)),
+  ]);
+  const data = conversation.data();
+  const request = stay.data();
+  const hostUid = request?.['hostUid'];
+  const travellerUid = request?.['travellerUid'];
+  const listingId = request?.['listingId'];
+  if (request?.['requestId'] !== conversationId
+      || typeof hostUid !== 'string' || typeof travellerUid !== 'string'
+      || hostUid === travellerUid || typeof listingId !== 'string'
+      || (uid !== hostUid && uid !== travellerUid)
+      || !validConversation(data, conversationId, listingId, hostUid, travellerUid)) return false;
+  const [host, traveller, consent, lock] = await Promise.all([
+    tx.get(db.doc(`users/${hostUid}`)),
+    tx.get(db.doc(`users/${travellerUid}`)),
+    tx.get(db.doc(`hostPrivate/${hostUid}`)),
+    tx.get(db.doc(`hostPrivate/${hostUid}/listingLifecycleState/current`)),
+  ]);
+  if (!eligibleParticipants(hostUid, host, traveller, consent, lock)) return false;
+  try {
+    await Promise.all([
+      assertEligible(tx, db, hostUid, 'MESSAGING'),
+      assertEligible(tx, db, travellerUid, 'MESSAGING'),
+    ]);
+  } catch (error) {
+    if (error instanceof HttpsError && error.code === 'failed-precondition') return false;
+    throw error;
+  }
+  return true;
+}
+
 async function resolveConversationCursor(
   value: unknown,
   uid: string,

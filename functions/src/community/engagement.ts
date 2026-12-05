@@ -198,7 +198,7 @@ async function queueNotification(
   });
 }
 
-async function readEligibleMember(
+export async function readEligibleMember(
   transaction: FirebaseFirestore.Transaction,
   db: FirebaseFirestore.Firestore,
   uid: string,
@@ -465,7 +465,7 @@ export async function listFeed(
   });
 }
 
-async function validatePublishedParent(
+export async function validatePublishedParent(
   transaction: FirebaseFirestore.Transaction,
   db: FirebaseFirestore.Firestore,
   postId: string,

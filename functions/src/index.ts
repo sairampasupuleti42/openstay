@@ -2,6 +2,7 @@ import { initializeApp } from 'firebase-admin/app';
 
 initializeApp();
 
+export { getMyDataExportPage } from './account/data-export.js';
 export {
   cancelMyAccountDeletion,
   deactivateMyAccount,

@@ -1,7 +1,9 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.setCommunityNotificationPreferences = exports.getCommunityNotificationPreferences = exports.deleteCommunityComment = exports.updateCommunityComment = exports.createCommunityComment = exports.listCommunityComments = exports.setCommunityReaction = exports.setCommunityFollow = exports.getCommunityPostEngagement = exports.getCommunityFeed = void 0;
+exports.readEligibleMember = readEligibleMember;
 exports.listFeed = listFeed;
+exports.validatePublishedParent = validatePublishedParent;
 exports.readPostEngagement = readPostEngagement;
 exports.updateFollow = updateFollow;
 exports.updateReaction = updateReaction;

@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.deleteConversationMessage = exports.reactToConversationMessage = exports.markConversationRead = exports.listConversations = exports.sendConversationMessage = exports.openConversation = void 0;
+exports.canExportConversation = canExportConversation;
 exports.getOrCreateConversation = getOrCreateConversation;
 exports.sendMessage = sendMessage;
 exports.toggleMessageReaction = toggleMessageReaction;
@@ -96,6 +97,45 @@ function validConversation(data, requestId, listingId, hostUid, travellerUid) {
         && data['participantUids'].length === 2
         && data['participantUids'][0] === hostUid
         && data['participantUids'][1] === travellerUid;
+}
+async function canExportConversation(tx, db, uid, conversationId) {
+    if (!idPattern.test(conversationId))
+        return false;
+    const [conversation, stay] = await Promise.all([
+        tx.get(db.doc(`conversations/${conversationId}`)),
+        tx.get(db.doc(`hostingRequests/${conversationId}`)),
+    ]);
+    const data = conversation.data();
+    const request = stay.data();
+    const hostUid = request?.['hostUid'];
+    const travellerUid = request?.['travellerUid'];
+    const listingId = request?.['listingId'];
+    if (request?.['requestId'] !== conversationId
+        || typeof hostUid !== 'string' || typeof travellerUid !== 'string'
+        || hostUid === travellerUid || typeof listingId !== 'string'
+        || (uid !== hostUid && uid !== travellerUid)
+        || !validConversation(data, conversationId, listingId, hostUid, travellerUid))
+        return false;
+    const [host, traveller, consent, lock] = await Promise.all([
+        tx.get(db.doc(`users/${hostUid}`)),
+        tx.get(db.doc(`users/${travellerUid}`)),
+        tx.get(db.doc(`hostPrivate/${hostUid}`)),
+        tx.get(db.doc(`hostPrivate/${hostUid}/listingLifecycleState/current`)),
+    ]);
+    if (!eligibleParticipants(hostUid, host, traveller, consent, lock))
+        return false;
+    try {
+        await Promise.all([
+            (0, policy_js_1.assertEligible)(tx, db, hostUid, 'MESSAGING'),
+            (0, policy_js_1.assertEligible)(tx, db, travellerUid, 'MESSAGING'),
+        ]);
+    }
+    catch (error) {
+        if (error instanceof https_1.HttpsError && error.code === 'failed-precondition')
+            return false;
+        throw error;
+    }
+    return true;
 }
 async function resolveConversationCursor(value, uid, db) {
     if (value === null || value === undefined)
