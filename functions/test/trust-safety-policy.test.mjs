@@ -6,6 +6,7 @@ import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import {
   applyRestriction,
   assertEligible,
+  assertStaffPermission,
   changeStaffRole,
   hasActiveRestriction,
   readStaffRoles,
@@ -38,6 +39,16 @@ async function seedStaff(uid, role) {
   await db.doc(`staffRoles/${uid}`).set({ uid, role, status: 'active' });
 }
 
+async function seedSuperAdmin(uid) {
+  await seedStaff(uid, 'SUPER_ADMIN');
+  await db.doc('platformGovernance/superAdmin').set({
+    uid,
+    email: 'sairampasupuleti.42@gmail.com',
+    status: 'active',
+    bindingVersion: 1,
+  });
+}
+
 async function seedCase(caseId, targetUid, reporterUid = 'policy-reporter') {
   await db.doc(`moderationCases/${caseId}`).set({
     caseId,
@@ -54,7 +65,7 @@ test('staff role changes require current super-admin authority and cannot self-a
   const revokedUid = userId('policy-revoked-staff');
   const targetUid = userId('policy-role-target');
   await Promise.all([
-    seedStaff(adminUid, 'SUPER_ADMIN'),
+    seedSuperAdmin(adminUid),
     seedStaff(supportUid, 'SUPPORT'),
     seedUser(targetUid),
     seedUser(revokedUid),
@@ -96,40 +107,33 @@ test('staff role changes require current super-admin authority and cannot self-a
   assert.equal((await db.doc(`staffRoles/${targetUid}`).get()).exists, false);
 });
 
-test('role revocation is immediate and the final super-admin cannot be removed', async () => {
+test('ordinary role management cannot grant or alter the Super Admin designation', async () => {
   const firstAdminUid = userId('policy-last-admin-1');
-  const secondAdminUid = userId('policy-last-admin-2');
+  const secondAdminUid = userId('policy-legacy-admin-2');
   const moderatorUid = userId('policy-revoked-moderator');
   await Promise.all([
-    seedStaff(firstAdminUid, 'SUPER_ADMIN'),
+    seedSuperAdmin(firstAdminUid),
     seedStaff(secondAdminUid, 'SUPER_ADMIN'),
     seedStaff(moderatorUid, 'MODERATOR'),
   ]);
 
-  const outcomes = await Promise.allSettled([
-    changeStaffRole(call(firstAdminUid, {
-      targetUid: secondAdminUid,
-      role: null,
-      reason: 'Concurrent role revocation.',
-      idempotencyKey: 'concurrent-revoke-admin-b-001',
-    }), db),
-    changeStaffRole(call(secondAdminUid, {
-      targetUid: firstAdminUid,
-      role: null,
-      reason: 'Concurrent role revocation.',
-      idempotencyKey: 'concurrent-revoke-admin-a-001',
-    }), db),
-  ]);
-  assert.equal(outcomes.filter((result) => result.status === 'fulfilled').length, 1);
-  assert.equal(outcomes.filter((result) => result.status === 'rejected').length, 1);
-  const remainingAdmins = await db.collection('staffRoles')
-    .where('status', '==', 'active')
-    .where('role', '==', 'SUPER_ADMIN')
-    .get();
-  const fixtureAdmins = remainingAdmins.docs.filter((doc) =>
-    [firstAdminUid, secondAdminUid].includes(doc.id));
-  assert.equal(fixtureAdmins.length, 1);
-  await changeStaffRole(call(fixtureAdmins[0].id, {
+  await assert.rejects(changeStaffRole(call(firstAdminUid, {
+    targetUid: secondAdminUid,
+    role: null,
+    reason: 'Attempt to alter the protected administrator designation.',
+    idempotencyKey: 'protected-admin-role-change-0001',
+  }), db), { code: 'failed-precondition' });
+  await assert.rejects(changeStaffRole(call(firstAdminUid, {
+    targetUid: moderatorUid,
+    role: 'SUPER_ADMIN',
+    reason: 'Attempt to appoint another Super Admin.',
+    idempotencyKey: 'second-admin-role-change-0001',
+  }), db), { code: 'failed-precondition' });
+  assert.equal((await db.doc(`staffRoles/${firstAdminUid}`).get()).data().role, 'SUPER_ADMIN');
+  assert.equal((await db.doc(`staffRoles/${secondAdminUid}`).get()).data().role, 'SUPER_ADMIN');
+  assert.equal((await db.doc('platformGovernance/superAdmin').get()).data().uid, firstAdminUid);
+
+  await changeStaffRole(call(firstAdminUid, {
     targetUid: moderatorUid,
     role: null,
     reason: 'Revoke the moderator permission.',
@@ -150,7 +154,7 @@ test('inactive or fully restricted members cannot exercise or receive staff priv
   const reportedTargetUid = userId('policy-ineligible-case-target');
   const caseIdForAction = caseId('ineligible-staff-case');
   await Promise.all([
-    seedStaff(adminUid, 'SUPER_ADMIN'),
+    seedSuperAdmin(adminUid),
     seedStaff(suspendedStaffUid, 'MODERATOR'),
     seedUser(restrictedTargetUid),
     seedUser(reportedTargetUid),
@@ -186,6 +190,30 @@ test('inactive or fully restricted members cannot exercise or receive staff priv
   }), db), { code: 'failed-precondition' });
 });
 
+test('all active restriction scopes prevent staff assignment and staff authorization', async () => {
+  const adminUid = userId('scoped-restrictions-admin');
+  const targetUid = userId('scoped-restrictions-target');
+  await Promise.all([seedSuperAdmin(adminUid), seedStaff(targetUid, 'MODERATOR')]);
+  for (const scope of ['HOSTING', 'MESSAGING', 'DISCOVERY', 'FULL_ACCOUNT']) {
+    await db.doc(`userRestrictions/${targetUid}`).set({
+      uid: targetUid, activeScopes: { [scope]: { expiresAt: null } },
+    });
+    await assert.rejects(db.runTransaction((transaction) =>
+      assertStaffPermission(transaction, db, targetUid, 'moderation.case.read')),
+    { code: 'failed-precondition' });
+    await assert.rejects(changeStaffRole(call(adminUid, {
+      targetUid, role: 'SUPPORT', reason: 'Role assignment test.',
+      idempotencyKey: `role-restricted-${scope}-00001`,
+    }), db), { code: 'failed-precondition' });
+  }
+  await db.doc(`userRestrictions/${targetUid}`).set({
+    uid: targetUid,
+    activeScopes: { HOSTING: { expiresAt: Timestamp.fromMillis(Date.now() - 1000) } },
+  });
+  assert.equal(await db.runTransaction((transaction) =>
+    assertStaffPermission(transaction, db, targetUid, 'moderation.case.read')), 'MODERATOR');
+});
+
 test('moderation decisions enforce role boundaries, configured duration, and coexist by scope', async () => {
   const adminUid = userId('policy-action-admin');
   const moderatorUid = userId('policy-action-moderator');
@@ -199,7 +227,7 @@ test('moderation decisions enforce role boundaries, configured duration, and coe
   const caseAssignedToOther = caseId('assigned-to-other-case');
   const otherModeratorUid = userId('policy-other-moderator');
   await Promise.all([
-    seedStaff(adminUid, 'SUPER_ADMIN'),
+    seedSuperAdmin(adminUid),
     seedStaff(moderatorUid, 'MODERATOR'),
     seedStaff(supportUid, 'SUPPORT'),
     seedStaff(otherModeratorUid, 'MODERATOR'),
@@ -300,7 +328,7 @@ test('restriction retries are idempotent and a reversal only changes the selecte
   const messagingCase = caseId('reversal-messaging-case');
   const reversalCase = caseId('reversal-case');
   await Promise.all([
-    seedStaff(adminUid, 'SUPER_ADMIN'),
+    seedSuperAdmin(adminUid),
     seedUser(targetUid),
     seedCase(hostingCase, targetUid),
     seedCase(secondHostingCase, targetUid),

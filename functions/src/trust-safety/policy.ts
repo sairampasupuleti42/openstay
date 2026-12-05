@@ -42,6 +42,27 @@ const uidPattern = /^[^/]{1,128}$/;
 const caseIdPattern = /^[a-f0-9]{64}$/;
 const idempotencyPattern = /^[A-Za-z0-9_-]{16,128}$/;
 const reasonMaxLength = 2000;
+export const SUPER_ADMIN_EMAIL = 'sairampasupuleti.42@gmail.com';
+export const SUPER_ADMIN_BINDING_PATH = 'platformGovernance/superAdmin';
+export const SUPER_ADMIN_GLOBAL_PERMISSIONS = [
+  'staff.manage',
+  'moderation.case.read',
+  'moderation.case',
+  'moderation.restrict',
+  'moderation.legalHold',
+  'appeals.review',
+  'member.manage',
+  'hosting.manage',
+  'listings.manage',
+  'requests.manage',
+  'bookings.manage',
+  'messaging.manage',
+  'community.manage',
+  'trustSafety.manage',
+  'moderation.manage',
+  'appeals.manage',
+  'platform.manage',
+] as const;
 
 export const setStaffRole = onCall(staffOptions, (request) =>
   changeStaffRole(request, getTargetFirestore()));
@@ -51,6 +72,142 @@ export const applyModerationRestriction = onCall(staffOptions, (request) =>
   applyRestriction(request, getTargetFirestore()));
 export const revokeModerationRestriction = onCall(staffOptions, (request) =>
   revokeRestriction(request, getTargetFirestore()));
+
+export interface SuperAdminBootstrapIdentity {
+  uid: string;
+  email: string;
+  emailVerified: boolean;
+  disabled: boolean;
+}
+
+export interface SuperAdminBootstrapApproval {
+  operatorPrincipal: string;
+  approverPrincipal: string;
+  changeId: string;
+  approvalReference: string;
+  reason: string;
+}
+
+export function isSuperAdminUidBound(
+  binding: FirebaseFirestore.DocumentData | undefined,
+  uid: string,
+): boolean {
+  return binding?.['uid'] === uid;
+}
+
+export function isActiveSuperAdminBinding(
+  binding: FirebaseFirestore.DocumentData | undefined,
+  uid: string,
+): boolean {
+  return isSuperAdminUidBound(binding, uid)
+    && binding?.['email'] === SUPER_ADMIN_EMAIL
+    && binding?.['status'] === 'active'
+    && binding?.['bindingVersion'] === 1;
+}
+
+export async function provisionSuperAdmin(
+  db: FirebaseFirestore.Firestore,
+  identity: SuperAdminBootstrapIdentity,
+  approval: SuperAdminBootstrapApproval,
+): Promise<{ uid: string; created: boolean }> {
+  if (!identity || typeof identity.uid !== 'string' || !uidPattern.test(identity.uid)
+      || identity.email !== SUPER_ADMIN_EMAIL || identity.emailVerified !== true
+      || identity.disabled !== false) {
+    throw new HttpsError('failed-precondition', 'The designated Firebase Auth identity could not be verified.');
+  }
+  if (!approval || !requiredText(approval.operatorPrincipal, 256)
+      || !requiredText(approval.approverPrincipal, 256)
+      || approval.operatorPrincipal.trim() === approval.approverPrincipal.trim()
+      || !requiredText(approval.changeId, 128)
+      || !requiredText(approval.approvalReference, 256)
+      || !requiredText(approval.reason, 1000)) {
+    throw new HttpsError('invalid-argument', 'The approved bootstrap record is incomplete.');
+  }
+
+  const bindingRef = db.doc(SUPER_ADMIN_BINDING_PATH);
+  const userRef = db.doc(`users/${identity.uid}`);
+  const roleRef = db.doc(`staffRoles/${identity.uid}`);
+  const restrictionRefForUser = db.doc(`userRestrictions/${identity.uid}`);
+  const operationRef = db.doc(`superAdminProvisioningOperations/${identity.uid}`);
+  const auditRef = db.doc(`auditLogs/super-admin-bootstrap-${identity.uid}`);
+  return db.runTransaction(async (transaction) => {
+    const [binding, user, role, restrictions, operation, audit, activeAdmins] = await Promise.all([
+      transaction.get(bindingRef),
+      transaction.get(userRef),
+      transaction.get(roleRef),
+      transaction.get(restrictionRefForUser),
+      transaction.get(operationRef),
+      transaction.get(auditRef),
+      transaction.get(db.collection('staffRoles')
+        .where('status', '==', 'active')
+        .where('role', '==', 'SUPER_ADMIN')
+        .limit(2)),
+    ]);
+
+    if (binding.exists) {
+      if (!isActiveSuperAdminBinding(binding.data(), identity.uid)
+          || role.data()?.['role'] !== 'SUPER_ADMIN'
+          || role.data()?.['status'] !== 'active'
+          || !operation.exists || !audit.exists) {
+        throw new HttpsError('failed-precondition', 'Existing Super Admin state requires operator review.');
+      }
+      return { uid: identity.uid, created: false };
+    }
+
+    if (!user.exists || user.data()?.['uid'] !== identity.uid
+        || user.data()?.['accountStatus'] !== 'active'
+        || summaryHasAnyActiveRestriction(restrictions.data(), identity.uid)
+        || role.exists || operation.exists || audit.exists || activeAdmins.size > 0) {
+      throw new HttpsError('failed-precondition', 'Super Admin bootstrap state requires operator review.');
+    }
+
+    const now = Timestamp.now();
+    const retentionAt = Timestamp.fromMillis(
+      now.toMillis() + TRUST_SAFETY_POLICY.securityAuditRetentionDays * 86_400_000,
+    );
+    transaction.create(bindingRef, {
+      uid: identity.uid,
+      email: SUPER_ADMIN_EMAIL,
+      status: 'active',
+      bindingVersion: 1,
+      provisionedAt: now,
+      operatorPrincipal: approval.operatorPrincipal.trim(),
+      approverPrincipal: approval.approverPrincipal.trim(),
+      changeId: approval.changeId.trim(),
+    });
+    transaction.create(roleRef, {
+      uid: identity.uid,
+      role: 'SUPER_ADMIN',
+      status: 'active',
+      assignedBy: 'trusted-bootstrap',
+      assignedAt: now,
+      updatedAt: now,
+    });
+    transaction.create(operationRef, {
+      action: 'super_admin_provisioned',
+      targetUid: identity.uid,
+      changeId: approval.changeId.trim(),
+      approverPrincipal: approval.approverPrincipal.trim(),
+      approvalReference: approval.approvalReference.trim(),
+      reason: approval.reason.trim(),
+      createdAt: now,
+    });
+    transaction.create(auditRef, {
+      auditId: auditRef.id,
+      operatorPrincipal: approval.operatorPrincipal.trim(),
+      approverPrincipal: approval.approverPrincipal.trim(),
+      targetUid: identity.uid,
+      action: 'super_admin_provisioned',
+      changeId: approval.changeId.trim(),
+      approvalReference: approval.approvalReference.trim(),
+      reason: approval.reason.trim(),
+      outcome: 'success',
+      createdAt: now,
+      retentionAt,
+    });
+    return { uid: identity.uid, created: true };
+  });
+}
 
 export function restrictionRef(
   db: FirebaseFirestore.Firestore,
@@ -94,6 +251,18 @@ export function summaryHasActiveRestriction(
   return expiresAt === null
     || !(expiresAt instanceof Timestamp)
     || expiresAt.toMillis() > now.toMillis();
+}
+
+export function summaryHasAnyActiveRestriction(
+  summary: FirebaseFirestore.DocumentData | undefined,
+  uid: string,
+): boolean {
+  const scopes = summary?.['activeScopes'];
+  if (summary && scopes && typeof scopes === 'object' && !Array.isArray(scopes)
+      && Object.keys(scopes).some((scope) => !RESTRICTION_SCOPES.some((known) => known === scope))) {
+    return true;
+  }
+  return RESTRICTION_SCOPES.some((scope) => summaryHasActiveRestriction(summary, uid, scope));
 }
 
 export async function assertEligible(
@@ -147,31 +316,32 @@ export async function assertStaffPermission(
   transaction: FirebaseFirestore.Transaction,
   db: FirebaseFirestore.Firestore,
   uid: string,
-  permission:
-    | 'staff.manage'
-    | 'moderation.case.read'
-    | 'moderation.case'
-    | 'moderation.restrict'
-    | 'moderation.legalHold'
-    | 'appeals.review',
+  permission: string,
 ): Promise<StaffRole> {
   await assertEligible(transaction, db, uid, 'FULL_ACCOUNT');
-  const snapshot = await transaction.get(db.doc(`staffRoles/${uid}`));
+  const [restrictions, binding, snapshot] = await Promise.all([
+    transaction.get(db.doc(`userRestrictions/${uid}`)),
+    transaction.get(db.doc(SUPER_ADMIN_BINDING_PATH)),
+    transaction.get(db.doc(`staffRoles/${uid}`)),
+  ]);
+  if (summaryHasAnyActiveRestriction(restrictions.data(), uid)) {
+    throw new HttpsError('failed-precondition', 'Restricted accounts cannot use staff privileges.');
+  }
   const role = snapshot.data()?.['role'];
   if (!snapshot.exists || snapshot.data()?.['status'] !== 'active'
       || !isStaffRole(role)) {
     throw new HttpsError('permission-denied', 'You are not authorized to perform this operation.');
   }
+  const designated = isActiveSuperAdminBinding(binding.data(), uid);
+  if (role === 'SUPER_ADMIN' && !designated) {
+    throw new HttpsError('permission-denied', 'You are not authorized to perform this operation.');
+  }
+  if (designated && role !== 'SUPER_ADMIN') {
+    throw new HttpsError('failed-precondition', 'The designated Super Admin role requires operator review.');
+  }
   const staffRole = role;
   const rolePermissions: Record<StaffRole, readonly string[]> = {
-    SUPER_ADMIN: [
-      'staff.manage',
-      'moderation.case.read',
-      'moderation.case',
-      'moderation.restrict',
-      'moderation.legalHold',
-      'appeals.review',
-    ],
+    SUPER_ADMIN: SUPER_ADMIN_GLOBAL_PERMISSIONS,
     MODERATOR: ['moderation.case.read', 'moderation.case', 'moderation.restrict'],
     SUPPORT: ['moderation.case.read'],
     APPEALS_REVIEWER: ['appeals.review'],
@@ -252,15 +422,26 @@ export async function changeStaffRole(
   const roleRef = db.doc(`staffRoles/${targetUid}`);
   const targetRef = db.doc(`users/${targetUid}`);
   const targetRestrictionsRef = db.doc(`userRestrictions/${targetUid}`);
+  const superAdminBindingRef = db.doc(SUPER_ADMIN_BINDING_PATH);
   const auditRef = db.doc(`auditLogs/${randomUUID()}`);
   return db.runTransaction(async (transaction) => {
-    const [existingOperation, target, existingRole, targetRestrictions] = await Promise.all([
+    const [existingOperation, target, existingRole, targetRestrictions, superAdminBinding] = await Promise.all([
       transaction.get(operationRef),
       transaction.get(targetRef),
       transaction.get(roleRef),
       transaction.get(targetRestrictionsRef),
+      transaction.get(superAdminBindingRef),
     ]);
     await assertStaffPermission(transaction, db, actorUid, 'staff.manage');
+    const binding = superAdminBinding.data();
+    if (isSuperAdminUidBound(binding, targetUid)
+        || existingRole.data()?.['role'] === 'SUPER_ADMIN'
+        || role === 'SUPER_ADMIN') {
+      throw new HttpsError(
+        'failed-precondition',
+        'The Super Admin designation can only be changed through the controlled bootstrap process.',
+      );
+    }
     if (existingOperation.exists) {
       const saved = existingOperation.data();
       if (saved?.['targetUid'] !== targetUid
@@ -272,24 +453,14 @@ export async function changeStaffRole(
     }
     if (role !== null && (!target.exists
         || target.data()?.['accountStatus'] !== 'active'
-        || summaryHasActiveRestriction(targetRestrictions.data(), targetUid, 'FULL_ACCOUNT'))) {
-      throw new HttpsError('failed-precondition', 'Only an active member can receive a staff role.');
+        || summaryHasAnyActiveRestriction(targetRestrictions.data(), targetUid))) {
+      throw new HttpsError('failed-precondition', 'Only an active, unrestricted member can receive a staff role.');
     }
     if (role === null && !existingRole.exists) return { changed: false, role: null };
     const previousRole = existingRole.data()?.['status'] === 'active'
       ? existingRole.data()?.['role']
       : null;
     if (previousRole === role) return { changed: false, role };
-    if (existingRole.exists && existingRole.data()?.['status'] === 'active'
-        && existingRole.data()?.['role'] === 'SUPER_ADMIN' && role !== 'SUPER_ADMIN') {
-      const admins = await transaction.get(db.collection('staffRoles')
-        .where('status', '==', 'active')
-        .where('role', '==', 'SUPER_ADMIN')
-        .limit(2));
-      if (admins.size <= 1) {
-        throw new HttpsError('failed-precondition', 'At least one super administrator must remain.');
-      }
-    }
     const now = Timestamp.now();
     const retentionAt = Timestamp.fromMillis(
       now.toMillis() + TRUST_SAFETY_POLICY.securityAuditRetentionDays * 86_400_000,
@@ -349,8 +520,10 @@ export async function readStaffRoles(
   if (typeof cursor === 'string') query = query.startAfter(cursor);
   const snapshot = await query.get();
   const docs = snapshot.docs.slice(0, 25);
+  const binding = (await db.doc(SUPER_ADMIN_BINDING_PATH).get()).data();
   return {
-    items: docs.map((doc) => ({
+    items: docs.filter((doc) => doc.data()['role'] !== 'SUPER_ADMIN'
+      || isActiveSuperAdminBinding(binding, doc.id)).map((doc) => ({
       uid: doc.id,
       role: doc.data()['role'],
       assignedAt: doc.data()['assignedAt'] instanceof Timestamp

@@ -105,6 +105,12 @@ function writeAudit(transaction, db, uid, action, now) {
         retentionAt: firestore_1.Timestamp.fromMillis(now.toMillis() + policy_js_1.TRUST_SAFETY_POLICY.securityAuditRetentionDays * 86_400_000),
     });
 }
+async function assertLifecycleNotSuperAdmin(transaction, db, uid) {
+    const binding = await transaction.get(db.doc(policy_js_1.SUPER_ADMIN_BINDING_PATH));
+    if ((0, policy_js_1.isSuperAdminUidBound)(binding.data(), uid)) {
+        throw new https_1.HttpsError('failed-precondition', 'The designated Super Admin is protected from account lifecycle changes.');
+    }
+}
 async function openStayBlockers(read, db, uid) {
     let pending = 0;
     let open = 0;
@@ -172,13 +178,15 @@ async function collectBlockers(db, uid, scope, transaction = null) {
 async function readLifecycle(request, db) {
     const uid = caller(request);
     inputObject(request.data, []);
-    const [user, lifecycle] = await Promise.all([
+    const [user, lifecycle, superAdminBinding] = await Promise.all([
         db.doc(`users/${uid}`).get(),
         db.doc(`accountLifecycle/${uid}`).get(),
+        db.doc(policy_js_1.SUPER_ADMIN_BINDING_PATH).get(),
     ]);
     if (!user.exists)
         throw new https_1.HttpsError('not-found', 'This account could not be found.');
     const status = statusOf(user.data());
+    const protectedSuperAdmin = (0, policy_js_1.isSuperAdminUidBound)(superAdminBinding.data(), uid);
     const movable = status === 'active' || status === 'deactivated';
     const blockers = status === 'suspended'
         ? [{ code: 'account_suspended', count: null }]
@@ -189,9 +197,9 @@ async function readLifecycle(request, db) {
     const lease = deletionData?.['leaseExpiresAt'];
     return {
         status,
-        canDeactivate: status === 'active' && !stayBlocked,
-        canReactivate: status === 'deactivated',
-        canRequestDeletion: movable && blockers.length === 0,
+        canDeactivate: !protectedSuperAdmin && status === 'active' && !stayBlocked,
+        canReactivate: !protectedSuperAdmin && status === 'deactivated',
+        canRequestDeletion: !protectedSuperAdmin && movable && blockers.length === 0,
         blockers,
         deletion: status === 'deletion_pending'
             ? {
@@ -200,6 +208,7 @@ async function readLifecycle(request, db) {
                 requestId: typeof deletionData?.['deletionRequestId'] === 'string'
                     ? deletionData['deletionRequestId'] : null,
                 canCancel: deletionData?.['deletionStatus'] === 'pending'
+                    && !protectedSuperAdmin
                     && typeof deletionData?.['deletionRequestId'] === 'string'
                     && scheduledAt instanceof firestore_1.Timestamp && scheduledAt.toMillis() > Date.now()
                     && deletionData?.['processingStartedAt'] == null
@@ -214,6 +223,7 @@ async function deactivateAccount(request, db) {
     const userRef = db.doc(`users/${uid}`);
     const lifecycleRef = db.doc(`accountLifecycle/${uid}`);
     return db.runTransaction(async (transaction) => {
+        await assertLifecycleNotSuperAdmin(transaction, db, uid);
         const user = await transaction.get(userRef);
         const status = statusOf(user.data());
         if (status === 'deactivated')
@@ -241,6 +251,7 @@ async function reactivateAccount(request, db) {
     const userRef = db.doc(`users/${uid}`);
     const lifecycleRef = db.doc(`accountLifecycle/${uid}`);
     return db.runTransaction(async (transaction) => {
+        await assertLifecycleNotSuperAdmin(transaction, db, uid);
         const user = await transaction.get(userRef);
         const status = statusOf(user.data());
         if (status === 'active')
@@ -275,6 +286,7 @@ async function requestAccountDeletion(request, db) {
     const userRef = db.doc(`users/${uid}`);
     const lifecycleRef = db.doc(`accountLifecycle/${uid}`);
     return db.runTransaction(async (transaction) => {
+        await assertLifecycleNotSuperAdmin(transaction, db, uid);
         const user = await transaction.get(userRef);
         const status = statusOf(user.data());
         if (status === 'deletion_pending')
@@ -318,6 +330,7 @@ async function cancelAccountDeletion(request, db) {
     const userRef = db.doc(`users/${uid}`);
     const lifecycleRef = db.doc(`accountLifecycle/${uid}`);
     return db.runTransaction(async (transaction) => {
+        await assertLifecycleNotSuperAdmin(transaction, db, uid);
         const [user, lifecycle] = await Promise.all([transaction.get(userRef), transaction.get(lifecycleRef)]);
         const data = lifecycle.data();
         const status = statusOf(user.data());
@@ -356,7 +369,13 @@ async function processAccountDeletion(db, uid) {
     const userRef = db.doc(`users/${uid}`);
     const lifecycleRef = db.doc(`accountLifecycle/${uid}`);
     const claimed = await db.runTransaction(async (transaction) => {
-        const [user, lifecycle] = await Promise.all([transaction.get(userRef), transaction.get(lifecycleRef)]);
+        const [user, lifecycle, superAdminBinding] = await Promise.all([
+            transaction.get(userRef),
+            transaction.get(lifecycleRef),
+            transaction.get(db.doc(policy_js_1.SUPER_ADMIN_BINDING_PATH)),
+        ]);
+        if ((0, policy_js_1.isSuperAdminUidBound)(superAdminBinding.data(), uid))
+            return 'skipped';
         if (statusOf(user.data()) !== 'deletion_pending'
             || lifecycle.data()?.['deletionStatus'] !== 'pending')
             return 'skipped';
@@ -433,6 +452,9 @@ async function processAccountDeletion(db, uid) {
 }
 // Every step is idempotent so an interrupted deletion can resume from the beginning.
 async function eraseMemberData(db, uid) {
+    if ((0, policy_js_1.isSuperAdminUidBound)((await db.doc(policy_js_1.SUPER_ADMIN_BINDING_PATH).get()).data(), uid)) {
+        throw new https_1.HttpsError('failed-precondition', 'The designated Super Admin is protected from account deletion.');
+    }
     await tombstoneCommunityPosts(db, uid);
     await removeCommunityComments(db, uid);
     await removeCommunityReactions(db, uid);

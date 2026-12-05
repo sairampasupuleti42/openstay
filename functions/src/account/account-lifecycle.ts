@@ -8,7 +8,9 @@ import { error as logError } from 'firebase-functions/logger';
 import { enforceAppCheck } from '../app-check.js';
 import { getTargetFirestore, TARGET_FIRESTORE_DATABASE_ID } from '../firestore-db.js';
 import {
+  isSuperAdminUidBound,
   RESTRICTION_SCOPES,
+  SUPER_ADMIN_BINDING_PATH,
   summaryHasActiveRestriction,
   TRUST_SAFETY_POLICY,
 } from '../trust-safety/policy.js';
@@ -141,6 +143,20 @@ function writeAudit(
   });
 }
 
+async function assertLifecycleNotSuperAdmin(
+  transaction: FirebaseFirestore.Transaction,
+  db: FirebaseFirestore.Firestore,
+  uid: string,
+): Promise<void> {
+  const binding = await transaction.get(db.doc(SUPER_ADMIN_BINDING_PATH));
+  if (isSuperAdminUidBound(binding.data(), uid)) {
+    throw new HttpsError(
+      'failed-precondition',
+      'The designated Super Admin is protected from account lifecycle changes.',
+    );
+  }
+}
+
 async function openStayBlockers(
   read: Read,
   db: FirebaseFirestore.Firestore,
@@ -220,12 +236,14 @@ export async function readLifecycle(
 ) {
   const uid = caller(request);
   inputObject(request.data, []);
-  const [user, lifecycle] = await Promise.all([
+  const [user, lifecycle, superAdminBinding] = await Promise.all([
     db.doc(`users/${uid}`).get(),
     db.doc(`accountLifecycle/${uid}`).get(),
+    db.doc(SUPER_ADMIN_BINDING_PATH).get(),
   ]);
   if (!user.exists) throw new HttpsError('not-found', 'This account could not be found.');
   const status = statusOf(user.data());
+  const protectedSuperAdmin = isSuperAdminUidBound(superAdminBinding.data(), uid);
   const movable = status === 'active' || status === 'deactivated';
   const blockers: AccountLifecycleBlocker[] = status === 'suspended'
     ? [{ code: 'account_suspended', count: null }]
@@ -237,9 +255,9 @@ export async function readLifecycle(
   const lease = deletionData?.['leaseExpiresAt'];
   return {
     status,
-    canDeactivate: status === 'active' && !stayBlocked,
-    canReactivate: status === 'deactivated',
-    canRequestDeletion: movable && blockers.length === 0,
+    canDeactivate: !protectedSuperAdmin && status === 'active' && !stayBlocked,
+    canReactivate: !protectedSuperAdmin && status === 'deactivated',
+    canRequestDeletion: !protectedSuperAdmin && movable && blockers.length === 0,
     blockers,
     deletion: status === 'deletion_pending'
       ? {
@@ -248,6 +266,7 @@ export async function readLifecycle(
         requestId: typeof deletionData?.['deletionRequestId'] === 'string'
           ? deletionData['deletionRequestId'] : null,
         canCancel: deletionData?.['deletionStatus'] === 'pending'
+          && !protectedSuperAdmin
           && typeof deletionData?.['deletionRequestId'] === 'string'
           && scheduledAt instanceof Timestamp && scheduledAt.toMillis() > Date.now()
           && deletionData?.['processingStartedAt'] == null
@@ -266,6 +285,7 @@ export async function deactivateAccount(
   const userRef = db.doc(`users/${uid}`);
   const lifecycleRef = db.doc(`accountLifecycle/${uid}`);
   return db.runTransaction(async (transaction) => {
+    await assertLifecycleNotSuperAdmin(transaction, db, uid);
     const user = await transaction.get(userRef);
     const status = statusOf(user.data());
     if (status === 'deactivated') return { status };
@@ -299,6 +319,7 @@ export async function reactivateAccount(
   const userRef = db.doc(`users/${uid}`);
   const lifecycleRef = db.doc(`accountLifecycle/${uid}`);
   return db.runTransaction(async (transaction) => {
+    await assertLifecycleNotSuperAdmin(transaction, db, uid);
     const user = await transaction.get(userRef);
     const status = statusOf(user.data());
     if (status === 'active') return { status };
@@ -344,6 +365,7 @@ export async function requestAccountDeletion(
   const userRef = db.doc(`users/${uid}`);
   const lifecycleRef = db.doc(`accountLifecycle/${uid}`);
   return db.runTransaction(async (transaction) => {
+    await assertLifecycleNotSuperAdmin(transaction, db, uid);
     const user = await transaction.get(userRef);
     const status = statusOf(user.data());
     if (status === 'deletion_pending') return { status };
@@ -393,6 +415,7 @@ export async function cancelAccountDeletion(
   const userRef = db.doc(`users/${uid}`);
   const lifecycleRef = db.doc(`accountLifecycle/${uid}`);
   return db.runTransaction(async (transaction) => {
+    await assertLifecycleNotSuperAdmin(transaction, db, uid);
     const [user, lifecycle] = await Promise.all([transaction.get(userRef), transaction.get(lifecycleRef)]);
     const data = lifecycle.data();
     const status = statusOf(user.data());
@@ -436,7 +459,12 @@ export async function processAccountDeletion(
   const userRef = db.doc(`users/${uid}`);
   const lifecycleRef = db.doc(`accountLifecycle/${uid}`);
   const claimed = await db.runTransaction(async (transaction) => {
-    const [user, lifecycle] = await Promise.all([transaction.get(userRef), transaction.get(lifecycleRef)]);
+    const [user, lifecycle, superAdminBinding] = await Promise.all([
+      transaction.get(userRef),
+      transaction.get(lifecycleRef),
+      transaction.get(db.doc(SUPER_ADMIN_BINDING_PATH)),
+    ]);
+    if (isSuperAdminUidBound(superAdminBinding.data(), uid)) return 'skipped' as const;
     if (statusOf(user.data()) !== 'deletion_pending'
         || lifecycle.data()?.['deletionStatus'] !== 'pending') return 'skipped' as const;
     const scheduledAt = lifecycle.data()?.['deletionScheduledAt'];
@@ -510,6 +538,15 @@ export async function eraseMemberData(
   db: FirebaseFirestore.Firestore,
   uid: string,
 ): Promise<void> {
+  if (isSuperAdminUidBound(
+    (await db.doc(SUPER_ADMIN_BINDING_PATH).get()).data(),
+    uid,
+  )) {
+    throw new HttpsError(
+      'failed-precondition',
+      'The designated Super Admin is protected from account deletion.',
+    );
+  }
   await tombstoneCommunityPosts(db, uid);
   await removeCommunityComments(db, uid);
   await removeCommunityReactions(db, uid);

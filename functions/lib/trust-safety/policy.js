@@ -1,9 +1,13 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.revokeModerationRestriction = exports.applyModerationRestriction = exports.listStaffRoles = exports.setStaffRole = exports.TRUST_SAFETY_POLICY = exports.RESTRICTION_SCOPES = exports.STAFF_ROLES = void 0;
+exports.revokeModerationRestriction = exports.applyModerationRestriction = exports.listStaffRoles = exports.setStaffRole = exports.SUPER_ADMIN_GLOBAL_PERMISSIONS = exports.SUPER_ADMIN_BINDING_PATH = exports.SUPER_ADMIN_EMAIL = exports.TRUST_SAFETY_POLICY = exports.RESTRICTION_SCOPES = exports.STAFF_ROLES = void 0;
+exports.isSuperAdminUidBound = isSuperAdminUidBound;
+exports.isActiveSuperAdminBinding = isActiveSuperAdminBinding;
+exports.provisionSuperAdmin = provisionSuperAdmin;
 exports.restrictionRef = restrictionRef;
 exports.hasActiveRestriction = hasActiveRestriction;
 exports.summaryHasActiveRestriction = summaryHasActiveRestriction;
+exports.summaryHasAnyActiveRestriction = summaryHasAnyActiveRestriction;
 exports.assertEligible = assertEligible;
 exports.assertEligibleOutsideTransaction = assertEligibleOutsideTransaction;
 exports.assertStaffPermission = assertStaffPermission;
@@ -45,10 +49,133 @@ const uidPattern = /^[^/]{1,128}$/;
 const caseIdPattern = /^[a-f0-9]{64}$/;
 const idempotencyPattern = /^[A-Za-z0-9_-]{16,128}$/;
 const reasonMaxLength = 2000;
+exports.SUPER_ADMIN_EMAIL = 'sairampasupuleti.42@gmail.com';
+exports.SUPER_ADMIN_BINDING_PATH = 'platformGovernance/superAdmin';
+exports.SUPER_ADMIN_GLOBAL_PERMISSIONS = [
+    'staff.manage',
+    'moderation.case.read',
+    'moderation.case',
+    'moderation.restrict',
+    'moderation.legalHold',
+    'appeals.review',
+    'member.manage',
+    'hosting.manage',
+    'listings.manage',
+    'requests.manage',
+    'bookings.manage',
+    'messaging.manage',
+    'community.manage',
+    'trustSafety.manage',
+    'moderation.manage',
+    'appeals.manage',
+    'platform.manage',
+];
 exports.setStaffRole = (0, https_1.onCall)(staffOptions, (request) => changeStaffRole(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.listStaffRoles = (0, https_1.onCall)(staffOptions, (request) => readStaffRoles(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.applyModerationRestriction = (0, https_1.onCall)(staffOptions, (request) => applyRestriction(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.revokeModerationRestriction = (0, https_1.onCall)(staffOptions, (request) => revokeRestriction(request, (0, firestore_db_js_1.getTargetFirestore)()));
+function isSuperAdminUidBound(binding, uid) {
+    return binding?.['uid'] === uid;
+}
+function isActiveSuperAdminBinding(binding, uid) {
+    return isSuperAdminUidBound(binding, uid)
+        && binding?.['email'] === exports.SUPER_ADMIN_EMAIL
+        && binding?.['status'] === 'active'
+        && binding?.['bindingVersion'] === 1;
+}
+async function provisionSuperAdmin(db, identity, approval) {
+    if (!identity || typeof identity.uid !== 'string' || !uidPattern.test(identity.uid)
+        || identity.email !== exports.SUPER_ADMIN_EMAIL || identity.emailVerified !== true
+        || identity.disabled !== false) {
+        throw new https_1.HttpsError('failed-precondition', 'The designated Firebase Auth identity could not be verified.');
+    }
+    if (!approval || !requiredText(approval.operatorPrincipal, 256)
+        || !requiredText(approval.approverPrincipal, 256)
+        || approval.operatorPrincipal.trim() === approval.approverPrincipal.trim()
+        || !requiredText(approval.changeId, 128)
+        || !requiredText(approval.approvalReference, 256)
+        || !requiredText(approval.reason, 1000)) {
+        throw new https_1.HttpsError('invalid-argument', 'The approved bootstrap record is incomplete.');
+    }
+    const bindingRef = db.doc(exports.SUPER_ADMIN_BINDING_PATH);
+    const userRef = db.doc(`users/${identity.uid}`);
+    const roleRef = db.doc(`staffRoles/${identity.uid}`);
+    const restrictionRefForUser = db.doc(`userRestrictions/${identity.uid}`);
+    const operationRef = db.doc(`superAdminProvisioningOperations/${identity.uid}`);
+    const auditRef = db.doc(`auditLogs/super-admin-bootstrap-${identity.uid}`);
+    return db.runTransaction(async (transaction) => {
+        const [binding, user, role, restrictions, operation, audit, activeAdmins] = await Promise.all([
+            transaction.get(bindingRef),
+            transaction.get(userRef),
+            transaction.get(roleRef),
+            transaction.get(restrictionRefForUser),
+            transaction.get(operationRef),
+            transaction.get(auditRef),
+            transaction.get(db.collection('staffRoles')
+                .where('status', '==', 'active')
+                .where('role', '==', 'SUPER_ADMIN')
+                .limit(2)),
+        ]);
+        if (binding.exists) {
+            if (!isActiveSuperAdminBinding(binding.data(), identity.uid)
+                || role.data()?.['role'] !== 'SUPER_ADMIN'
+                || role.data()?.['status'] !== 'active'
+                || !operation.exists || !audit.exists) {
+                throw new https_1.HttpsError('failed-precondition', 'Existing Super Admin state requires operator review.');
+            }
+            return { uid: identity.uid, created: false };
+        }
+        if (!user.exists || user.data()?.['uid'] !== identity.uid
+            || user.data()?.['accountStatus'] !== 'active'
+            || summaryHasAnyActiveRestriction(restrictions.data(), identity.uid)
+            || role.exists || operation.exists || audit.exists || activeAdmins.size > 0) {
+            throw new https_1.HttpsError('failed-precondition', 'Super Admin bootstrap state requires operator review.');
+        }
+        const now = firestore_1.Timestamp.now();
+        const retentionAt = firestore_1.Timestamp.fromMillis(now.toMillis() + exports.TRUST_SAFETY_POLICY.securityAuditRetentionDays * 86_400_000);
+        transaction.create(bindingRef, {
+            uid: identity.uid,
+            email: exports.SUPER_ADMIN_EMAIL,
+            status: 'active',
+            bindingVersion: 1,
+            provisionedAt: now,
+            operatorPrincipal: approval.operatorPrincipal.trim(),
+            approverPrincipal: approval.approverPrincipal.trim(),
+            changeId: approval.changeId.trim(),
+        });
+        transaction.create(roleRef, {
+            uid: identity.uid,
+            role: 'SUPER_ADMIN',
+            status: 'active',
+            assignedBy: 'trusted-bootstrap',
+            assignedAt: now,
+            updatedAt: now,
+        });
+        transaction.create(operationRef, {
+            action: 'super_admin_provisioned',
+            targetUid: identity.uid,
+            changeId: approval.changeId.trim(),
+            approverPrincipal: approval.approverPrincipal.trim(),
+            approvalReference: approval.approvalReference.trim(),
+            reason: approval.reason.trim(),
+            createdAt: now,
+        });
+        transaction.create(auditRef, {
+            auditId: auditRef.id,
+            operatorPrincipal: approval.operatorPrincipal.trim(),
+            approverPrincipal: approval.approverPrincipal.trim(),
+            targetUid: identity.uid,
+            action: 'super_admin_provisioned',
+            changeId: approval.changeId.trim(),
+            approvalReference: approval.approvalReference.trim(),
+            reason: approval.reason.trim(),
+            outcome: 'success',
+            createdAt: now,
+            retentionAt,
+        });
+        return { uid: identity.uid, created: true };
+    });
+}
 function restrictionRef(db, uid, restrictionId) {
     return db.doc(`userRestrictions/${uid}/items/${restrictionId}`);
 }
@@ -78,6 +205,14 @@ function summaryHasActiveRestriction(summary, uid, scope, now = firestore_1.Time
     return expiresAt === null
         || !(expiresAt instanceof firestore_1.Timestamp)
         || expiresAt.toMillis() > now.toMillis();
+}
+function summaryHasAnyActiveRestriction(summary, uid) {
+    const scopes = summary?.['activeScopes'];
+    if (summary && scopes && typeof scopes === 'object' && !Array.isArray(scopes)
+        && Object.keys(scopes).some((scope) => !exports.RESTRICTION_SCOPES.some((known) => known === scope))) {
+        return true;
+    }
+    return exports.RESTRICTION_SCOPES.some((scope) => summaryHasActiveRestriction(summary, uid, scope));
 }
 async function assertEligible(transaction, db, uid, scope) {
     const [user, restrictionSummary] = await Promise.all([
@@ -117,22 +252,29 @@ async function assertEligibleOutsideTransaction(db, uid, scope) {
 }
 async function assertStaffPermission(transaction, db, uid, permission) {
     await assertEligible(transaction, db, uid, 'FULL_ACCOUNT');
-    const snapshot = await transaction.get(db.doc(`staffRoles/${uid}`));
+    const [restrictions, binding, snapshot] = await Promise.all([
+        transaction.get(db.doc(`userRestrictions/${uid}`)),
+        transaction.get(db.doc(exports.SUPER_ADMIN_BINDING_PATH)),
+        transaction.get(db.doc(`staffRoles/${uid}`)),
+    ]);
+    if (summaryHasAnyActiveRestriction(restrictions.data(), uid)) {
+        throw new https_1.HttpsError('failed-precondition', 'Restricted accounts cannot use staff privileges.');
+    }
     const role = snapshot.data()?.['role'];
     if (!snapshot.exists || snapshot.data()?.['status'] !== 'active'
         || !isStaffRole(role)) {
         throw new https_1.HttpsError('permission-denied', 'You are not authorized to perform this operation.');
     }
+    const designated = isActiveSuperAdminBinding(binding.data(), uid);
+    if (role === 'SUPER_ADMIN' && !designated) {
+        throw new https_1.HttpsError('permission-denied', 'You are not authorized to perform this operation.');
+    }
+    if (designated && role !== 'SUPER_ADMIN') {
+        throw new https_1.HttpsError('failed-precondition', 'The designated Super Admin role requires operator review.');
+    }
     const staffRole = role;
     const rolePermissions = {
-        SUPER_ADMIN: [
-            'staff.manage',
-            'moderation.case.read',
-            'moderation.case',
-            'moderation.restrict',
-            'moderation.legalHold',
-            'appeals.review',
-        ],
+        SUPER_ADMIN: exports.SUPER_ADMIN_GLOBAL_PERMISSIONS,
         MODERATOR: ['moderation.case.read', 'moderation.case', 'moderation.restrict'],
         SUPPORT: ['moderation.case.read'],
         APPEALS_REVIEWER: ['appeals.review'],
@@ -201,15 +343,23 @@ async function changeStaffRole(request, db) {
     const roleRef = db.doc(`staffRoles/${targetUid}`);
     const targetRef = db.doc(`users/${targetUid}`);
     const targetRestrictionsRef = db.doc(`userRestrictions/${targetUid}`);
+    const superAdminBindingRef = db.doc(exports.SUPER_ADMIN_BINDING_PATH);
     const auditRef = db.doc(`auditLogs/${(0, node_crypto_1.randomUUID)()}`);
     return db.runTransaction(async (transaction) => {
-        const [existingOperation, target, existingRole, targetRestrictions] = await Promise.all([
+        const [existingOperation, target, existingRole, targetRestrictions, superAdminBinding] = await Promise.all([
             transaction.get(operationRef),
             transaction.get(targetRef),
             transaction.get(roleRef),
             transaction.get(targetRestrictionsRef),
+            transaction.get(superAdminBindingRef),
         ]);
         await assertStaffPermission(transaction, db, actorUid, 'staff.manage');
+        const binding = superAdminBinding.data();
+        if (isSuperAdminUidBound(binding, targetUid)
+            || existingRole.data()?.['role'] === 'SUPER_ADMIN'
+            || role === 'SUPER_ADMIN') {
+            throw new https_1.HttpsError('failed-precondition', 'The Super Admin designation can only be changed through the controlled bootstrap process.');
+        }
         if (existingOperation.exists) {
             const saved = existingOperation.data();
             if (saved?.['targetUid'] !== targetUid
@@ -221,8 +371,8 @@ async function changeStaffRole(request, db) {
         }
         if (role !== null && (!target.exists
             || target.data()?.['accountStatus'] !== 'active'
-            || summaryHasActiveRestriction(targetRestrictions.data(), targetUid, 'FULL_ACCOUNT'))) {
-            throw new https_1.HttpsError('failed-precondition', 'Only an active member can receive a staff role.');
+            || summaryHasAnyActiveRestriction(targetRestrictions.data(), targetUid))) {
+            throw new https_1.HttpsError('failed-precondition', 'Only an active, unrestricted member can receive a staff role.');
         }
         if (role === null && !existingRole.exists)
             return { changed: false, role: null };
@@ -231,16 +381,6 @@ async function changeStaffRole(request, db) {
             : null;
         if (previousRole === role)
             return { changed: false, role };
-        if (existingRole.exists && existingRole.data()?.['status'] === 'active'
-            && existingRole.data()?.['role'] === 'SUPER_ADMIN' && role !== 'SUPER_ADMIN') {
-            const admins = await transaction.get(db.collection('staffRoles')
-                .where('status', '==', 'active')
-                .where('role', '==', 'SUPER_ADMIN')
-                .limit(2));
-            if (admins.size <= 1) {
-                throw new https_1.HttpsError('failed-precondition', 'At least one super administrator must remain.');
-            }
-        }
         const now = firestore_1.Timestamp.now();
         const retentionAt = firestore_1.Timestamp.fromMillis(now.toMillis() + exports.TRUST_SAFETY_POLICY.securityAuditRetentionDays * 86_400_000);
         if (role === null) {
@@ -296,8 +436,10 @@ async function readStaffRoles(request, db) {
         query = query.startAfter(cursor);
     const snapshot = await query.get();
     const docs = snapshot.docs.slice(0, 25);
+    const binding = (await db.doc(exports.SUPER_ADMIN_BINDING_PATH).get()).data();
     return {
-        items: docs.map((doc) => ({
+        items: docs.filter((doc) => doc.data()['role'] !== 'SUPER_ADMIN'
+            || isActiveSuperAdminBinding(binding, doc.id)).map((doc) => ({
             uid: doc.id,
             role: doc.data()['role'],
             assignedAt: doc.data()['assignedAt'] instanceof firestore_1.Timestamp
