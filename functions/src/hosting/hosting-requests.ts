@@ -5,6 +5,7 @@ import { enforceAppCheck } from '../app-check.js';
 import { getTargetFirestore } from '../firestore-db.js';
 import { HOST_PARTICIPATION_TERMS_DIGEST, HOST_PARTICIPATION_TERMS_VERSION } from './host-participation.js';
 import { isSafePublicText, isValidPublicListing } from './public-listings.js';
+import { isArrivalDateEligible, isCalendarDate } from './date-policy.js';
 import { expireCompletionWindow, projectCompletion } from './stay-completion.js';
 import { readBlockRelationship } from '../trust/blocking.js';
 import { assertEligible, assertEligibleOutsideTransaction } from '../trust-safety/policy.js';
@@ -34,12 +35,6 @@ function object(data: unknown, fields: string[]): Record<string, unknown> {
     throw new HttpsError('invalid-argument', 'The request is invalid.');
   }
   return data as Record<string, unknown>;
-}
-
-function calendarDate(value: unknown): value is string {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const parsed = new Date(`${value}T00:00:00.000Z`);
-  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
 function tupleId(travellerUid: string, listingId: string, startDate: string, endDate: string): string {
@@ -78,7 +73,7 @@ function assertConfirmedSchedule(
   let currentEntryFound = false;
   for (const entry of confirmed.docs) {
     const existing = entry.data();
-    if (!calendarDate(existing['startDate']) || !calendarDate(existing['endDate'])
+    if (!isCalendarDate(existing['startDate']) || !isCalendarDate(existing['endDate'])
         || existing['endDate'] <= existing['startDate']) {
       throw new HttpsError('failed-precondition', 'The listing schedule requires attention.');
     }
@@ -132,7 +127,7 @@ export async function createRequest(request: CallableRequest<unknown>, db: Fireb
   const input = object(request.data, ['listingId', 'startDate', 'endDate', 'guestCount', 'introductoryMessage']);
   const { listingId, startDate, endDate, guestCount, introductoryMessage } = input;
   if (typeof listingId !== 'string' || !idPattern.test(listingId)
-      || !calendarDate(startDate) || !calendarDate(endDate) || endDate <= startDate
+      || !isCalendarDate(startDate) || !isCalendarDate(endDate) || endDate <= startDate
       || typeof guestCount !== 'number' || !Number.isInteger(guestCount) || guestCount < 1 || guestCount > 10
       || typeof introductoryMessage !== 'string' || introductoryMessage.trim().length < 1
       || introductoryMessage.length > 2000) {
@@ -140,6 +135,9 @@ export async function createRequest(request: CallableRequest<unknown>, db: Fireb
   }
   if (!isSafePublicText(introductoryMessage)) {
     throw new HttpsError('invalid-argument', 'Remove contact details, exact addresses and coordinates from your introduction.');
+  }
+  if (!isArrivalDateEligible(startDate, Date.now())) {
+    throw new HttpsError('invalid-argument', 'The arrival date has passed. Choose today or a later date.');
   }
   const tuple = tupleId(uid, listingId, startDate, endDate);
   const requestId = createHash('sha256').update(`${tuple}\0${randomUUID()}`).digest('hex');
@@ -284,7 +282,7 @@ export async function transitionRequest(request: CallableRequest<unknown>, db: F
         const [schedule, entry, confirmed, reservation] = await Promise.all([
           tx.get(scheduleRef), tx.get(entryRef), tx.get(scheduleRef.collection('confirmed')), tx.get(reservationRef),
         ]);
-        if (!schedule.exists || !entry.exists || !calendarDate(startDate) || !calendarDate(endDate)
+        if (!schedule.exists || !entry.exists || !isCalendarDate(startDate) || !isCalendarDate(endDate)
             || endDate <= startDate) {
           throw new HttpsError('failed-precondition', 'The listing schedule requires attention.');
         }
@@ -295,6 +293,15 @@ export async function transitionRequest(request: CallableRequest<unknown>, db: F
     }
     if (data['status'] !== 'pending' && !(action === 'cancel' && data['status'] === 'accepted')) {
       throw new HttpsError('failed-precondition', 'This request can no longer be changed.');
+    }
+    if (action === 'accept' && !isCalendarDate(startDate)) {
+      throw new HttpsError('failed-precondition', 'The request has invalid arrival dates.');
+    }
+    if (action === 'accept' && !isArrivalDateEligible(startDate, Date.now())) {
+      throw new HttpsError(
+        'failed-precondition',
+        'The arrival date has passed. This request can no longer be accepted.',
+      );
     }
     const scheduleRef = db.doc(`listingSchedules/${listingId}`);
     const entryRef = scheduleRef.collection('confirmed').doc(requestId);
@@ -321,7 +328,7 @@ export async function transitionRequest(request: CallableRequest<unknown>, db: F
         throw new HttpsError('failed-precondition', 'This interaction is unavailable.');
       }
       assertActiveReservation(reservation, travellerUid, listingId, startDate, endDate, requestId, isLegacyRequest);
-      if (!calendarDate(startDate) || !calendarDate(endDate) || endDate <= startDate
+      if (!isCalendarDate(startDate) || !isCalendarDate(endDate) || endDate <= startDate
           || typeof guestCount !== 'number' || !Number.isInteger(guestCount) || guestCount < 1
           || typeof listingData['guestCapacity'] !== 'number' || !Number.isInteger(listingData['guestCapacity'])
           || guestCount > listingData['guestCapacity'] || listingData['guestCapacity'] > 10) {
@@ -363,7 +370,7 @@ export async function transitionRequest(request: CallableRequest<unknown>, db: F
       ]);
       const entryData = entry.data();
       if (!schedule.exists || !entry.exists
-          || !calendarDate(entryData?.['startDate']) || !calendarDate(entryData?.['endDate'])
+          || !isCalendarDate(entryData?.['startDate']) || !isCalendarDate(entryData?.['endDate'])
           || entryData['startDate'] !== startDate || entryData['endDate'] !== endDate) {
         throw new HttpsError('failed-precondition', 'The listing schedule requires attention.');
       }
