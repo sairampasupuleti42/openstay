@@ -3,10 +3,6 @@ export interface NavigationTranslations {
     readonly HOME: string;
     readonly EXPLORE: string;
     readonly GUIDE: string;
-    readonly DISCOVER: string;
-    readonly COMMUNITY: string;
-    readonly BECOME_HOST: string;
-    readonly ACCOUNT: string;
     readonly MESSAGES: string;
     readonly NOTIFICATIONS: string;
     readonly DASHBOARD: string;
@@ -23,8 +19,6 @@ export interface NavigationTranslations {
   readonly LANGUAGE_PREFERENCE: string;
   readonly FOOTER: {
     readonly TAGLINE: string;
-    readonly ABOUT: string;
-    readonly HELP_SUPPORT: string;
     readonly PRIVACY_POLICY: string;
     readonly TERMS_OF_SERVICE: string;
     readonly ALL_RIGHTS_RESERVED: string;
@@ -40,8 +34,6 @@ export interface NavigationTranslations {
 
 const footerEn = {
   TAGLINE: 'Stay local. Connect globally.',
-  ABOUT: 'About Openstay',
-  HELP_SUPPORT: 'Help & support',
   PRIVACY_POLICY: 'Privacy Policy',
   TERMS_OF_SERVICE: 'Terms of Service',
   ALL_RIGHTS_RESERVED: 'All rights reserved.',
@@ -56,8 +48,6 @@ const footerEn = {
 
 const footerEs = {
   TAGLINE: 'Quédate local. Conecta globalmente.',
-  ABOUT: 'Acerca de Openstay',
-  HELP_SUPPORT: 'Ayuda y asistencia',
   PRIVACY_POLICY: 'Política de privacidad',
   TERMS_OF_SERVICE: 'Condiciones del servicio',
   ALL_RIGHTS_RESERVED: 'Todos los derechos reservados.',
@@ -72,8 +62,6 @@ const footerEs = {
 
 const footerFr = {
   TAGLINE: 'Restez local. Connectez mondialement.',
-  ABOUT: 'À propos d’Openstay',
-  HELP_SUPPORT: 'Aide et assistance',
   PRIVACY_POLICY: 'Politique de confidentialité',
   TERMS_OF_SERVICE: "Conditions d'utilisation",
   ALL_RIGHTS_RESERVED: 'Tous droits réservés.',
@@ -88,8 +76,6 @@ const footerFr = {
 
 const footerDe = {
   TAGLINE: 'Lokal wohnen. Global verbinden.',
-  ABOUT: 'Über Openstay',
-  HELP_SUPPORT: 'Hilfe und Support',
   PRIVACY_POLICY: 'Datenschutzerklärung',
   TERMS_OF_SERVICE: 'Nutzungsbedingungen',
   ALL_RIGHTS_RESERVED: 'Alle Rechte vorbehalten.',
@@ -104,8 +90,6 @@ const footerDe = {
 
 const footerIt = {
   TAGLINE: 'Vivi locale. Connettiti a livello globale.',
-  ABOUT: 'Informazioni su Openstay',
-  HELP_SUPPORT: 'Aiuto e supporto',
   PRIVACY_POLICY: 'Informativa sulla privacy',
   TERMS_OF_SERVICE: 'Termini di servizio',
   ALL_RIGHTS_RESERVED: 'Tutti i diritti riservati.',
@@ -120,8 +104,6 @@ const footerIt = {
 
 const footerAr = {
   TAGLINE: 'أقم محلياً. وتواصل عالمياً.',
-  ABOUT: 'عن Openstay',
-  HELP_SUPPORT: 'المساعدة والدعم',
   PRIVACY_POLICY: 'سياسة الخصوصية',
   TERMS_OF_SERVICE: 'شروط الخدمة',
   ALL_RIGHTS_RESERVED: 'جميع الحقوق محفوظة.',
@@ -136,8 +118,6 @@ const footerAr = {
 
 const footerZh = {
   TAGLINE: '立足本地，连接全球。',
-  ABOUT: '关于 Openstay',
-  HELP_SUPPORT: '帮助与支持',
   PRIVACY_POLICY: '隐私政策',
   TERMS_OF_SERVICE: '服务条款',
   ALL_RIGHTS_RESERVED: '保留所有权利。',
@@ -152,8 +132,6 @@ const footerZh = {
 
 const footerJa = {
   TAGLINE: 'ローカルに滞在し、世界とつながる。',
-  ABOUT: 'Openstayについて',
-  HELP_SUPPORT: 'ヘルプとサポート',
   PRIVACY_POLICY: 'プライバシーポリシー',
   TERMS_OF_SERVICE: '利用規約',
   ALL_RIGHTS_RESERVED: '無断転載を禁じます。',
@@ -168,8 +146,6 @@ const footerJa = {
 
 const footerHi = {
   TAGLINE: 'स्थानीय रहें। विश्व से जुड़ें।',
-  ABOUT: 'Openstay के बारे में',
-  HELP_SUPPORT: 'सहायता और समर्थन',
   PRIVACY_POLICY: 'गोपनीयता नीति',
   TERMS_OF_SERVICE: 'सेवा की शर्तें',
   ALL_RIGHTS_RESERVED: 'सर्वाधिकार सुरक्षित।',
@@ -184,8 +160,6 @@ const footerHi = {
 
 const footerKn = {
   TAGLINE: 'ಸ್ಥಳೀಯವಾಗಿ ಇರಿ. ಜಾಗತಿಕವಾಗಿ ಸಂಪರ್ಕಿಸಿ.',
-  ABOUT: 'Openstay ಕುರಿತು',
-  HELP_SUPPORT: 'ಸಹಾಯ ಮತ್ತು ಬೆಂಬಲ',
   PRIVACY_POLICY: 'ಗೌಪ್ಯತೆ ನೀತಿ',
   TERMS_OF_SERVICE: 'ಸೇವಾ ನಿಯಮಗಳು',
   ALL_RIGHTS_RESERVED: 'ಎಲ್ಲಾ ಹಕ್ಕುಗಳನ್ನು ಕಾಯ್ದಿರಿಸಲಾಗಿದೆ.',
@@ -200,8 +174,6 @@ const footerKn = {
 
 const footerMl = {
   TAGLINE: 'പ്രാദേശികമായി താമസിക്കൂ. ആഗോളമായി ബന്ധപ്പെടൂ.',
-  ABOUT: 'Openstay-നെക്കുറിച്ച്',
-  HELP_SUPPORT: 'സഹായവും പിന്തുണയും',
   PRIVACY_POLICY: 'സ്വകാര്യതാ നയം',
   TERMS_OF_SERVICE: 'സേവന നിബന്ധനകൾ',
   ALL_RIGHTS_RESERVED: 'എല്ലാ അവകാശങ്ങളും നിക്ഷിപ്തം.',
@@ -216,8 +188,6 @@ const footerMl = {
 
 const footerTa = {
   TAGLINE: 'உள்ளூரில் தங்கிடுங்கள். உலகளவில் இணையுங்கள்.',
-  ABOUT: 'Openstay பற்றி',
-  HELP_SUPPORT: 'உதவி மற்றும் ஆதரவு',
   PRIVACY_POLICY: 'தனியுரிமைக் கொள்கை',
   TERMS_OF_SERVICE: 'சேவை விதிமுறைகள்',
   ALL_RIGHTS_RESERVED: 'அனைத்து உரிமைகளும் பாதுகாக்கப்பட்டவை.',
@@ -232,8 +202,6 @@ const footerTa = {
 
 const footerTe = {
   TAGLINE: 'స్థానికంగా ఉండండి. ప్రపంచవ్యాప్తంగా కనెక్ట్ అవ్వండి.',
-  ABOUT: 'Openstay గురించి',
-  HELP_SUPPORT: 'సహాయం మరియు మద్దతు',
   PRIVACY_POLICY: 'గోప్యతా విధానం',
   TERMS_OF_SERVICE: 'సేవా నిబంధనలు',
   ALL_RIGHTS_RESERVED: 'అన్ని హక్కులూ ప్రత్యేకించబడ్డాయి.',
@@ -252,10 +220,6 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       HOME: 'Home',
       EXPLORE: 'Explore',
       GUIDE: 'Guide',
-      DISCOVER: 'Discover',
-      COMMUNITY: 'Community',
-      BECOME_HOST: 'Become a host',
-      ACCOUNT: 'Account',
       MESSAGES: 'Messages',
       NOTIFICATIONS: 'Notifications',
       DASHBOARD: 'Dashboard',
@@ -277,10 +241,6 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       HOME: 'Home',
       EXPLORE: 'Explore',
       GUIDE: 'Guide',
-      DISCOVER: 'Discover',
-      COMMUNITY: 'Community',
-      BECOME_HOST: 'Become a host',
-      ACCOUNT: 'Account',
       MESSAGES: 'Messages',
       NOTIFICATIONS: 'Notifications',
       DASHBOARD: 'Dashboard',
@@ -302,10 +262,6 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       HOME: 'Home',
       EXPLORE: 'Explore',
       GUIDE: 'Guide',
-      DISCOVER: 'Discover',
-      COMMUNITY: 'Community',
-      BECOME_HOST: 'Become a host',
-      ACCOUNT: 'Account',
       MESSAGES: 'Messages',
       NOTIFICATIONS: 'Notifications',
       DASHBOARD: 'Dashboard',
@@ -327,10 +283,6 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       HOME: 'Home',
       EXPLORE: 'Explore',
       GUIDE: 'Guide',
-      DISCOVER: 'Discover',
-      COMMUNITY: 'Community',
-      BECOME_HOST: 'Become a host',
-      ACCOUNT: 'Account',
       MESSAGES: 'Messages',
       NOTIFICATIONS: 'Notifications',
       DASHBOARD: 'Dashboard',
@@ -352,10 +304,6 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       HOME: 'Inicio',
       EXPLORE: 'Explorar',
       GUIDE: 'Guía',
-      DISCOVER: 'Descubrir',
-      COMMUNITY: 'Comunidad',
-      BECOME_HOST: 'Ser anfitrión',
-      ACCOUNT: 'Cuenta',
       MESSAGES: 'Mensajes',
       NOTIFICATIONS: 'Notificaciones',
       DASHBOARD: 'Panel',
@@ -377,10 +325,6 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       HOME: 'Accueil',
       EXPLORE: 'Explorer',
       GUIDE: 'Guide',
-      DISCOVER: 'Découvrir',
-      COMMUNITY: 'Communauté',
-      BECOME_HOST: 'Devenir hôte',
-      ACCOUNT: 'Compte',
       MESSAGES: 'Messages',
       NOTIFICATIONS: 'Notifications',
       DASHBOARD: 'Tableau de bord',
@@ -402,10 +346,6 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       HOME: 'Startseite',
       EXPLORE: 'Entdecken',
       GUIDE: 'Leitfaden',
-      DISCOVER: 'Entdecken',
-      COMMUNITY: 'Gemeinschaft',
-      BECOME_HOST: 'Gastgeber werden',
-      ACCOUNT: 'Konto',
       MESSAGES: 'Nachrichten',
       NOTIFICATIONS: 'Benachrichtigungen',
       DASHBOARD: 'Dashboard',
@@ -427,10 +367,6 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       HOME: 'Home',
       EXPLORE: 'Esplora',
       GUIDE: 'Guida',
-      DISCOVER: 'Scopri',
-      COMMUNITY: 'Comunità',
-      BECOME_HOST: 'Diventa host',
-      ACCOUNT: 'Account',
       MESSAGES: 'Messaggi',
       NOTIFICATIONS: 'Notifiche',
       DASHBOARD: 'Bacheca',
@@ -452,10 +388,6 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       HOME: 'الرئيسية',
       EXPLORE: 'استكشف',
       GUIDE: 'الدليل',
-      DISCOVER: 'اكتشف',
-      COMMUNITY: 'المجتمع',
-      BECOME_HOST: 'كن مضيفاً',
-      ACCOUNT: 'الحساب',
       MESSAGES: 'الرسائل',
       NOTIFICATIONS: 'الإشعارات',
       DASHBOARD: 'لوحة التحكم',
@@ -477,10 +409,6 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       HOME: '首页',
       EXPLORE: '探索',
       GUIDE: '指南',
-      DISCOVER: '发现',
-      COMMUNITY: '社区',
-      BECOME_HOST: '成为房东',
-      ACCOUNT: '账户',
       MESSAGES: '消息',
       NOTIFICATIONS: '通知',
       DASHBOARD: '控制面板',
@@ -502,10 +430,6 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       HOME: 'ホーム',
       EXPLORE: '見つける',
       GUIDE: 'ガイド',
-      DISCOVER: '見つける',
-      COMMUNITY: 'コミュニティ',
-      BECOME_HOST: 'ホストになる',
-      ACCOUNT: 'アカウント',
       MESSAGES: 'メッセージ',
       NOTIFICATIONS: '通知',
       DASHBOARD: 'ダッシュボード',
@@ -527,10 +451,6 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       HOME: 'होम',
       EXPLORE: 'एक्सप्लोर करें',
       GUIDE: 'मार्गदर्शिका',
-      DISCOVER: 'खोजें',
-      COMMUNITY: 'समुदाय',
-      BECOME_HOST: 'मेज़बान बनें',
-      ACCOUNT: 'खाता',
       MESSAGES: 'संदेश',
       NOTIFICATIONS: 'सूचनाएं',
       DASHBOARD: 'डैशबोर्ड',
@@ -552,10 +472,6 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       HOME: 'ಮುಖಪುಟ',
       EXPLORE: 'ಅನ್ವೇಷಿಸಿ',
       GUIDE: 'ಮಾರ್ಗದರ್ಶಿ',
-      DISCOVER: 'ಕಂಡುಹಿಡಿಯಿರಿ',
-      COMMUNITY: 'ಸಮುದಾಯ',
-      BECOME_HOST: 'ಆತಿಥ್ಯ ವಹಿಸಿ',
-      ACCOUNT: 'ಖಾತೆ',
       MESSAGES: 'ಸಂದೇಶಗಳು',
       NOTIFICATIONS: 'ಅಧಿಸೂಚನೆಗಳು',
       DASHBOARD: 'ಡ್ಯಾಶ್‌ಬೋರ್ಡ್',
@@ -577,10 +493,6 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       HOME: 'ഹോം',
       EXPLORE: 'കണ്ടെത്തുക',
       GUIDE: 'ഗൈഡ്',
-      DISCOVER: 'കണ്ടെത്തുക',
-      COMMUNITY: 'കമ്മ്യൂണിറ്റി',
-      BECOME_HOST: 'ആതിഥേയരാകൂ',
-      ACCOUNT: 'അക്കൗണ്ട്',
       MESSAGES: 'സന്ദേശങ്ങൾ',
       NOTIFICATIONS: 'അറിയിപ്പുകൾ',
       DASHBOARD: 'ഡാഷ്‌ബോർഡ്',
@@ -602,10 +514,6 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       HOME: 'முகப்பு',
       EXPLORE: 'ஆராய்க',
       GUIDE: 'வழிகாட்டி',
-      DISCOVER: 'கண்டறியுங்கள்',
-      COMMUNITY: 'சமூகம்',
-      BECOME_HOST: 'விருந்தளிப்பவராகுங்கள்',
-      ACCOUNT: 'கணக்கு',
       MESSAGES: 'செய்திகள்',
       NOTIFICATIONS: 'அறிவிப்புகள்',
       DASHBOARD: 'டாஷ்போர்டு',
@@ -627,10 +535,6 @@ export const APP_TRANSLATIONS: Record<string, NavigationTranslations> = {
       HOME: 'హోమ్',
       EXPLORE: 'అన్వేషించండి',
       GUIDE: 'గైడ్',
-      DISCOVER: 'కనుగొనండి',
-      COMMUNITY: 'సంఘం',
-      BECOME_HOST: 'హోస్ట్ అవ్వండి',
-      ACCOUNT: 'ఖాతా',
       MESSAGES: 'సందేశాలు',
       NOTIFICATIONS: 'నోటిఫికేషన్లు',
       DASHBOARD: 'డాష్‌బోర్డ్',

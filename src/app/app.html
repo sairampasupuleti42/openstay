@@ -33,7 +33,6 @@
     </div>
     <a
       mat-button
-      class="home-link"
       routerLink="/"
       routerLinkActive="active"
       [routerLinkActiveOptions]="{ exact: true }"
@@ -45,87 +44,64 @@
     </a>
     <a
       mat-button
-      class="discover-link"
       routerLink="/explore"
       routerLinkActive="active"
-      [attr.aria-label]="'NAV.DISCOVER' | translate"
-      [attr.title]="'NAV.DISCOVER' | translate"
+      [attr.aria-label]="'NAV.EXPLORE' | translate"
+      [attr.title]="'NAV.EXPLORE' | translate"
       (click)="closeMobileNav()"
     >
-      {{ 'NAV.DISCOVER' | translate }}
-    </a>
-    <a
-      mat-button
-      class="community-link"
-      routerLink="/community"
-      routerLinkActive="active"
-      [attr.aria-label]="'NAV.COMMUNITY' | translate"
-      [attr.title]="'NAV.COMMUNITY' | translate"
-      (click)="closeMobileNav()"
-    >
-      {{ 'NAV.COMMUNITY' | translate }}
-    </a>
-    <a
-      mat-button
-      class="host-link os-button os-button--primary"
-      routerLink="/hosting"
-      routerLinkActive="active"
-      [attr.aria-label]="'NAV.BECOME_HOST' | translate"
-      [attr.title]="'NAV.BECOME_HOST' | translate"
-      (click)="closeMobileNav()"
-    >
-      {{ 'NAV.BECOME_HOST' | translate }}
+      {{ 'NAV.EXPLORE' | translate }}
     </a>
     @if (session$ | async; as session) {
       @if (session.user) {
-        <details class="account-menu">
-          <summary
-            [attr.aria-label]="'NAV.ACCOUNT' | translate"
-            [attr.title]="'NAV.ACCOUNT' | translate"
-          >
-            <span class="material-symbols-outlined" aria-hidden="true">account_circle</span>
-            <span>{{ 'NAV.ACCOUNT' | translate }}</span>
-            <span class="material-symbols-outlined account-chevron" aria-hidden="true">expand_more</span>
-          </summary>
-          <div class="account-menu-panel">
-            <a mat-button routerLink="/dashboard" routerLinkActive="active" (click)="closeMobileNav()">
-              <span class="material-symbols-outlined" aria-hidden="true">person</span>
-              {{ 'NAV.DASHBOARD' | translate }}
-            </a>
-            <a mat-button routerLink="/messages" routerLinkActive="active" (click)="closeMobileNav()">
-              <span class="material-symbols-outlined" aria-hidden="true">chat_bubble</span>
-              {{ 'NAV.MESSAGES' | translate }}
-            </a>
-            <a
-              mat-button
-              routerLink="/notifications"
-              routerLinkActive="active"
-              [attr.aria-label]="unreadNotificationCount() > 0 ? ('NAV.NOTIFICATIONS' | translate) + ' (' + unreadNotificationCount() + ' unread)' : ('NAV.NOTIFICATIONS' | translate)"
-              (click)="closeMobileNav()"
-            >
-              <span class="material-symbols-outlined" aria-hidden="true">notifications</span>
-              {{ 'NAV.NOTIFICATIONS' | translate }}
-              @if (unreadNotificationCount() > 0) {
-                <span class="nav-unread-badge" aria-hidden="true">{{ unreadNotificationCount() > 99 ? '99+' : unreadNotificationCount() }}</span>
-              }
-            </a>
-            <button
-              mat-button
-              class="signout-link"
-              type="button"
-              [disabled]="isSigningOut()"
-              [attr.aria-label]="'NAV.SIGN_OUT' | translate"
-              (click)="signOut()"
-            >
-              <span class="material-symbols-outlined" aria-hidden="true">logout</span>
-              {{ isSigningOut() ? ('NAV.SIGNING_OUT' | translate) : ('NAV.SIGN_OUT' | translate) }}
-            </button>
-          </div>
-        </details>
+        <a
+          mat-button
+          routerLink="/messages"
+          routerLinkActive="active"
+          [attr.aria-label]="'NAV.MESSAGES' | translate"
+          [attr.title]="'NAV.MESSAGES' | translate"
+          (click)="closeMobileNav()"
+        >
+          {{ 'NAV.MESSAGES' | translate }}
+        </a>
+        <a
+          mat-button
+          routerLink="/notifications"
+          routerLinkActive="active"
+          [attr.aria-label]="unreadNotificationCount() > 0 ? ('NAV.NOTIFICATIONS' | translate) + ' (' + unreadNotificationCount() + ' unread)' : ('NAV.NOTIFICATIONS' | translate)"
+          [attr.title]="'NAV.NOTIFICATIONS' | translate"
+          (click)="closeMobileNav()"
+        >
+          {{ 'NAV.NOTIFICATIONS' | translate }}
+          @if (unreadNotificationCount() > 0) {
+            <span class="nav-unread-badge" aria-hidden="true">{{ unreadNotificationCount() > 99 ? '99+' : unreadNotificationCount() }}</span>
+          }
+        </a>
+        <a
+          mat-button
+          routerLink="/dashboard"
+          routerLinkActive="active"
+          [attr.aria-label]="'NAV.DASHBOARD' | translate"
+          [attr.title]="'NAV.DASHBOARD' | translate"
+          (click)="closeMobileNav()"
+        >
+          {{ 'NAV.DASHBOARD' | translate }}
+        </a>
+        <button
+          mat-button
+          class="signout-link"
+          type="button"
+          [disabled]="isSigningOut()"
+          [attr.aria-label]="'NAV.SIGN_OUT' | translate"
+          [attr.title]="'NAV.SIGN_OUT' | translate"
+          (click)="signOut()"
+        >
+          {{ isSigningOut() ? ('NAV.SIGNING_OUT' | translate) : ('NAV.SIGN_OUT' | translate) }}
+        </button>
       } @else {
         <a
           mat-button
-          class="signin-link os-button os-button--secondary"
+          class="signin-link"
           routerLink="/auth/login"
           [attr.aria-label]="'NAV.SIGN_IN' | translate"
           [attr.title]="'NAV.SIGN_IN' | translate"
@@ -135,7 +111,7 @@
         </a>
         <a
           mat-flat-button
-          class="join-link os-button os-button--primary"
+          class="join-link"
           routerLink="/auth/register"
           [attr.aria-label]="'NAV.JOIN_OPENSTAY' | translate"
           [attr.title]="'NAV.JOIN_OPENSTAY' | translate"

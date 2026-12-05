@@ -43,20 +43,28 @@ describe('AppFooter', () => {
     expect(copyright?.textContent).toContain('Openstay');
   });
 
-  it('renders only links to existing community, support, hosting, and legal routes', () => {
+  it('renders links to legal policies (Privacy Policy and Terms of Service)', () => {
     const el = fixture.nativeElement as HTMLElement;
-    const allLinks = Array.from(el.querySelectorAll('a')) as HTMLAnchorElement[];
-    const hrefs = allLinks.map((link) => link.getAttribute('href'));
+    const links = Array.from(el.querySelectorAll('.footer-nav-list a')) as HTMLAnchorElement[];
+    const hrefs = links.map((l) => l.getAttribute('href') || l.getAttribute('routerLink'));
 
-    expect(hrefs).toContain('/');
-    expect(hrefs).toContain('/explore');
-    expect(hrefs).toContain('/community');
-    expect(hrefs).toContain('/account/support');
-    expect(hrefs).toContain('/account/trust/report');
-    expect(hrefs).toContain('/hosting');
-    expect(hrefs).toContain('/privacy');
-    expect(hrefs).toContain('/terms');
-    expect(hrefs.every((href) => !href?.startsWith('http'))).toBe(true);
+    expect(hrefs.some((h) => h?.includes('privacy'))).toBe(true);
+    expect(hrefs.some((h) => h?.includes('terms'))).toBe(true);
+  });
+
+  it('renders accessible social media contact icons with external links', () => {
+    const el = fixture.nativeElement as HTMLElement;
+    const socialLinks = Array.from(el.querySelectorAll('.social-icon-btn')) as HTMLAnchorElement[];
+
+    expect(socialLinks.length).toBeGreaterThanOrEqual(4);
+    socialLinks.forEach((link) => {
+      expect(link.getAttribute('aria-label')).toBeTruthy();
+      expect(link.getAttribute('title')).toBeTruthy();
+      if (link.getAttribute('href')?.startsWith('http')) {
+        expect(link.getAttribute('target')).toBe('_blank');
+        expect(link.getAttribute('rel')).toContain('noopener');
+      }
+    });
   });
 
   it('changes language via LanguageService when selector changes', () => {

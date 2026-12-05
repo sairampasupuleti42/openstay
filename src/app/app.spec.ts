@@ -153,9 +153,7 @@ describe('App', () => {
     expect(menuToggle.getAttribute('aria-expanded')).toBe('true');
     expect(navigation.classList.contains('mobile-open')).toBe(true);
     expect(navigation.textContent).toContain('Home');
-    expect(navigation.textContent).toContain('Discover');
-    expect(navigation.textContent).toContain('Community');
-    expect(navigation.textContent).toContain('Become a host');
+    expect(navigation.textContent).toContain('Explore');
     expect(navigation.textContent).toContain('Sign in');
     expect(navigation.textContent).toContain('Join Openstay');
     expect(
@@ -185,7 +183,6 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('.signin-link')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('.join-link')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('.signout-link')).toBeNull();
-    expect(fixture.nativeElement.querySelector('.account-menu')).toBeNull();
 
     user$.next({ uid: 'signed-in-user' } as User);
     fixture.detectChanges();
@@ -195,14 +192,6 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('.signin-link')).toBeNull();
     expect(fixture.nativeElement.querySelector('.join-link')).toBeNull();
     expect(fixture.nativeElement.querySelector('.signout-link')).toBeTruthy();
-    expect(fixture.nativeElement.querySelector('.account-menu summary')?.textContent)
-      .toContain('Account');
-    expect(fixture.nativeElement.querySelector('.account-menu-panel a[href="/dashboard"]'))
-      .toBeTruthy();
-    expect(fixture.nativeElement.querySelector('.account-menu-panel a[href="/messages"]'))
-      .toBeTruthy();
-    expect(fixture.nativeElement.querySelector('.account-menu-panel a[href="/notifications"]'))
-      .toBeTruthy();
 
     user$.next(null);
     fixture.detectChanges();
