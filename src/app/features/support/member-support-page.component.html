@@ -45,7 +45,7 @@
     <div class="list">
       @for (request of requests(); track request.requestId) {
         <article class="request">
-          <strong>Status: {{ request.status.replace('_', ' ') }}</strong>
+          <strong>Status: {{ request.status.replaceAll('_', ' ') }}</strong>
           @if (request.createdAt) {
             <p class="muted">{{ request.createdAt | date:'medium' }}</p>
           }

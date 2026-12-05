@@ -35,11 +35,59 @@ export interface MemberSupportRequestInput {
   idempotencyKey: string;
 }
 
+export type SupportCaseStatus =
+  | 'submitted'
+  | 'in_progress'
+  | 'waiting_for_member'
+  | 'resolved'
+  | 'closed';
+
 export interface MemberSupportRequest {
   requestId: string;
   message: string;
-  status: string;
+  status: SupportCaseStatus;
   createdAt: string;
+  statusUpdatedAt?: string | null;
+}
+
+export interface SupportCaseSummary {
+  caseId: string;
+  status: SupportCaseStatus;
+  assignedTo: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SupportCaseNote {
+  noteId: string;
+  actorUid: string;
+  note: string;
+  createdAt: string;
+}
+
+export interface SupportCase extends SupportCaseSummary {
+  message: string;
+  statusUpdatedAt: string | null;
+  closedAt: string | null;
+  notes: SupportCaseNote[];
+  nextNotesCursor: string | null;
+}
+
+export type SupportCaseMetrics = {
+  available: false;
+} | {
+  available: true;
+  openCases: number;
+  statusDistribution: {
+    submitted: number;
+    in_progress: number;
+    resolved: number;
+    closed: number;
+  };
+  workload: {
+    assigned: number;
+    unassigned: number;
+  };
 }
 
 export interface TrustSafetyCaseSummary {

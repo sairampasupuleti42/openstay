@@ -6,6 +6,7 @@ import {
   authenticatedGuard,
   dashboardGuard,
   staffAdministrationGuard,
+  supportCaseStaffGuard,
   trustSafetyStaffGuard,
   welcomeGuard,
 } from './core/auth/auth.guard';
@@ -128,6 +129,14 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./features/trust/member-profile-page.component').then(
         (module) => module.MemberProfilePageComponent,
+      ),
+  },
+  {
+    path: 'staff/support/cases',
+    canActivate: [authenticatedGuard, supportCaseStaffGuard],
+    loadComponent: () =>
+      import('./features/support/support-case-operations-page.component').then(
+        (module) => module.SupportCaseOperationsPageComponent,
       ),
   },
   {

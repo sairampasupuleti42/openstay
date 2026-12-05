@@ -5,6 +5,7 @@ import { AuthService } from '../../core/auth/auth.service';
 import { createAsyncGenerationTracker } from '../../core/hosting/host-traveler-workflow-logic';
 import { UserProfile } from '../../core/models/user.model';
 import { DashboardSummary, DashboardSummaryService } from '../../core/services/dashboard-summary.service';
+import { TrustSafetyService } from '../../core/services/trust-safety.service';
 
 @Component({
   selector: 'app-dashboard-page',
@@ -16,12 +17,14 @@ export class DashboardPageComponent {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly summaryService = inject(DashboardSummaryService);
+  private readonly trustSafety = inject(TrustSafetyService);
   private readonly loadTracker = createAsyncGenerationTracker();
 
   readonly profile = signal<UserProfile | null>(null);
   readonly summary = signal<DashboardSummary | null>(null);
   readonly summaryLoading = signal(false);
   readonly errorMessage = signal('');
+  readonly supportStaff = signal(false);
 
   readonly hostStatusLabel = computed(() => {
     const status = this.summary()?.hostEvaluation.participationStatus;
@@ -50,6 +53,7 @@ export class DashboardPageComponent {
 
   constructor() {
     void this.loadDashboard();
+    void this.loadSupportStaffAccess();
   }
 
   async loadDashboard(): Promise<void> {
@@ -91,6 +95,15 @@ export class DashboardPageComponent {
       await this.router.navigateByUrl('/');
     } catch (error) {
       this.errorMessage.set(this.auth.getErrorMessage(error));
+    }
+  }
+
+  private async loadSupportStaffAccess(): Promise<void> {
+    try {
+      const access = await this.trustSafety.getStaffAccess();
+      this.supportStaff.set(access.role === 'SUPPORT');
+    } catch (error) {
+      this.errorMessage.set(this.trustSafety.errorMessage(error));
     }
   }
 }

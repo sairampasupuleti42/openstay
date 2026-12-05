@@ -1,0 +1,204 @@
+<main class="page">
+  <p class="eyebrow">Support operations · SUPPORT</p>
+  <h1>Member support cases</h1>
+  <p class="intro">
+    Case details and private notes are visible only to authorized support staff. Use existing
+    account, hosting, booking, and trust-and-safety workflows for any privileged action.
+  </p>
+  @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+  @if (message()) { <p role="status">{{ message() }}</p> }
+
+  <section class="panel metrics" aria-labelledby="metrics-heading">
+    <h2 id="metrics-heading">Queue overview</h2>
+    @if (loadingMetrics()) {
+      <p class="state" role="status">Loading support metrics…</p>
+    } @else if (metricsError()) {
+      <p class="error" role="alert">Support metrics could not be loaded: {{ metricsError() }}</p>
+      <button mat-stroked-button type="button" (click)="loadMetrics()">Retry metrics</button>
+    } @else if (metrics(); as currentMetrics) {
+      @if (currentMetrics.available) {
+        <div class="metric-grid">
+          <article class="metric">
+            <strong>{{ currentMetrics.openCases }}</strong>
+            <span>Open cases</span>
+          </article>
+          <article class="metric">
+            <strong>{{ currentMetrics.workload.assigned }}</strong>
+            <span>Assigned open cases</span>
+          </article>
+          <article class="metric">
+            <strong>{{ currentMetrics.workload.unassigned }}</strong>
+            <span>Unassigned open cases</span>
+          </article>
+        </div>
+        <h3>Status distribution</h3>
+        <ul class="distribution">
+          <li>Submitted: {{ currentMetrics.statusDistribution.submitted }}</li>
+          <li>In progress: {{ currentMetrics.statusDistribution.in_progress }}</li>
+          <li>Resolved: {{ currentMetrics.statusDistribution.resolved }}</li>
+          <li>Closed: {{ currentMetrics.statusDistribution.closed }}</li>
+        </ul>
+        <p class="muted">Waiting for member is not available until member replies are supported.</p>
+      } @else {
+        <p class="state">
+          Metrics are withheld until every displayed group meets the owner-approved privacy
+          threshold. No case-level information is included here.
+        </p>
+      }
+    } @else {
+      <p class="state">Support metrics are not available.</p>
+    }
+  </section>
+
+  <div class="layout">
+    <section class="panel" aria-labelledby="queue-heading">
+      <h2 id="queue-heading">Case queue</h2>
+      <mat-form-field appearance="outline">
+        <mat-label>Filter by status</mat-label>
+        <mat-select [value]="filterStatus()" (selectionChange)="setFilter($event.value)">
+          <mat-option value="">All cases</mat-option>
+          @for (status of statuses; track status) {
+            <mat-option [value]="status">{{ label(status) }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+      @if (loading() && cases().length === 0) {
+        <p class="state" role="status">Loading cases…</p>
+      } @else if (!loading() && cases().length === 0 && !error()) {
+        <p class="state">No cases are in this queue.</p>
+      }
+      <div class="list">
+        @for (item of cases(); track item.caseId) {
+          <button class="case-row" type="button"
+            [attr.aria-pressed]="selectedCase()?.caseId === item.caseId"
+            (click)="openCase(item.caseId)">
+            <strong>{{ label(item.status) }}</strong>
+            <span>Updated {{ item.updatedAt | date:'mediumDate' }}</span>
+            <span>{{ item.assignedTo ? 'Assigned to ' + item.assignedTo : 'Unassigned' }}</span>
+          </button>
+        }
+      </div>
+      @if (nextCursor()) {
+        <button mat-stroked-button type="button" [disabled]="loading()" (click)="load(true)">
+          {{ loading() ? 'Loading…' : 'Load more cases' }}
+        </button>
+      }
+      @if (error() && cases().length === 0) {
+        <button mat-stroked-button type="button" [disabled]="loading()" (click)="load()">
+          {{ loading() ? 'Retrying…' : 'Retry case queue' }}
+        </button>
+      }
+    </section>
+
+    <section class="panel detail" aria-labelledby="detail-heading">
+      <h2 id="detail-heading">Case details</h2>
+      @if (loadingCase()) {
+        <p role="status">Loading case details…</p>
+      } @else if (selectedCase(); as item) {
+        <p class="muted">
+          Case {{ item.caseId }} · {{ label(item.status) }} · Submitted
+          {{ item.createdAt | date:'medium' }}
+        </p>
+        <article class="case-message">
+          <h3>Member message</h3>
+          <p>{{ item.message }}</p>
+        </article>
+        @if (item.statusUpdatedAt) {
+          <p class="muted">Status updated {{ item.statusUpdatedAt | date:'medium' }}</p>
+        }
+        @if (item.closedAt) {
+          <p class="muted">Closed {{ item.closedAt | date:'medium' }}. Content is eligible for
+            deletion 365 days after closure.</p>
+        }
+
+        @if (item.status !== 'closed') {
+          <form [formGroup]="assignmentForm" (ngSubmit)="assignCase()">
+            <h3>Assignment</h3>
+            <p class="muted">
+              Your staff UID: {{ currentStaffUid }}. Enter an active, unrestricted SUPPORT UID;
+              leave blank to unassign.
+            </p>
+            <mat-form-field appearance="outline">
+              <mat-label>Assign to SUPPORT staff UID</mat-label>
+              <input matInput maxlength="128" formControlName="assigneeUid" />
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Reason for assignment change</mat-label>
+              <input matInput maxlength="500" formControlName="reason" />
+              @if (assignmentForm.controls.reason.touched && assignmentForm.controls.reason.hasError('required')) {
+                <mat-error>Enter a reason.</mat-error>
+              }
+            </mat-form-field>
+            <button mat-stroked-button type="submit" [disabled]="saving()">
+              {{ saving() ? 'Saving…' : 'Assign or reassign case' }}
+            </button>
+          </form>
+        }
+
+        @if (item.notes.length) {
+          <h3>Private staff notes</h3>
+          <div class="notes">
+            @for (note of item.notes; track note.noteId) {
+              <article class="note">
+                <p>{{ note.note }}</p>
+                <span class="muted">{{ note.createdAt | date:'medium' }} · Staff {{ note.actorUid }}</span>
+              </article>
+            }
+          </div>
+        } @else {
+          <p class="state">No internal notes have been added.</p>
+        }
+        @if (item.nextNotesCursor) {
+          <button mat-stroked-button type="button" [disabled]="loadingCase()" (click)="loadMoreNotes()">
+            {{ loadingCase() ? 'Loading…' : 'Load older notes' }}
+          </button>
+        }
+
+        @if (item.status !== 'closed' && item.assignedTo === currentStaffUid) {
+          <form [formGroup]="noteForm" (ngSubmit)="addNote()">
+            <mat-form-field appearance="outline">
+              <mat-label>Add private note</mat-label>
+              <textarea matInput rows="3" maxlength="4000" formControlName="note"></textarea>
+              @if (noteForm.controls.note.touched && noteForm.controls.note.hasError('required')) {
+                <mat-error>Enter a note.</mat-error>
+              } @else if (noteForm.controls.note.touched && noteForm.controls.note.hasError('maxlength')) {
+                <mat-error>Use no more than 4000 characters.</mat-error>
+              }
+            </mat-form-field>
+            <button mat-stroked-button type="submit" [disabled]="saving()">Add private note</button>
+          </form>
+
+          @if (nextStatus(item); as targetStatus) {
+            <form [formGroup]="statusForm" (ngSubmit)="updateStatus(targetStatus)">
+              <mat-form-field appearance="outline">
+                <mat-label>Reason for status change</mat-label>
+                <input matInput maxlength="500" formControlName="reason" />
+                @if (statusForm.controls.reason.touched && statusForm.controls.reason.hasError('required')) {
+                  <mat-error>Enter a reason.</mat-error>
+                }
+              </mat-form-field>
+              <button class="primary" mat-flat-button type="submit" [disabled]="saving()">
+                @if (saving()) {
+                  Saving…
+                } @else if (targetStatus === 'closed' && confirmClose()) {
+                  Confirm case closure
+                } @else {
+                  Move to {{ label(targetStatus) }}
+                }
+              </button>
+              @if (targetStatus === 'closed') {
+                <p class="muted">Closing starts the approved 365-day support-content retention period.</p>
+              }
+            </form>
+          }
+        } @else if (item.status !== 'closed') {
+          <p class="state">Assign this case to yourself before adding notes or changing its status.</p>
+        }
+      } @else {
+        <p class="state">Choose a case to review. Member UID fields, private account data, and
+          unrelated records are not included in this case view.</p>
+      }
+    </section>
+  </div>
+  <a mat-button routerLink="/dashboard">Back to dashboard</a>
+</main>

@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 import { DashboardSummary, DashboardSummaryService } from '../../core/services/dashboard-summary.service';
+import { TrustSafetyService } from '../../core/services/trust-safety.service';
 import { DashboardPageComponent } from './dashboard-page.component';
 
 describe('DashboardPageComponent trust and safety', () => {
@@ -14,6 +15,10 @@ describe('DashboardPageComponent trust and safety', () => {
           currentUser: { uid: 'viewer' },
           getProfile: async () => ({ displayName: 'Traveller' }),
           getErrorMessage: (error: unknown) => String(error),
+        } },
+        { provide: TrustSafetyService, useValue: {
+          getStaffAccess: async () => ({ role: null }),
+          errorMessage: (error: unknown) => String(error),
         } },
       ],
     }).compileComponents();
@@ -34,6 +39,32 @@ describe('DashboardPageComponent trust and safety', () => {
       '/messages', '/notifications', '/account/blocked-users',
       '/account/appeals', '/account/trust/report', '/account/support', '/community',
     ]));
+    expect(fixture.nativeElement.querySelector('a[href="/staff/support/cases"]')).toBeNull();
+    fixture.destroy();
+  });
+
+  it('links only SUPPORT staff to the support case workspace', async () => {
+    await TestBed.configureTestingModule({
+      imports: [DashboardPageComponent],
+      providers: [
+        provideRouter([]),
+        { provide: AuthService, useValue: {
+          currentUser: { uid: 'support-staff' },
+          getProfile: async () => ({ displayName: 'Support' }),
+          getErrorMessage: (error: unknown) => String(error),
+        } },
+        { provide: TrustSafetyService, useValue: {
+          getStaffAccess: async () => ({ role: 'SUPPORT' }),
+          errorMessage: (error: unknown) => String(error),
+        } },
+        { provide: DashboardSummaryService, useValue: { loadForUser: async () => null } },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(DashboardPageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('a[href="/staff/support/cases"]')).toBeTruthy();
     fixture.destroy();
   });
 
@@ -92,6 +123,10 @@ describe('DashboardPageComponent trust and safety', () => {
           provide: DashboardSummaryService,
           useValue: { loadForUser: async () => summary },
         },
+        { provide: TrustSafetyService, useValue: {
+          getStaffAccess: async () => ({ role: null }),
+          errorMessage: (error: unknown) => String(error),
+        } },
       ],
     }).compileComponents();
 
@@ -155,6 +190,10 @@ describe('DashboardPageComponent trust and safety', () => {
           provide: DashboardSummaryService,
           useValue: { loadForUser: async () => withdrawnSummary },
         },
+        { provide: TrustSafetyService, useValue: {
+          getStaffAccess: async () => ({ role: null }),
+          errorMessage: (error: unknown) => String(error),
+        } },
       ],
     }).compileComponents();
 

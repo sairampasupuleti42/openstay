@@ -16,6 +16,11 @@ import {
   ModerationAppealSummary,
   ReporterReport,
   RestrictionScope,
+  SupportCase,
+  SupportCaseMetrics,
+  SupportCaseNote,
+  SupportCaseStatus,
+  SupportCaseSummary,
   TrustReportInput,
   TrustSafetyAccess,
   TrustSafetyCase,
@@ -40,6 +45,53 @@ export class TrustSafetyService {
     nextCursor: string | null;
   }> {
     return this.call('listMyMemberSupportRequests', { cursor });
+  }
+
+  listSupportCases(cursor: string | null, status?: SupportCaseStatus): Promise<{
+    items: SupportCaseSummary[];
+    nextCursor: string | null;
+  }> {
+    return this.call('listSupportCases', { cursor, ...(status ? { status } : {}) });
+  }
+
+  getSupportCase(caseId: string): Promise<SupportCase> {
+    return this.call('getSupportCase', { caseId });
+  }
+
+  listSupportCaseNotes(caseId: string, cursor: string): Promise<{
+    items: SupportCaseNote[];
+    nextCursor: string | null;
+  }> {
+    return this.call('listSupportCaseNotes', { caseId, cursor });
+  }
+
+  assignSupportCase(input: {
+    caseId: string;
+    assigneeUid: string | null;
+    reason: string;
+  }): Promise<{ caseId: string; assignedTo: string | null; changed: boolean }> {
+    return this.call('assignSupportCase', input);
+  }
+
+  updateSupportCaseStatus(input: {
+    caseId: string;
+    expectedStatus: SupportCaseStatus;
+    status: SupportCaseStatus;
+    reason: string;
+  }): Promise<{ caseId: string; status: SupportCaseStatus }> {
+    return this.call('updateSupportCaseStatus', input);
+  }
+
+  addSupportCaseNote(
+    caseId: string,
+    note: string,
+    idempotencyKey: string,
+  ): Promise<{ caseId: string; noteId: string }> {
+    return this.call('addSupportCaseNote', { caseId, note, idempotencyKey });
+  }
+
+  getSupportCaseMetrics(): Promise<SupportCaseMetrics> {
+    return this.call('getSupportCaseMetrics', {});
   }
 
   listReports(cursor: string | null): Promise<{ items: ReporterReport[]; nextCursor: string | null }> {

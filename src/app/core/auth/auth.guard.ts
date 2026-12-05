@@ -52,6 +52,15 @@ export const trustSafetyStaffGuard: CanActivateFn = async () => {
     : router.createUrlTree(['/dashboard']);
 };
 
+export const supportCaseStaffGuard: CanActivateFn = async () => {
+  const trustSafety = inject(TrustSafetyService);
+  const router = inject(Router);
+  const access = await trustSafety.getStaffAccess();
+  return access.role === 'SUPPORT'
+    ? true
+    : router.createUrlTree(['/dashboard']);
+};
+
 export const appealsReviewerGuard: CanActivateFn = async () => {
   const trustSafety = inject(TrustSafetyService);
   const router = inject(Router);
