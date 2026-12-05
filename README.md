@@ -66,7 +66,14 @@ workflows remain unimplemented.
 ```bash
 npm install
 npm --prefix functions install
+cp .env.example .env
 ```
+
+Fill `.env` with the Firebase web app configuration, Firestore database ID,
+and reCAPTCHA Enterprise site key. `FIREBASE_MEASUREMENT_ID` is optional.
+The npm build, test, typecheck, and serve commands generate an ignored Angular
+configuration file from `.env` or process environment variables; environment
+variables take precedence. Missing required values fail the command.
 
 In one terminal, run the Angular development server:
 
@@ -81,10 +88,9 @@ all configured emulators:
 npm run emulators
 ```
 
-The checked-in `.firebaserc` keeps `demo-openstay` as the local default, and the
-emulator script explicitly uses that demo ID so it cannot access production
-Firebase resources. The `development` alias points to the `open-stay` Firebase
-project.
+The emulator script explicitly uses `demo-openstay` so it cannot access
+production Firebase resources. The `.firebaserc` aliases point to the
+`open-stay` Firebase project.
 
 For isolated local demo data, run `npm run seed:demo` with the Auth and
 Firestore emulator ports free. It creates five fictional accounts, listings,
@@ -100,10 +106,11 @@ must never be used in a live project. Internal lifecycle collections and
 subcollections are generated as needed, not forced to five records each.
 
 The `open-stay` project has a registered Web App and a Cloud Firestore database
-in `asia-south1`. The verified Web App configuration is in
-`src/environments/environment.ts`. Its Firebase values, including the API key,
-are public client identifiers, not service-account credentials. Never commit
-service-account private keys or other secrets.
+in `asia-south1`. Firebase web configuration and the reCAPTCHA site key are
+embedded in the browser build and are public client identifiers even when
+provided through environment variables. Protect the project with Firebase
+security rules, App Check and API restrictions; never put service-account
+private keys or other secrets in client configuration.
 
 Callable Functions enforce App Check outside the Functions emulator; local
 emulator calls are exempt so the emulator suite does not require production
@@ -176,6 +183,13 @@ an Actions secret named
 JSON for the `open-stay` project. The legacy name `FIREBASE_SERVICE_ACCOUNT`
 is also accepted. Do not commit the JSON key or expose it in logs. Without
 either secret, the workflow stops at its credential check and does not deploy.
+Configure GitHub Actions repository or protected `production` environment
+variables for
+`FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_PROJECT_ID`,
+`FIREBASE_FIRESTORE_DATABASE_ID`, `FIREBASE_STORAGE_BUCKET`,
+`FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_APP_ID`, and `APP_CHECK_SITE_KEY`.
+`FIREBASE_MEASUREMENT_ID` is optional. The project ID must be `open-stay`.
+CI uses non-production placeholder values and does not require these variables.
 
 ### Verify
 

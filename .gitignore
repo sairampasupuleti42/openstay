@@ -26,6 +26,7 @@
 /.env
 /.env.*
 !.env.example
+/src/environments/firebase-config.generated.ts
 
 # Editors
 .DS_Store

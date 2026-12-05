@@ -1,4 +1,4 @@
-import firebaseAppletConfig from '../../firebase-applet-config.json';
+import firebaseAppletConfig from './firebase-config.generated';
 
 export const environment = {
   production: false,
