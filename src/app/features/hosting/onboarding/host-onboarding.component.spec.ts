@@ -290,7 +290,13 @@ describe('HostOnboardingComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Public host profile');
 
     await component.withdrawConsent();
+    fixture.detectChanges();
     await component.setVisibility('public');
+    fixture.detectChanges();
     expect(component.profileErrorMessage()).toContain('Agree to the current host participation terms');
+    expect(fixture.nativeElement.textContent)
+      .not.toContain('Your host profile name, introduction, and languages are shown');
+    expect(fixture.nativeElement.textContent)
+      .toContain('Agree to the current host participation terms above');
   });
 });

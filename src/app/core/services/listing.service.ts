@@ -8,7 +8,9 @@ import {
   doc,
   documentId,
   getDoc,
+  getDocFromServer,
   getDocs,
+  getDocsFromServer,
   query,
   where,
   orderBy,
@@ -105,7 +107,7 @@ export class ListingService {
     const uid = this.requireCurrentUid();
     let snapshot;
     try {
-      snapshot = await getDoc(doc(this.firestore, 'listings', listingId));
+      snapshot = await getDocFromServer(doc(this.firestore, 'listings', listingId));
     } catch (error) {
       rethrowFirestoreError(this.auth, error, OperationType.GET, `listings/${listingId}`);
     }
@@ -138,7 +140,7 @@ export class ListingService {
     const q = query(collection(this.firestore, 'listings'), ...constraints);
     let snapshot;
     try {
-      snapshot = await getDocs(q);
+      snapshot = await getDocsFromServer(q);
     } catch (error) {
       rethrowFirestoreError(this.auth, error, OperationType.LIST, 'listings');
     }

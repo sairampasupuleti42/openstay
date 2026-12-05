@@ -17,6 +17,7 @@ const firestoreMocks = vi.hoisted(() => ({
   getDoc: vi.fn(),
   getDocFromServer: vi.fn(),
   getDocs: vi.fn(),
+  getDocsFromServer: vi.fn(),
   getFirestore: vi.fn(),
   limit: vi.fn(),
   orderBy: vi.fn(),
@@ -76,6 +77,7 @@ vi.mock('@angular/fire/firestore', () => ({
     getDoc: firestoreMocks.getDoc,
     getDocFromServer: firestoreMocks.getDocFromServer,
     getDocs: firestoreMocks.getDocs,
+    getDocsFromServer: firestoreMocks.getDocsFromServer,
     getFirestore: firestoreMocks.getFirestore,
     limit: firestoreMocks.limit,
     orderBy: firestoreMocks.orderBy,
@@ -220,7 +222,7 @@ describe('ListingService', () => {
   });
 
   it('reads only the owner listing and rejects a different owner', async () => {
-    firestoreMocks.getDoc.mockResolvedValueOnce(snapshot(listingData()));
+    firestoreMocks.getDocFromServer.mockResolvedValueOnce(snapshot(listingData()));
     await expect(service.getOwnListing(listingId)).resolves.toMatchObject({
       listingId,
       hostUid: ownerUid,
@@ -230,17 +232,18 @@ describe('ListingService', () => {
       'listings',
       listingId,
     );
+    expect(firestoreMocks.getDocFromServer).toHaveBeenCalledOnce();
 
-    firestoreMocks.getDoc.mockResolvedValueOnce(snapshot(listingData({ hostUid: 'other-owner' })));
+    firestoreMocks.getDocFromServer.mockResolvedValueOnce(snapshot(listingData({ hostUid: 'other-owner' })));
     await expect(service.getOwnListing(listingId)).rejects.toThrow('NO_ACCESS');
 
-    firestoreMocks.getDoc.mockResolvedValueOnce(snapshot(listingData({ listingId: 'different-id' })));
+    firestoreMocks.getDocFromServer.mockResolvedValueOnce(snapshot(listingData({ listingId: 'different-id' })));
     await expect(service.getOwnListing(listingId)).rejects.toThrow('saved listing ID is invalid');
   });
 
   it('queries owner listings by authenticated UID, orders and paginates them', async () => {
     const nextListing = listingData({ listingId: 'next-id' });
-    firestoreMocks.getDocs.mockResolvedValue({
+    firestoreMocks.getDocsFromServer.mockResolvedValue({
       docs: [listingDoc(listingData()), listingDoc(nextListing, 'next-id'), listingDoc(nextListing, 'extra-id')],
     });
     const cursor = { ...listingData({ listingId: 'cursor-id' }), updatedAt: timestamp } as Listing;
@@ -253,17 +256,18 @@ describe('ListingService', () => {
     expect(firestoreMocks.orderBy).toHaveBeenCalledWith('document-id', 'desc');
     expect(firestoreMocks.limit).toHaveBeenCalledWith(2);
     expect(firestoreMocks.startAfter).toHaveBeenCalledWith(timestamp, 'cursor-id');
+    expect(firestoreMocks.getDocsFromServer).toHaveBeenCalledOnce();
   });
 
   it('rejects invalid page sizes before querying owner listings', async () => {
     for (const pageSize of [0, -1, 21, 1.5, NaN, Infinity]) {
       await expect(service.getOwnListings(pageSize)).rejects.toThrow('page size');
     }
-    expect(firestoreMocks.getDocs).not.toHaveBeenCalled();
+    expect(firestoreMocks.getDocsFromServer).not.toHaveBeenCalled();
   });
 
   it('accepts page sizes from 1 to 20 and defaults to 20 without fetching an extra record', async () => {
-    firestoreMocks.getDocs.mockResolvedValue({ docs: [] });
+    firestoreMocks.getDocsFromServer.mockResolvedValue({ docs: [] });
     await service.getOwnListings(1);
     await service.getOwnListings();
     expect(firestoreMocks.limit.mock.calls).toEqual([[1], [20]]);
@@ -360,7 +364,7 @@ describe('ListingService', () => {
       houseRules: [],
     })).rejects.toBe(firestoreError);
 
-    firestoreMocks.getDocs.mockRejectedValueOnce(firestoreError);
+    firestoreMocks.getDocsFromServer.mockRejectedValueOnce(firestoreError);
     await expect(service.getOwnListings()).rejects.toBe(firestoreError);
   });
 

@@ -23,11 +23,13 @@
       @if (existingProfile(); as hostProfile) {
         <section class="management-card" aria-labelledby="visibility-heading">
           <h2 id="visibility-heading">{{ 'HOST_VISIBILITY_HEADING' | translate }}</h2>
-          <p class="visibility-copy">
-            {{ hostProfile.visibility === 'public'
-              ? ('HOST_VISIBILITY_PUBLIC_DESC' | translate)
-              : ('HOST_VISIBILITY_PRIVATE_DESC' | translate) }}
-          </p>
+          @if (hostProfile.visibility !== 'public' || !isWithdrawn()) {
+            <p class="visibility-copy">
+              {{ hostProfile.visibility === 'public'
+                ? ('HOST_VISIBILITY_PUBLIC_DESC' | translate)
+                : ('HOST_VISIBILITY_PRIVATE_DESC' | translate) }}
+            </p>
+          }
           @if (isWithdrawn()) {
             <p class="muted-note">{{ 'HOST_VISIBILITY_CONSENT_REQUIRED' | translate }}</p>
           }

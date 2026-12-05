@@ -92,8 +92,11 @@ export class PublicListingDetailPageComponent implements OnInit {
         (requestId) => {
           this.pendingRequestId.set(requestId);
         },
-        () => {
-          // Keep accepted lookup authoritative if secondary pending listener errors
+        (error) => {
+          this.requestStatusError.set(
+            `Pending request lookup failed: ${this.requests.errorMessage(error)}`,
+          );
+          this.requestStatusLoading.set(false);
         },
       );
     }

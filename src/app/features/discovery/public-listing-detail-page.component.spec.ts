@@ -95,6 +95,26 @@ describe('PublicListingDetailPageComponent', () => {
     expect(pendingLink?.textContent).toContain('View pending request');
   });
 
+  it('shows a retryable error when the pending request lookup fails', async () => {
+    watchPendingForListing.mockImplementationOnce((_uid, _listingId, _next, error) => {
+      error(new Error('Pending lookup failed'));
+      return () => {};
+    });
+    user$.next({ uid: 'traveller' } as User);
+    const fixture = TestBed.createComponent(PublicListingDetailPageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent)
+      .toContain('Pending request lookup failed: Pending lookup failed');
+    expect(fixture.nativeElement.textContent).not.toContain('Request a stay');
+
+    (fixture.nativeElement.querySelector('button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(watchPendingForListing).toHaveBeenCalledTimes(2);
+  });
+
   it('updates the action when an accepted stay is found or cancelled, and clears it on sign-out', async () => {
     let update!: (id: string | null) => void;
     const unsubscribe = vi.fn();

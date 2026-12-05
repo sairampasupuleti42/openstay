@@ -355,6 +355,14 @@ scope and launch decisions remain subject to product, safety, and legal review.
 | 5 - Community | Stories, posts, followers, and travel experiences. | Define and deliver community features only after separate product approval, including visibility, moderation, reporting, and retention requirements. |
 | 6 - Trust, dashboards, and launch | Verification, reviews, admin, testing, and deployment. | Complete launch testing, production deployment, and operational readiness. Provide the minimal safety-report/admin workflow before public launch; expand dashboards and admin tools as approved. Reviews require an eligible completed-stay workflow. Identity verification requires an approved provider, consent, legal basis, and retention policy; do not collect identity documents before then. |
 
+### M5.11 platform reliability progress
+
+M5.11 adds focused client-side cache invalidation, authoritative owner-listing
+reads, and clearer pending-request lookup recovery. The shared-device session
+policy and two Low findings remain deferred as documented in
+[M5.11](docs/m5.11-platform-reliability-member-experience.md). This progress
+does not mark M5.10 release-complete or clear its release gates.
+
 ### MVP and phase gates
 
 The proposed MVP centers on accounts and profiles, host listings, discovery,
