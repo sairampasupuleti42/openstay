@@ -178,6 +178,10 @@ describe('PublicListingDetailPageComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Quiet hours after ten');
     expect(fixture.nativeElement.textContent).toContain('Openstay Host');
     expect(fixture.nativeElement.textContent).toContain('Languages: en, mi');
+    expect(fixture.nativeElement.textContent).toContain("Listing photos aren't available here yet");
+    expect(fixture.nativeElement.querySelector('img')).toBeNull();
+    expect(fixture.nativeElement.querySelector('a[href="/requests/new/public-detail-1"]')?.textContent)
+      .toContain('Request a stay');
     expect(fixture.nativeElement.textContent).not.toContain('hostUid');
     expect(fixture.nativeElement.textContent).not.toContain('areaDescription');
     expect(fixture.nativeElement.textContent).not.toContain('exactAddress');

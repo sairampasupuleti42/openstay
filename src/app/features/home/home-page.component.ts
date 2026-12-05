@@ -1,22 +1,27 @@
-import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
+import { isPlatformBrowser } from '@angular/common';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  OnInit,
+  PLATFORM_ID,
+  inject,
+  signal,
+} from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { Router } from '@angular/router';
-import {
-  CURATED_STAY_PLANNERS,
-  DESTINATION_GALLERY_PHOTOS,
-  DESTINATION_SUGGESTIONS,
-  DestinationGalleryPhoto,
-  HERO_BANNER_IMAGE,
-  TRAVELER_EXPERIENCES,
-  getVisibleWindow,
-  wrapCarouselIndex,
-} from './home-gallery.data';
-import { buildHomeExploreQueryParams } from '../../shared/utils/stay-ui-helpers';
+import { Router, RouterLink } from '@angular/router';
+import { PublicListingSummary } from '../../core/models/listing.model';
+import { ListingService } from '../../core/services/listing.service';
+import { getOfflineActionNotice } from '../../core/services/network-status-logic';
 import { HomeFeaturedSectionsComponent } from './home-featured-sections.component';
-import { HomeLoadingSkeletonComponent } from './home-loading-skeleton.component';
 import { HomeShowcase } from './home-showcase';
+import { buildHomeExploreQueryParams } from '../../shared/utils/stay-ui-helpers';
+
+const HERO_IMAGE = {
+  url: '/assets/images/hero_alpine_lake_1796131847088.jpg',
+  alt: 'Forest-covered mountains surrounding a calm alpine lake',
+} as const;
 
 @Component({
   selector: 'app-home-page',
@@ -24,19 +29,18 @@ import { HomeShowcase } from './home-showcase';
     ReactiveFormsModule,
     MatButtonModule,
     MatIconModule,
+    RouterLink,
     HomeFeaturedSectionsComponent,
-    HomeLoadingSkeletonComponent,
     HomeShowcase,
   ],
   templateUrl: './home-page.component.html',
   styleUrl: './home-page.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: {
-    '(document:keydown.escape)': 'closeLightbox()',
-  },
 })
 export class HomePageComponent implements OnInit {
   private readonly router = inject(Router);
+  private readonly listingService = inject(ListingService);
+  private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   readonly destinationControl = new FormControl('', { nonNullable: true });
   readonly accommodationControl = new FormControl('', { nonNullable: true });
   readonly guestsControl = new FormControl(0, { nonNullable: true });
@@ -45,30 +49,15 @@ export class HomePageComponent implements OnInit {
     accommodationType: this.accommodationControl,
     minimumGuests: this.guestsControl,
   });
-  readonly isLoading = signal(true);
-
-  readonly heroImage = HERO_BANNER_IMAGE;
-  readonly suggestions = DESTINATION_SUGGESTIONS;
-  readonly curatedStays = CURATED_STAY_PLANNERS;
-  readonly galleryPhotos = DESTINATION_GALLERY_PHOTOS;
-  readonly experiences = TRAVELER_EXPERIENCES;
-
-  readonly experienceIndex = signal(0);
-  readonly activeLightboxPhoto = signal<DestinationGalleryPhoto | null>(null);
-  readonly failedImageUrls = signal<ReadonlySet<string>>(new Set());
-
-  readonly visibleExperiences = computed(() =>
-    getVisibleWindow(this.experiences, this.experienceIndex(), 3),
-  );
+  readonly heroImage = HERO_IMAGE;
+  readonly heroImageFailed = signal(false);
+  readonly featuredListings = signal<PublicListingSummary[]>([]);
+  readonly isLoadingFeatured = signal(true);
+  readonly featuredError = signal('');
+  private featuredRequestInFlight = false;
 
   ngOnInit(): void {
-    setTimeout(() => {
-      this.isLoading.set(false);
-    }, 300);
-  }
-
-  chooseDestination(destination: string): void {
-    this.destinationControl.setValue(destination);
+    if (this.isBrowser) void this.loadFeaturedListings();
   }
 
   search(): void {
@@ -80,39 +69,36 @@ export class HomePageComponent implements OnInit {
     void this.router.navigate(['/explore'], { queryParams });
   }
 
-  exploreStay(destination: string): void {
-    void this.router.navigate(['/explore'], {
-      queryParams: destination ? { destination } : {},
-    });
+  searchExplore(): void {
+    void this.router.navigate(['/explore']);
   }
 
-  stepExperiences(delta: number): void {
-    this.experienceIndex.update((index) =>
-      wrapCarouselIndex(index, delta, this.experiences.length),
-    );
-  }
+  async loadFeaturedListings(): Promise<void> {
+    if (this.featuredRequestInFlight) return;
+    this.featuredRequestInFlight = true;
+    this.isLoadingFeatured.set(true);
+    this.featuredError.set('');
 
-  openLightbox(photo: DestinationGalleryPhoto): void {
-    this.activeLightboxPhoto.set(photo);
-  }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this.featuredError.set(getOfflineActionNotice('Featured published stays'));
+      this.isLoadingFeatured.set(false);
+      this.featuredRequestInFlight = false;
+      return;
+    }
 
-  closeLightbox(): void {
-    this.activeLightboxPhoto.set(null);
-  }
-
-  markImageFailed(url: string): void {
-    this.failedImageUrls.update((current) => {
-      const next = new Set(current);
-      next.add(url);
-      return next;
-    });
-  }
-
-  isImageFailed(url: string): boolean {
-    return this.failedImageUrls().has(url);
-  }
-
-  starList(rating: number): number[] {
-    return Array.from({ length: rating }, (_, index) => index);
+    try {
+      const page = await this.listingService.searchPublishedListings({}, 6);
+      this.featuredListings.set(page.items);
+    } catch (error) {
+      const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      this.featuredError.set(
+        isOffline
+          ? getOfflineActionNotice('Featured published stays')
+          : this.listingService.getErrorMessage(error),
+      );
+    } finally {
+      this.isLoadingFeatured.set(false);
+      this.featuredRequestInFlight = false;
+    }
   }
 }

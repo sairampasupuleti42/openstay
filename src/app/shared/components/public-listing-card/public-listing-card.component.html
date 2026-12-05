@@ -1,20 +1,10 @@
 <a
-  class="card"
+  class="card os-card"
   [routerLink]="['/listings', listing().listingId]"
-  [attr.aria-label]="listing().title + ', ' + listing().city + ', ' + listing().country"
 >
-  <div class="card-art" [class.card-art--fallback]="imageLoadFailed()" aria-hidden="true">
-    @if (!imageLoadFailed()) {
-      <img
-        [src]="scenicImageUrl()"
-        [alt]="listing().city + ', ' + listing().country + ' scenic landscape'"
-        referrerpolicy="no-referrer"
-        loading="lazy"
-        (error)="onImageError()"
-      />
-    } @else {
-      <span class="fallback-icon"><mat-icon aria-hidden="true">cottage</mat-icon></span>
-    }
+  <div class="card-art">
+    <span class="fallback-icon"><mat-icon aria-hidden="true">cottage</mat-icon></span>
+    <span class="card-art-note">Listing photos aren't available here yet</span>
   </div>
   <div class="card-content">
     <p class="location">
