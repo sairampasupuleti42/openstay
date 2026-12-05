@@ -35,7 +35,7 @@ import { MatIconModule } from '@angular/material/icon';
           </p>
         </section>
 
-        <section class="legal-section">
+        <section class="legal-section" id="conduct">
           <h2>3. Traveler Code of Conduct</h2>
           <ul>
             <li>Treat hosts, their homes, and neighborhoods with care and respect.</li>

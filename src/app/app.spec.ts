@@ -1,14 +1,84 @@
+import { Location, ViewportScroller } from '@angular/common';
+import { provideLocationMocks } from '@angular/common/testing';
 import { provideHttpClient } from '@angular/common/http';
+import { ApplicationRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import { Router, Scroll, provideRouter } from '@angular/router';
 import { provideTranslateService } from '@ngx-translate/core';
 import { App } from './app';
 import { routes } from './app.routes';
 import { vi } from 'vitest';
-import { ReplaySubject } from 'rxjs';
+import { ReplaySubject, filter, firstValueFrom } from 'rxjs';
 import { AuthService } from './core/auth/auth.service';
 import { User } from '@angular/fire/auth';
 import { BrowserNotificationService } from './core/services/browser-notification.service';
+import { appRouter } from './app.config';
+
+describe('footer navigation scrolling', () => {
+  it('scrolls to the top or the requested anchor, including on the current URL', async () => {
+    const user$ = new ReplaySubject<User | null>(1);
+    user$.next(null);
+    const scroller = {
+      getScrollPosition: vi.fn().mockReturnValue([0, 0]),
+      setHistoryScrollRestoration: vi.fn(),
+      scrollToPosition: vi.fn(),
+      scrollToAnchor: vi.fn(),
+    };
+
+    await TestBed.configureTestingModule({
+      imports: [App],
+      providers: [
+        provideHttpClient(),
+        provideTranslateService({ fallbackLang: 'en' }),
+        provideLocationMocks(),
+        appRouter,
+        { provide: ViewportScroller, useValue: scroller },
+        { provide: BrowserNotificationService, useValue: {} },
+        { provide: AuthService, useValue: { user$ } },
+      ],
+    }).compileComponents();
+
+    TestBed.inject(Location).go('/privacy');
+    const router = TestBed.inject(Router);
+    const nextScroll = () =>
+      firstValueFrom(router.events.pipe(filter((event) => event instanceof Scroll)));
+    const host = document.createElement('app-root');
+    document.body.appendChild(host);
+    try {
+      const initialScroll = nextScroll();
+      const root = TestBed.inject(ApplicationRef).bootstrap(App, host);
+      await initialScroll;
+      root.changeDetectorRef.detectChanges();
+
+      scroller.scrollToPosition.mockClear();
+      const termsScroll = nextScroll();
+      (host.querySelector('app-footer a[href="/terms"]') as HTMLAnchorElement).click();
+      await termsScroll;
+      expect(scroller.scrollToPosition).toHaveBeenCalledWith([0, 0]);
+
+      root.changeDetectorRef.detectChanges();
+      scroller.scrollToPosition.mockClear();
+      const samePageScroll = nextScroll();
+      (host.querySelector('app-footer a[href="/terms"]') as HTMLAnchorElement).click();
+      await samePageScroll;
+      expect(scroller.scrollToPosition).toHaveBeenCalledWith([0, 0]);
+
+      const anchorScroll = nextScroll();
+      (host.querySelector('app-footer a[href="/terms#conduct"]') as HTMLAnchorElement).click();
+      await anchorScroll;
+      expect(scroller.scrollToAnchor).toHaveBeenCalledWith('conduct');
+      expect(host.querySelector('#conduct')?.textContent).toContain('Traveler Code of Conduct');
+
+      scroller.scrollToAnchor.mockClear();
+      const sameAnchorScroll = nextScroll();
+      (host.querySelector('app-footer a[href="/terms#conduct"]') as HTMLAnchorElement).click();
+      await sameAnchorScroll;
+      expect(scroller.scrollToAnchor).toHaveBeenCalledWith('conduct');
+    } finally {
+      host.remove();
+    }
+  });
+});
 
 describe('App', () => {
   let user$: ReplaySubject<User | null>;

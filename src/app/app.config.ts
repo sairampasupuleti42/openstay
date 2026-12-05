@@ -7,7 +7,7 @@ import {
   provideEnvironmentInitializer,
   isDevMode,
 } from '@angular/core';
-import { provideRouter } from '@angular/router';
+import { provideRouter, withInMemoryScrolling } from '@angular/router';
 import { routes } from './app.routes';
 import { provideServiceWorker } from '@angular/service-worker';
 import { FirebaseApp, provideFirebaseApp } from '@angular/fire/app';
@@ -60,6 +60,11 @@ async function testConnection(firestore: Firestore): Promise<void> {
   }
 }
 
+export const appRouter = provideRouter(
+  routes,
+  withInMemoryScrolling({ scrollPositionRestoration: 'enabled', anchorScrolling: 'enabled' }),
+);
+
 export const appConfig: ApplicationConfig = {
   providers: [
     provideHttpClient(),
@@ -72,7 +77,7 @@ export const appConfig: ApplicationConfig = {
       ),
     }),
     provideBrowserGlobalErrorListeners(),
-    provideRouter(routes),
+    appRouter,
     provideFirebaseApp(() => initializeConfiguredFirebase()),
     provideAuth(() => {
       const auth = getAuth(inject(FirebaseApp));
