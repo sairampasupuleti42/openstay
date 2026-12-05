@@ -20,11 +20,13 @@ import { RegistrationProfile } from './auth.models';
 import { UserProfileService } from '../services/user-profile.service';
 import { UserProfile } from '../models/user.model';
 import { backendErrorMessage } from '../errors/backend-error-message';
+import { BrowserCacheService } from '../cache/browser-cache.service';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly auth = inject(Auth);
   private readonly profiles = inject(UserProfileService);
+  private readonly cache = inject(BrowserCacheService);
   readonly user$: Observable<User | null> = authState(this.auth).pipe(
     shareReplay({ bufferSize: 1, refCount: true }),
   );
@@ -110,7 +112,11 @@ export class AuthService {
       throw new Error('ACCOUNT_LIFECYCLE_RESTRICTED');
     }
     if (profile.accountStatus !== 'active') {
-      await signOut(this.auth);
+      try {
+        await signOut(this.auth);
+      } finally {
+        this.cache.clear();
+      }
       throw new Error(
         profile.accountStatus === 'suspended'
           ? 'ACCOUNT_SUSPENDED'
@@ -153,7 +159,11 @@ export class AuthService {
   }
 
   async logOut(): Promise<void> {
-    await signOut(this.auth);
+    try {
+      await signOut(this.auth);
+    } finally {
+      this.cache.clear();
+    }
   }
 
   getErrorMessage(error: unknown): string {

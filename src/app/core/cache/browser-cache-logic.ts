@@ -342,8 +342,11 @@ export function stayOwnListingCacheKey(listingId: string): string {
   return `${CACHE_PREFIX}stay-own:${listingId}`;
 }
 
-export function stayRequestCacheKey(requestId: string): string {
-  return `${CACHE_PREFIX}stay-request:${requestId}`;
+export function stayRequestCacheKey(requestId: string, uid?: string | null): string {
+  const normalizedUid = uid?.trim();
+  return normalizedUid
+    ? `${CACHE_PREFIX}stay-request:${normalizedUid}:${requestId}`
+    : `${CACHE_PREFIX}stay-request:${requestId}`;
 }
 
 export function allStaySearchCachePrefix(): string {

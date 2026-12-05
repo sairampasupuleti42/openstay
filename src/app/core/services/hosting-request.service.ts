@@ -98,8 +98,9 @@ export class HostingRequestService {
   }
 
   async details(requestId: string, forceRefresh = false): Promise<HostingRequestDetails> {
-    const cacheKey = stayRequestCacheKey(requestId);
-    if (!forceRefresh) {
+    const uid = this.currentUid();
+    const cacheKey = uid ? stayRequestCacheKey(requestId, uid) : null;
+    if (!forceRefresh && cacheKey) {
       const cached = this.cache.get<HostingRequestDetails>(cacheKey);
       if (cached) return cached;
     }
@@ -109,7 +110,7 @@ export class HostingRequestService {
       functions,
       'getHostingRequest',
     )({ requestId });
-    if (result.data) {
+    if (result.data && cacheKey) {
       this.cache.set(cacheKey, result.data);
     }
     return result.data;
@@ -120,24 +121,24 @@ export class HostingRequestService {
     await sdk.httpsCallable<{ requestId: string; action: typeof action }, { status: string }>(
       functions, 'decideHostingRequest',
     )({ requestId, action });
-    this.cache.remove(stayRequestCacheKey(requestId));
+    this.clearCachedRequest(requestId);
   }
 
   async initiateCompletion(requestId: string): Promise<StayCompletionState> {
     const res = await this.completionCall('initiateStayCompletion', requestId);
-    this.cache.remove(stayRequestCacheKey(requestId));
+    this.clearCachedRequest(requestId);
     return res;
   }
 
   async confirmCompletion(requestId: string): Promise<StayCompletionState> {
     const res = await this.completionCall('confirmStayCompletion', requestId);
-    this.cache.remove(stayRequestCacheKey(requestId));
+    this.clearCachedRequest(requestId);
     return res;
   }
 
   async disputeCompletion(requestId: string): Promise<StayCompletionState> {
     const res = await this.completionCall('disputeStayCompletion', requestId);
-    this.cache.remove(stayRequestCacheKey(requestId));
+    this.clearCachedRequest(requestId);
     return res;
   }
 
@@ -155,7 +156,7 @@ export class HostingRequestService {
       rating,
       ...(text.trim() ? { text } : {}),
     })).data;
-    this.cache.remove(stayRequestCacheKey(requestId));
+    this.clearCachedRequest(requestId);
     return data;
   }
 
@@ -181,5 +182,18 @@ export class HostingRequestService {
       { requestId: string },
       StayCompletionState
     >(functions, name)({ requestId })).data;
+  }
+
+  private currentUid(): string | null {
+    const uid = this.auth?.currentUser?.uid?.trim();
+    return uid ? uid : null;
+  }
+
+  private clearCachedRequest(requestId: string): void {
+    const uid = this.currentUid();
+    if (uid) {
+      this.cache.remove(stayRequestCacheKey(requestId, uid));
+    }
+    this.cache.remove(stayRequestCacheKey(requestId));
   }
 }

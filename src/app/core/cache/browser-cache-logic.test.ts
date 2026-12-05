@@ -270,6 +270,7 @@ describe('browser-cache-logic key generators', () => {
     assert.equal(stayDetailCacheKey('lst-100'), 'openstay:v1:stay-detail:lst-100');
     assert.equal(stayOwnListingCacheKey('lst-100'), 'openstay:v1:stay-own:lst-100');
     assert.equal(stayRequestCacheKey('req-50'), 'openstay:v1:stay-request:req-50');
+    assert.equal(stayRequestCacheKey('req-50', 'usr-1'), 'openstay:v1:stay-request:usr-1:req-50');
     assert.equal(allStaySearchCachePrefix(), 'openstay:v1:stay-search:');
   });
 

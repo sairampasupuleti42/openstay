@@ -41,18 +41,10 @@ function initializeConfiguredFirebase() {
       );
     }
     if (isPlatformBrowser(inject(PLATFORM_ID))) {
-      try {
-        assertAppCheckSiteKeyConfigured(
-          environment.useEmulators,
-          environment.appCheckSiteKey,
-        );
-      } catch (error) {
-        console.warn(
-          error instanceof Error
-            ? error.message
-            : 'Firebase App Check site key is not configured; continuing without client App Check initialization.',
-        );
-      }
+      assertAppCheckSiteKeyConfigured(
+        environment.useEmulators,
+        environment.appCheckSiteKey,
+      );
     }
   }
   return initializeApp(environment.firebase);
