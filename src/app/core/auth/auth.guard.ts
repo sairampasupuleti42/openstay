@@ -41,6 +41,8 @@ export const appealsAccessGuard: CanActivateFn = async (_route, state) => {
   return true;
 };
 
+export const accountLifecycleGuard: CanActivateFn = appealsAccessGuard;
+
 export const trustSafetyStaffGuard: CanActivateFn = async () => {
   const trustSafety = inject(TrustSafetyService);
   const router = inject(Router);

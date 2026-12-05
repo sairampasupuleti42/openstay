@@ -1,0 +1,171 @@
+<main class="page">
+  <section class="panel">
+    <p class="eyebrow">Account</p>
+    <h1>Account status and privacy</h1>
+
+    @if (loading() && !lifecycle()) {
+      <p class="state" role="status">Loading your account status…</p>
+    }
+
+    @if (error()) {
+      <div class="state">
+        <p class="error" role="alert">{{ error() }}</p>
+        @if (!lifecycle()) {
+          <button mat-button type="button" (click)="load()">Try again</button>
+        }
+      </div>
+    }
+    @if (success()) {
+      <p class="success" role="status">{{ success() }}</p>
+    }
+
+    @if (lifecycle(); as account) {
+      @switch (account.status) {
+        @case ('deletion_pending') {
+          <section class="card" aria-labelledby="pending-heading">
+            <h2 id="pending-heading">Deletion requested</h2>
+            @if (account.deletion?.scheduledAt; as scheduledAt) {
+              <p>Deletion is scheduled for {{ scheduledAt | date:'medium' }}. You can cancel before this time by confirming your sign-in.</p>
+            } @else {
+              <p>The scheduled deletion date is unavailable. Contact support for assistance.</p>
+            }
+            <p class="muted">Your account cannot start new activity while deletion is pending. After deletion, you will no longer be able to sign in; some shared and trust and safety records are retained.</p>
+            @if (account.deletion?.canCancel) {
+              @if (pending() === 'cancel-deletion') {
+                <div class="confirm">
+                  @if (usesPassword) {
+                    <label for="cancel-password">Re-enter your password</label>
+                    <input id="cancel-password" type="password" autocomplete="current-password" [formControl]="password" />
+                  } @else {
+                    <p class="muted">You will be asked to confirm your Google sign-in.</p>
+                  }
+                  <div class="actions">
+                    <button mat-flat-button type="button" [disabled]="busy() || (usesPassword && !password.value)" (click)="cancelDeletion()">
+                      {{ busy() ? 'Cancelling…' : 'Confirm cancellation' }}
+                    </button>
+                    <button mat-button type="button" [disabled]="busy()" (click)="choose(null)">Keep deletion request</button>
+                  </div>
+                </div>
+              } @else {
+                <button mat-flat-button type="button" [disabled]="busy()" (click)="choose('cancel-deletion')">Cancel deletion request</button>
+              }
+            } @else if (account.deletion?.scheduledAt) {
+              <p>Cancellation is unavailable. Deletion may now be processing; contact support if you need assistance.</p>
+            }
+            <button mat-stroked-button type="button" (click)="signOut()">Sign out</button>
+          </section>
+        }
+        @case ('deactivated') {
+          <section class="card" aria-labelledby="deactivated-heading">
+            <h2 id="deactivated-heading">Your account is deactivated</h2>
+            <p>
+              Your profile, listings, posts and messages are hidden from other members and you cannot start new
+              requests or activity. Your data is kept so you can come back.
+            </p>
+            <button mat-flat-button type="button" [disabled]="busy()" (click)="reactivate()">
+              {{ busy() ? 'Please wait…' : 'Reactivate my account' }}
+            </button>
+          </section>
+        }
+        @case ('active') {
+          <section class="card" aria-labelledby="active-heading">
+            <h2 id="active-heading">Your account is active</h2>
+            <p class="muted">You can deactivate your account temporarily, or request permanent deletion.</p>
+          </section>
+        }
+        @default {
+          <section class="card" aria-labelledby="unavailable-heading">
+            <h2 id="unavailable-heading">Account changes are unavailable</h2>
+            <p>This account cannot be changed here right now. If a moderation decision applies, you may be able to appeal it.</p>
+            <a mat-stroked-button routerLink="/account/appeals">Review or submit an appeal</a>
+          </section>
+        }
+      }
+
+      @if (account.status === 'active' || account.status === 'deactivated') {
+        @if (blockers().length > 0) {
+          <section class="card notice" aria-labelledby="blockers-heading">
+            <h2 id="blockers-heading">Before you can continue</h2>
+            <ul>
+              @for (blocker of blockers(); track blocker.code) {
+                <li>
+                  {{ blocker.text }}
+                  @if (blocker.count) { <span class="muted">({{ blocker.count > 25 ? '25+' : blocker.count }})</span> }
+                </li>
+              }
+            </ul>
+            <p class="muted">Openstay never cancels an accepted stay for you.</p>
+            <div class="actions">
+              <a mat-stroked-button routerLink="/requests/mine">My requests and stays</a>
+              <a mat-stroked-button routerLink="/requests/incoming">Incoming requests and stays</a>
+            </div>
+          </section>
+        }
+
+        @if (account.status === 'active') {
+          <section class="card" aria-labelledby="deactivate-heading">
+            <h2 id="deactivate-heading">Deactivate account</h2>
+            <p>Deactivation is temporary and reversible. While deactivated:</p>
+            <ul>
+              <li>Your profile, listings, community posts and discovery entry are hidden.</li>
+              <li>You cannot send requests, messages or take other platform actions.</li>
+              <li>Your data, requests and stay history are kept, and you can reactivate by signing in.</li>
+            </ul>
+            @if (pending() === 'deactivate') {
+              <div class="actions">
+                <button mat-flat-button type="button" [disabled]="busy()" (click)="deactivate()">
+                  {{ busy() ? 'Deactivating…' : 'Confirm deactivation' }}
+                </button>
+                <button mat-button type="button" [disabled]="busy()" (click)="choose(null)">Cancel</button>
+              </div>
+            } @else {
+              <button mat-stroked-button type="button" [disabled]="!account.canDeactivate || busy()" (click)="choose('deactivate')">
+                Deactivate my account
+              </button>
+            }
+          </section>
+        }
+
+        <section class="card danger" aria-labelledby="delete-heading">
+          <h2 id="delete-heading">Delete account</h2>
+          <p><strong>Deletion is permanent once completed.</strong> You can cancel within 30 days of your request. When deletion is complete:</p>
+          <ul>
+            <li>Your sign-in, profile details, username, private details, host profile, discovery settings, notifications, follows and blocks are removed.</li>
+            <li>Your community posts and comments are removed unless a legal hold applies, and your listings are archived.</li>
+            <li>You will appear to other members as “Deleted member”.</li>
+            <li>Requests, stays, conversations and reviews shared with other members are kept for their history, and may still contain what you wrote.</li>
+            <li>Trust and safety reports, decisions, appeals and audit records are kept for their required retention period.</li>
+          </ul>
+          @if (pending() === 'delete') {
+            <div class="confirm">
+              <label for="delete-confirmation">Type <strong>DELETE</strong> to confirm</label>
+              <input id="delete-confirmation" type="text" autocomplete="off" [formControl]="confirmation" />
+              @if (usesPassword) {
+                <label for="delete-password">Re-enter your password</label>
+                <input id="delete-password" type="password" autocomplete="current-password" [formControl]="password" />
+              } @else {
+                <p class="muted">You will be asked to confirm your Google sign-in.</p>
+              }
+              <div class="actions">
+                <button mat-flat-button type="button" class="danger-action"
+                  [disabled]="!deletionConfirmed || busy()" (click)="deleteAccount()">
+                  {{ busy() ? 'Requesting deletion…' : 'Request account deletion' }}
+                </button>
+                <button mat-button type="button" [disabled]="busy()" (click)="choose(null)">Cancel</button>
+              </div>
+            </div>
+          } @else {
+            <button mat-stroked-button type="button" [disabled]="!account.canRequestDeletion || busy()" (click)="choose('delete')">
+              Delete my account
+            </button>
+          }
+        </section>
+      }
+    }
+
+    <p class="links">
+      <a routerLink="/privacy">Privacy policy</a>
+      <a routerLink="/dashboard">Back to dashboard</a>
+    </p>
+  </section>
+</main>

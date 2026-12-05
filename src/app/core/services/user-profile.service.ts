@@ -69,7 +69,7 @@ export class UserProfileService {
       || !Array.isArray(data['roles'])
       || data['roles'].length === 0
       || !data['roles'].every((value: unknown) => value === 'traveller' || value === 'host')
-      || !['active', 'suspended', 'deleted'].includes(data['accountStatus'])
+      || !['active', 'suspended', 'deactivated', 'deletion_pending', 'deleted'].includes(data['accountStatus'])
       || !['unverified', 'pending', 'verified'].includes(data['verificationStatus'])
       || !(data['createdAt'] instanceof Timestamp)
       || !(data['updatedAt'] instanceof Timestamp)

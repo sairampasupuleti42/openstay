@@ -1,7 +1,12 @@
 import { Timestamp } from '@angular/fire/firestore';
 
 export type UserRole = 'traveller' | 'host';
-export type AccountStatus = 'active' | 'suspended' | 'deleted';
+export type AccountStatus =
+  | 'active'
+  | 'suspended'
+  | 'deactivated'
+  | 'deletion_pending'
+  | 'deleted';
 export type VerificationStatus = 'unverified' | 'pending' | 'verified';
 
 export interface UserProfile {

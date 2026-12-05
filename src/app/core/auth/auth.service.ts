@@ -1,10 +1,13 @@
 import { Injectable, inject } from '@angular/core';
 import {
   Auth,
+  EmailAuthProvider,
   GoogleAuthProvider,
   User,
   authState,
   createUserWithEmailAndPassword,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
   reload,
   sendEmailVerification,
   sendPasswordResetEmail,
@@ -76,14 +79,18 @@ export class AuthService {
   }
 
   async destinationFor(user: User): Promise<string> {
-    const profile = await this.getAccountProfile(user);
+    const profile = await this.profiles.getProfile(user.uid);
+    if (profile && this.isLifecycleRestricted(profile)) {
+      return user.emailVerified ? '/account/lifecycle' : '/auth/verify-email';
+    }
+    if (profile) await this.assertAccountActive(profile);
     if (!user.emailVerified) return '/auth/verify-email';
     return profile?.city?.trim() ? '/dashboard' : '/onboarding';
   }
 
   async ensureAccountAccess(user: User): Promise<UserProfile> {
     const profile = await this.profiles.ensureProfile(user);
-    await this.assertAccountActive(profile);
+    if (!this.isLifecycleRestricted(profile)) await this.assertAccountActive(profile);
     return profile;
   }
 
@@ -93,7 +100,15 @@ export class AuthService {
     return profile;
   }
 
+  private isLifecycleRestricted(profile: UserProfile): boolean {
+    return profile.accountStatus === 'deactivated' || profile.accountStatus === 'deletion_pending';
+  }
+
   private async assertAccountActive(profile: UserProfile): Promise<void> {
+    if (this.isLifecycleRestricted(profile)) {
+      // Stay signed in so the member can reach the account lifecycle page.
+      throw new Error('ACCOUNT_LIFECYCLE_RESTRICTED');
+    }
     if (profile.accountStatus !== 'active') {
       await signOut(this.auth);
       throw new Error(
@@ -106,7 +121,9 @@ export class AuthService {
 
   isAccountUnavailableError(error: unknown): boolean {
     return error instanceof Error &&
-      (error.message === 'ACCOUNT_SUSPENDED' || error.message === 'ACCOUNT_DELETED');
+      (error.message === 'ACCOUNT_SUSPENDED'
+        || error.message === 'ACCOUNT_DELETED'
+        || error.message === 'ACCOUNT_LIFECYCLE_RESTRICTED');
   }
 
   getProfile(uid: string, forceRefresh = false) {
@@ -115,6 +132,24 @@ export class AuthService {
 
   saveProfile(uid: string, profile: Parameters<UserProfileService['updateProfile']>[1]) {
     return this.profiles.updateProfile(uid, profile);
+  }
+
+  get reauthenticationMethod(): 'password' | 'google' {
+    return this.currentUser?.providerData.some((provider) => provider.providerId === 'password')
+      ? 'password'
+      : 'google';
+  }
+
+  async reauthenticate(password?: string): Promise<void> {
+    const user = this.currentUser;
+    if (!user) throw new Error('NO_SIGNED_IN_USER');
+    if (this.reauthenticationMethod === 'password') {
+      if (!user.email || !password) throw new Error('PASSWORD_REQUIRED');
+      await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
+    } else {
+      await reauthenticateWithPopup(user, new GoogleAuthProvider());
+    }
+    await user.getIdToken(true);
   }
 
   async logOut(): Promise<void> {
@@ -137,6 +172,12 @@ export class AuthService {
     }
     if (error instanceof Error && error.message === 'ACCOUNT_DELETED') {
       return 'This account is no longer available. Contact support for assistance.';
+    }
+    if (error instanceof Error && error.message === 'ACCOUNT_LIFECYCLE_RESTRICTED') {
+      return 'This account is deactivated or being deleted. Manage it from your account status page.';
+    }
+    if (error instanceof Error && error.message === 'PASSWORD_REQUIRED') {
+      return 'Enter your password to confirm this action.';
     }
     if (error instanceof Error && error.message === 'NO_SIGNED_IN_USER') {
       return 'Sign in again to request a verification email.';

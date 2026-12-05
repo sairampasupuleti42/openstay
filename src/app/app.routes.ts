@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router';
 import {
   appealsAccessGuard,
+  accountLifecycleGuard,
   appealsReviewerGuard,
   authenticatedGuard,
   dashboardGuard,
@@ -143,6 +144,14 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./features/trust/appeal-review-page.component').then(
         (module) => module.AppealReviewPageComponent,
+      ),
+  },
+  {
+    path: 'account/lifecycle',
+    canActivate: [accountLifecycleGuard],
+    loadComponent: () =>
+      import('./features/account/account-lifecycle-page.component').then(
+        (module) => module.AccountLifecyclePageComponent,
       ),
   },
   {
