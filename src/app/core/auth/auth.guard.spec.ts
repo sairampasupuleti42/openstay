@@ -4,9 +4,45 @@ import { User } from '@angular/fire/auth';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { AuthService } from './auth.service';
-import { appealsAccessGuard, authenticatedGuard, dashboardGuard } from './auth.guard';
+import {
+  appealsAccessGuard,
+  authenticatedGuard,
+  dashboardGuard,
+  supportCaseStaffGuard,
+} from './auth.guard';
+import { TrustSafetyService } from '../services/trust-safety.service';
 
 describe('dashboardGuard', () => {
+  it('allows only SUPPORT staff into support case operations', async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: TrustSafetyService, useValue: { getStaffAccess: async () => ({ role: 'SUPPORT' }) } },
+        { provide: Router, useValue: { createUrlTree: vi.fn() } },
+      ],
+    });
+    const result = await TestBed.runInInjectionContext(() => supportCaseStaffGuard(
+      {} as ActivatedRouteSnapshot,
+      {} as RouterStateSnapshot,
+    ));
+    expect(result).toBe(true);
+
+    const redirect = {} as UrlTree;
+    const createUrlTree = vi.fn().mockReturnValue(redirect);
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: TrustSafetyService, useValue: { getStaffAccess: async () => ({ role: 'SUPER_ADMIN' }) } },
+        { provide: Router, useValue: { createUrlTree } },
+      ],
+    });
+    const denied = await TestBed.runInInjectionContext(() => supportCaseStaffGuard(
+      {} as ActivatedRouteSnapshot,
+      {} as RouterStateSnapshot,
+    ));
+    expect(denied).toBe(redirect);
+    expect(createUrlTree).toHaveBeenCalledWith(['/dashboard']);
+  });
+
   it('redirects a logged-out user to login with a return URL', async () => {
     const loginRoute = {} as UrlTree;
     const createUrlTree = vi.fn().mockReturnValue(loginRoute);

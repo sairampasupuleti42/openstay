@@ -64,9 +64,17 @@ service cloud.firestore {
     function canReadConversation(conversationId) {
       let conversationPath = /databases/$(database)/documents/conversations/$(conversationId);
       let conversation = exists(conversationPath) ? get(conversationPath).data : null;
-      return request.auth != null
-        && request.auth.token.email_verified == true
-        && conversation != null
+      let requestPath = /databases/$(database)/documents/hostingRequests/$(conversationId);
+      let hostingReq = conversation == null && exists(requestPath)
+        ? get(requestPath).data
+        : null;
+      let hostUid = conversation != null
+        ? conversation.hostUid
+        : hostingReq != null ? hostingReq.hostUid : null;
+      let travellerUid = conversation != null
+        ? conversation.travellerUid
+        : hostingReq != null ? hostingReq.travellerUid : null;
+      let validConversation = conversation != null
         && conversation.conversationId == conversationId
         && conversation.requestId == conversationId
         && conversation.hostUid is string
@@ -74,12 +82,22 @@ service cloud.firestore {
         && conversation.participantUids is list
         && conversation.participantUids.size() == 2
         && conversation.participantUids[0] == conversation.hostUid
-        && conversation.participantUids[1] == conversation.travellerUid
-        && request.auth.uid in conversation.participantUids
-        && activeConversationAccount(conversation.hostUid)
-        && activeConversationAccount(conversation.travellerUid)
-        && currentConversationHostConsent(conversation.hostUid)
-        && noActiveConversationHostLock(conversation.hostUid);
+        && conversation.participantUids[1] == conversation.travellerUid;
+      let validRequestFallback = conversation == null
+        && hostingReq != null
+        && hostingReq.requestId == conversationId
+        && hostingReq.hostUid is string
+        && hostingReq.travellerUid is string
+        && hostingReq.hostUid != hostingReq.travellerUid;
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && (validConversation || validRequestFallback)
+        && request.auth.uid in [hostUid, travellerUid]
+        && activeConversationAccount(request.auth.uid)
+        && activeConversationAccount(hostUid)
+        && activeConversationAccount(travellerUid)
+        && currentConversationHostConsent(hostUid)
+        && noActiveConversationHostLock(hostUid);
     }
 
     match /users/{userId} {
@@ -130,7 +148,7 @@ service cloud.firestore {
           && profile.roles.size() >= 1
           && profile.roles.size() <= 2
           && profile.roles.hasOnly(['traveller', 'host'])
-          && profile.accountStatus in ['active', 'suspended', 'deleted']
+          && profile.accountStatus in ['active', 'suspended', 'deactivated', 'deletion_pending', 'deleted']
           && profile.verificationStatus in ['unverified', 'pending', 'verified']
           && (!('photoURL' in profile) ||
             (profile.photoURL is string && profile.photoURL.size() <= 2048))
@@ -156,18 +174,6 @@ service cloud.firestore {
           || !existsAfter(reservationPath);
       }
 
-      function validNewProfile() {
-        return validPublicProfile(request.resource.data)
-          && request.resource.data.createdAt == request.time
-          && request.resource.data.updatedAt == request.time
-          && request.resource.data.roles == ['traveller']
-          && request.resource.data.accountStatus == 'active'
-          && request.resource.data.verificationStatus == 'unverified'
-          && request.resource.data.languages == []
-          && request.resource.data.interests == []
-          && usernameReservationMatches(request.resource.data);
-      }
-
       function validProfileUpdate() {
         return validPublicProfile(request.resource.data)
           && request.resource.data.uid == resource.data.uid
@@ -177,14 +183,7 @@ service cloud.firestore {
           && request.resource.data.verificationStatus == resource.data.verificationStatus
           && request.resource.data.updatedAt == request.time
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'displayName',
-            'username',
             'photoURL',
-            'bio',
-            'country',
-            'city',
-            'languages',
-            'interests',
             'updatedAt'
           ])
           && usernameReservationMatches(request.resource.data)
@@ -196,7 +195,7 @@ service cloud.firestore {
       }
 
       allow read: if isOwner();
-      allow create: if isOwner() && validNewProfile();
+      allow create: if false;
       allow update: if isOwner()
         && isVerified()
         && resource.data.accountStatus == 'active'
@@ -251,97 +250,9 @@ service cloud.firestore {
         return request.auth != null && request.auth.uid == hostUid;
       }
 
-      function validLanguageAt(profile, index) {
-        return profile.languages.size() <= index
-          || (profile.languages[index] is string
-            && profile.languages[index].matches('^[a-z]{2,3}(-[A-Z]{2})?$'));
-      }
-
-      function validHostProfile(profile) {
-        return profile.keys().hasOnly([
-            'uid',
-            'displayName',
-            'introduction',
-            'languages',
-            'visibility',
-            'createdAt',
-            'updatedAt'
-          ])
-          && profile.keys().hasAll([
-            'uid',
-            'displayName',
-            'languages',
-            'visibility',
-            'createdAt',
-            'updatedAt'
-          ])
-          && profile.uid == hostUid
-          && profile.displayName is string
-          && profile.displayName.size() > 0
-          && profile.displayName.size() <= 100
-          && (!('introduction' in profile) ||
-            (profile.introduction is string && profile.introduction.size() <= 500))
-          && profile.languages is list
-          && profile.languages.size() <= 10
-          && profile.languages.toSet().size() == profile.languages.size()
-          && validLanguageAt(profile, 0)
-          && validLanguageAt(profile, 1)
-          && validLanguageAt(profile, 2)
-          && validLanguageAt(profile, 3)
-          && validLanguageAt(profile, 4)
-          && validLanguageAt(profile, 5)
-          && validLanguageAt(profile, 6)
-          && validLanguageAt(profile, 7)
-          && validLanguageAt(profile, 8)
-          && validLanguageAt(profile, 9)
-          && profile.visibility in ['private', 'public']
-          && profile.createdAt is timestamp
-          && profile.updatedAt is timestamp;
-      }
-
-      function hasCurrentHostConsent() {
-        let consentPath = /databases/$(database)/documents/hostPrivate/$(hostUid);
-        let consent = exists(consentPath) ? get(consentPath).data : null;
-        return consent != null
-          && consent.uid == hostUid
-          && consent.termsVersion == 'host-participation-v1'
-          && consent.termsDigest == '0cbe5ba16e71fe24803c9080c62e7f3eb413c8d3ae079289d51538d2a325a96b'
-          && consent.consentState == 'accepted'
-          && consent.eventId is string;
-      }
-
-      function hasActiveAccount() {
-        let userPath = /databases/$(database)/documents/users/$(hostUid);
-        let user = exists(userPath) ? get(userPath).data : null;
-        return user != null && user.accountStatus == 'active';
-      }
-
       allow get: if isOwner();
       allow list: if false;
-      allow create: if isOwner()
-        && request.auth.token.email_verified == true
-        && eligibleHostAccount(hostUid)
-        && hasCurrentHostConsent()
-        && validHostProfile(request.resource.data)
-        && request.resource.data.visibility == 'private'
-        && request.resource.data.createdAt == request.time
-        && request.resource.data.updatedAt == request.time;
-      allow update: if isOwner()
-        && request.auth.token.email_verified == true
-        && eligibleHostAccount(hostUid)
-        && validHostProfile(request.resource.data)
-        && request.resource.data.uid == resource.data.uid
-        && request.resource.data.createdAt == resource.data.createdAt
-        && request.resource.data.updatedAt == request.time
-        && (request.resource.data.visibility != 'public' || hasCurrentHostConsent())
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'displayName',
-          'introduction',
-          'languages',
-          'visibility',
-          'updatedAt'
-        ]);
-      allow delete: if false;
+      allow create, update, delete: if false;
     }
 
     match /hostPrivate/{hostUid} {
@@ -681,24 +592,7 @@ service cloud.firestore {
     }
 
     match /profileReviewStats/{userId} {
-      function validReviewStats() {
-        return resource.data.keys().hasOnly([
-            'uid',
-            'reviewCount',
-            'ratingTotal',
-            'updatedAt'
-          ])
-          && resource.data.uid == userId
-          && resource.data.reviewCount is int
-          && resource.data.reviewCount >= 1
-          && resource.data.ratingTotal is int
-          && resource.data.ratingTotal >= resource.data.reviewCount
-          && resource.data.ratingTotal <= resource.data.reviewCount * 5
-          && resource.data.updatedAt is timestamp;
-      }
-
-      allow get: if validReviewStats();
-      allow list, create, update, delete: if false;
+      allow read, write: if false;
     }
 
     match /userBlocks/{ownerUid}/blocked/{targetUid} {
@@ -719,6 +613,10 @@ service cloud.firestore {
     }
 
     match /reports/{reportId} {
+      allow read, write: if false;
+    }
+
+    match /memberSupportRequests/{requestId} {
       allow read, write: if false;
     }
 
@@ -773,6 +671,10 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    match /accountLifecycle/{uid} {
+      allow read, write: if false;
+    }
+
     match /memberDiscoverySettings/{uid} {
       allow read, write: if false;
       match /events/{eventId} {
@@ -785,6 +687,34 @@ service cloud.firestore {
     }
 
     match /discoveryConsentOperations/{operationId} {
+      allow read, write: if false;
+    }
+
+    match /communityPosts/{postId} {
+      allow read, write: if false;
+
+      match /comments/{commentId} {
+        allow read, write: if false;
+      }
+
+      match /reactions/{memberUid} {
+        allow read, write: if false;
+      }
+    }
+
+    match /communityFollows/{followerUid}/following/{followedUid} {
+      allow read, write: if false;
+    }
+
+    match /communityFollowCounts/{uid} {
+      allow read, write: if false;
+    }
+
+    match /communityEngagementOperations/{operationId} {
+      allow read, write: if false;
+    }
+
+    match /communityNotificationPreferences/{uid} {
       allow read, write: if false;
     }
 

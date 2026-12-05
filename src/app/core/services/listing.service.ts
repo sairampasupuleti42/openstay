@@ -8,7 +8,9 @@ import {
   doc,
   documentId,
   getDoc,
+  getDocFromServer,
   getDocs,
+  getDocsFromServer,
   query,
   where,
   orderBy,
@@ -31,6 +33,13 @@ import {
 } from '../models/listing.model';
 import { environment } from '../../../environments/environment';
 import { backendErrorMessage } from '../errors/backend-error-message';
+import { OperationType, rethrowFirestoreError } from '../errors/firestore-error';
+import { BrowserCacheService } from '../cache/browser-cache.service';
+import {
+  allStaySearchCachePrefix,
+  stayDetailCacheKey,
+  staySearchCacheKey,
+} from '../cache/browser-cache-logic';
 
 const FUNCTIONS_REGION = 'us-central1';
 type LifecycleCallableName =
@@ -66,6 +75,7 @@ export class ListingService {
   private readonly auth = inject(Auth);
   private readonly firebaseApp = inject(FirebaseApp);
   private readonly firestore = inject(Firestore);
+  private readonly cache = inject(BrowserCacheService);
   private listingFunctions?: ReturnType<typeof import('firebase/functions').getFunctions>;
 
   async createDraft(input: ListingInput): Promise<string> {
@@ -73,24 +83,34 @@ export class ListingService {
     const validated = validateListingInput(input);
     const listingRef = doc(collection(this.firestore, 'listings'));
 
-    await setDoc(listingRef, {
-      listingId: listingRef.id,
-      hostUid: uid,
-      ...validated,
-      status: 'draft',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-      publishedAt: null,
-      pausedAt: null,
-      archivedAt: null,
-    });
+    try {
+      await setDoc(listingRef, {
+        listingId: listingRef.id,
+        hostUid: uid,
+        ...validated,
+        status: 'draft',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        publishedAt: null,
+        pausedAt: null,
+        archivedAt: null,
+      });
+      this.cache.removeByPrefix(allStaySearchCachePrefix());
+    } catch (error) {
+      rethrowFirestoreError(this.auth, error, OperationType.CREATE, `listings/${listingRef.id}`);
+    }
 
     return listingRef.id;
   }
 
   async getOwnListing(listingId: string): Promise<Listing | null> {
     const uid = this.requireCurrentUid();
-    const snapshot = await getDoc(doc(this.firestore, 'listings', listingId));
+    let snapshot;
+    try {
+      snapshot = await getDocFromServer(doc(this.firestore, 'listings', listingId));
+    } catch (error) {
+      rethrowFirestoreError(this.auth, error, OperationType.GET, `listings/${listingId}`);
+    }
 
     if (!snapshot.exists()) return null;
 
@@ -118,7 +138,12 @@ export class ListingService {
     }
 
     const q = query(collection(this.firestore, 'listings'), ...constraints);
-    const snapshot = await getDocs(q);
+    let snapshot;
+    try {
+      snapshot = await getDocsFromServer(q);
+    } catch (error) {
+      rethrowFirestoreError(this.auth, error, OperationType.LIST, 'listings');
+    }
 
     return snapshot.docs
       .slice(0, pageSize)
@@ -129,7 +154,12 @@ export class ListingService {
     const uid = this.requireCurrentUid();
 
     // Verify ownership first
-    const snapshot = await getDoc(doc(this.firestore, 'listings', listingId));
+    let snapshot;
+    try {
+      snapshot = await getDoc(doc(this.firestore, 'listings', listingId));
+    } catch (error) {
+      rethrowFirestoreError(this.auth, error, OperationType.GET, `listings/${listingId}`);
+    }
     if (!snapshot.exists()) {
       throw new Error('NO_SUCH_LISTING');
     }
@@ -303,7 +333,13 @@ export class ListingService {
 
     safeUpdates['updatedAt'] = serverTimestamp();
 
-    await updateDoc(doc(this.firestore, 'listings', listingId), safeUpdates);
+    try {
+      await updateDoc(doc(this.firestore, 'listings', listingId), safeUpdates);
+      this.cache.remove(stayDetailCacheKey(listingId));
+      this.cache.removeByPrefix(allStaySearchCachePrefix());
+    } catch (error) {
+      rethrowFirestoreError(this.auth, error, OperationType.UPDATE, `listings/${listingId}`);
+    }
   }
 
   publishListing(
@@ -354,23 +390,43 @@ export class ListingService {
     filters: PublicListingFilters,
     pageSize = 12,
     cursor: string | null = null,
+    forceRefresh = false,
   ): Promise<PublicListingPage> {
+    const cacheKey = staySearchCacheKey(filters, pageSize, cursor);
+    if (!forceRefresh) {
+      const cached = this.cache.get<PublicListingPage>(cacheKey);
+      if (cached) return cached;
+    }
+
     const { sdk, functions } = await this.getListingFunctions();
     const search = sdk.httpsCallable<
       { filters: PublicListingFilters; pageSize: number; cursor: string | null },
       PublicListingPage
     >(functions, 'searchPublishedListings');
     const result = await search({ filters, pageSize, cursor });
+    this.cache.set(cacheKey, result.data);
     return result.data;
   }
 
-  async getPublicListingDetails(listingId: string): Promise<PublicListingDetails | null> {
+  async getPublicListingDetails(
+    listingId: string,
+    forceRefresh = false,
+  ): Promise<PublicListingDetails | null> {
+    const cacheKey = stayDetailCacheKey(listingId);
+    if (!forceRefresh) {
+      const cached = this.cache.get<PublicListingDetails>(cacheKey);
+      if (cached) return cached;
+    }
+
     const { sdk, functions } = await this.getListingFunctions();
     const getDetails = sdk.httpsCallable<
       { listingId: string },
       PublicListingDetails | null
     >(functions, 'getPublicListingDetails');
     const result = await getDetails({ listingId });
+    if (result.data) {
+      this.cache.set(cacheKey, result.data);
+    }
     return result.data;
   }
 
@@ -407,6 +463,9 @@ export class ListingService {
       { listingId: string; status: string }
     >(functions, callableName);
     await call(data);
+
+    this.cache.remove(stayDetailCacheKey(listingId));
+    this.cache.removeByPrefix(allStaySearchCachePrefix());
   }
 
   private async getListingFunctions() {

@@ -8,6 +8,9 @@ h1 { margin: 0 0 12px; font-size: clamp(32px, 6vw, 44px); line-height: 1.08; let
 .intro { margin: 0 0 28px; color: var(--openstay-muted); line-height: 1.6; }
 .auth-form { display: grid; gap: 6px; }
 .auth-form mat-form-field { width: 100%; }
+.remember-device { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; color: var(--openstay-muted); cursor: pointer; }
+.remember-device input { width: 18px; height: 18px; margin: 0; accent-color: var(--openstay-forest); }
+.remember-device-note { margin: -4px 0 12px; color: var(--openstay-muted); font-size: 13px; line-height: 1.45; }
 .password-toggle { min-width: 48px; }
 .password-strength { margin: -4px 0 10px; color: var(--openstay-muted); font-size: 13px; }
 .strength-copy { display: flex; justify-content: space-between; gap: 12px; }

@@ -1,0 +1,49 @@
+@if (pwa.connectivityBanner(); as banner) {
+  <div
+    class="offline-indicator status-banner"
+    [class.status-banner--offline]="banner.tone === 'offline'"
+    [class.status-banner--reconnected]="banner.tone === 'reconnected'"
+    role="status"
+    aria-live="polite"
+  >
+    <div class="status-banner__content">
+      <span
+        class="offline-indicator__dot"
+        [class.offline-indicator__dot--online]="banner.tone === 'reconnected'"
+        aria-hidden="true"
+      ></span>
+      <mat-icon aria-hidden="true">{{ banner.icon }}</mat-icon>
+      <div class="status-banner__copy">
+        <span class="offline-indicator__badge">{{ banner.badgeLabel }}</span>
+        <strong>{{ banner.title }}</strong>
+        <span>{{ banner.detail }}</span>
+      </div>
+    </div>
+
+    <div class="offline-indicator__actions">
+      @if (banner.tone === 'offline') {
+        <button
+          mat-stroked-button
+          type="button"
+          class="status-banner__action"
+          [disabled]="pwa.isCheckingConnection()"
+          (click)="pwa.checkConnection()"
+        >
+          <mat-icon aria-hidden="true">refresh</mat-icon>
+          <span>{{ pwa.isCheckingConnection() ? 'Checking…' : 'Retry connection' }}</span>
+        </button>
+      }
+      @if (banner.dismissible) {
+        <button
+          mat-button
+          type="button"
+          class="status-banner__action"
+          (click)="pwa.dismissReconnected()"
+        >
+          <mat-icon aria-hidden="true">close</mat-icon>
+          <span>Dismiss</span>
+        </button>
+      }
+    </div>
+  </div>
+}

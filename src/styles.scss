@@ -10,13 +10,39 @@ html {
         tertiary: mat.$green-palette,
       ),
       typography: (
-        plain-family: "Roboto, system-ui, sans-serif",
-        brand-family: "Roboto, system-ui, sans-serif",
+        plain-family: "'Roboto', sans-serif",
+        brand-family: "'Roboto', sans-serif",
       ),
       density: 0,
     )
   );
   color-scheme: light;
+
+  &.dark {
+    color-scheme: dark;
+    --openstay-forest: #338060;
+    --openstay-forest-dark: #245c45;
+    --openstay-leaf: #4fa078;
+    --openstay-lime: #c9e87d;
+    --openstay-coral: #ff8568;
+    --openstay-coral-hover: #ff7757;
+    --openstay-sage: #1e3328;
+    --openstay-cream: #14221a;
+    --openstay-warm-white: #0f1712;
+    --openstay-charcoal: #f0f4f1;
+    --openstay-muted: #9aa8a0;
+    --openstay-member-error: #ff999e;
+    --openstay-text-accent: #75cba0;
+    --openstay-link-visited: #a6caa7;
+    --openstay-link-hover: #b4e8cc;
+    --openstay-link-active: #f0f4f1;
+    --openstay-disabled-background: #263a2e;
+    --openstay-disabled-text: #a9beb0;
+    --openstay-surface: #17241d;
+    --openstay-border: rgba(240, 244, 241, 0.14);
+    --openstay-card-shadow: 0 16px 48px rgba(0, 0, 0, 0.4);
+    --openstay-soft-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+  }
 }
 
 * {
@@ -25,18 +51,20 @@ html {
 html,
 body {
   min-height: 100%;
+  font-family: var(--openstay-font-body);
 }
 body {
   margin: 0;
   background: var(--openstay-warm-white);
   color: var(--openstay-charcoal);
-  font-family:
-    Roboto,
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
+}
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: var(--openstay-font-display);
 }
 a,
 button {
@@ -81,6 +109,9 @@ a {
 ::selection {
   background: var(--openstay-lime);
   color: var(--openstay-charcoal);
+}
+html.dark ::selection {
+  color: var(--openstay-warm-white);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -4,7 +4,14 @@ import { after, test } from 'node:test';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { HOST_PARTICIPATION_TERMS_DIGEST, HOST_PARTICIPATION_TERMS_VERSION } from '../lib/hosting/host-participation.js';
-import { getOrCreateConversation, listParticipantConversations, markRead, sendMessage } from '../lib/hosting/conversations.js';
+import {
+  deleteMessage,
+  getOrCreateConversation,
+  listParticipantConversations,
+  markRead,
+  sendMessage,
+  toggleMessageReaction,
+} from '../lib/hosting/conversations.js';
 import { transitionRequest } from '../lib/hosting/hosting-requests.js';
 import { removeBlock, setBlock } from '../lib/trust/blocking.js';
 
@@ -387,3 +394,105 @@ test('MESSAGING restrictions block conversation history and all read-state opera
     code: 'failed-precondition',
   });
 });
+
+test('supports replying to active messages, toggling emoji reactions, and author-only soft deletion', async () => {
+  const { hostUid, travellerUid, requestId } = await seed('interactions');
+  await getOrCreateConversation(call(hostUid, { requestId }), db);
+
+  const first = await sendMessage(call(hostUid, {
+    requestId,
+    text: 'Welcome! Check-in is flexible after noon.',
+    idempotencyKey: key('interact-first'),
+  }), db);
+
+  const reply = await sendMessage(call(travellerUid, {
+    requestId,
+    text: 'Sounds great, thank you!',
+    idempotencyKey: key('interact-reply'),
+    replyToMessageId: first.messageId,
+  }), db);
+
+  const replyDoc = (await db.doc(`conversations/${requestId}/messages/${reply.messageId}`).get()).data();
+  assert.deepEqual(replyDoc.replyTo, {
+    messageId: first.messageId,
+    senderUid: hostUid,
+    text: 'Welcome! Check-in is flexible after noon.',
+  });
+
+  await assert.rejects(sendMessage(call(travellerUid, {
+    requestId,
+    text: 'Missing target reply',
+    idempotencyKey: key('interact-missing-reply'),
+    replyToMessageId: 'nonexistent-message',
+  }), db), { code: 'failed-precondition' });
+
+  const react1 = await toggleMessageReaction(call(travellerUid, {
+    requestId,
+    messageId: first.messageId,
+    emoji: '👍',
+  }), db);
+  assert.deepEqual(react1.reactions, { '👍': [travellerUid] });
+
+  const react2 = await toggleMessageReaction(call(hostUid, {
+    requestId,
+    messageId: first.messageId,
+    emoji: '👍',
+  }), db);
+  assert.deepEqual(react2.reactions, { '👍': [travellerUid, hostUid] });
+
+  const reactRemove = await toggleMessageReaction(call(travellerUid, {
+    requestId,
+    messageId: first.messageId,
+    emoji: '👍',
+  }), db);
+  assert.deepEqual(reactRemove.reactions, { '👍': [hostUid] });
+
+  await assert.rejects(toggleMessageReaction(call(travellerUid, {
+    requestId,
+    messageId: first.messageId,
+    emoji: '🚀',
+  }), db), { code: 'invalid-argument' });
+
+  await assert.rejects(toggleMessageReaction(call('outsider', {
+    requestId,
+    messageId: first.messageId,
+    emoji: '❤️',
+  }), db), { code: 'not-found' });
+
+  await assert.rejects(deleteMessage(call(travellerUid, {
+    requestId,
+    messageId: first.messageId,
+  }), db), { code: 'permission-denied' });
+
+  const deleted = await deleteMessage(call(hostUid, {
+    requestId,
+    messageId: first.messageId,
+  }), db);
+  assert.equal(deleted.deleted, true);
+
+  const deletedRepeat = await deleteMessage(call(hostUid, {
+    requestId,
+    messageId: first.messageId,
+  }), db);
+  assert.equal(deletedRepeat.deleted, true);
+
+  const deletedSnapshot = (await db.doc(`conversations/${requestId}/messages/${first.messageId}`).get()).data();
+  assert.equal(deletedSnapshot.text, '');
+  assert.equal(deletedSnapshot.reactions, undefined);
+  assert.equal(deletedSnapshot.deletedByUid, hostUid);
+  assert.ok(deletedSnapshot.deletedAt);
+
+  await assert.rejects(toggleMessageReaction(call(travellerUid, {
+    requestId,
+    messageId: first.messageId,
+    emoji: '❤️',
+  }), db), { code: 'failed-precondition' });
+
+  await assert.rejects(sendMessage(call(travellerUid, {
+    requestId,
+    text: 'Replying to deleted',
+    idempotencyKey: key('interact-deleted-reply'),
+    replyToMessageId: first.messageId,
+  }), db), { code: 'failed-precondition' });
+});
+

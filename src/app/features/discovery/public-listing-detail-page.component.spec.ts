@@ -33,6 +33,7 @@ const publicDetails: PublicListingDetails = {
 describe('PublicListingDetailPageComponent', () => {
   const getPublicListingDetails = vi.fn();
   const watchAcceptedForListing = vi.fn();
+  const watchPendingForListing = vi.fn();
   let user$: ReplaySubject<User | null>;
   const getErrorMessage = vi.fn((error: unknown) =>
     error instanceof Error ? error.message : 'Something went wrong.',
@@ -43,6 +44,10 @@ describe('PublicListingDetailPageComponent', () => {
     user$ = new ReplaySubject<User | null>(1);
     user$.next(null);
     watchAcceptedForListing.mockImplementation((_uid, _listingId, next) => {
+      next(null);
+      return () => {};
+    });
+    watchPendingForListing.mockImplementation((_uid, _listingId, next) => {
       next(null);
       return () => {};
     });
@@ -63,9 +68,51 @@ describe('PublicListingDetailPageComponent', () => {
           useValue: { getPublicListingDetails, getErrorMessage },
         },
         { provide: AuthService, useValue: { user$ } },
-        { provide: HostingRequestService, useValue: { watchAcceptedForListing, errorMessage: getErrorMessage } },
+        {
+          provide: HostingRequestService,
+          useValue: {
+            watchAcceptedForListing,
+            watchPendingForListing,
+            errorMessage: getErrorMessage,
+          },
+        },
       ],
     }).compileComponents();
+  });
+
+  it('shows a link to an existing pending request when present for the signed-in traveller', async () => {
+    watchPendingForListing.mockImplementation((_uid, _listingId, next) => {
+      next('pending-req-1');
+      return () => {};
+    });
+    const fixture = TestBed.createComponent(PublicListingDetailPageComponent);
+    user$.next({ uid: 'traveller' } as User);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const pendingLink = fixture.nativeElement.querySelector('a[href="/requests/pending-req-1"]') as HTMLAnchorElement | null;
+    expect(pendingLink?.textContent).toContain('View pending request');
+  });
+
+  it('shows a retryable error when the pending request lookup fails', async () => {
+    watchPendingForListing.mockImplementationOnce((_uid, _listingId, _next, error) => {
+      error(new Error('Pending lookup failed'));
+      return () => {};
+    });
+    user$.next({ uid: 'traveller' } as User);
+    const fixture = TestBed.createComponent(PublicListingDetailPageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent)
+      .toContain('Pending request lookup failed: Pending lookup failed');
+    expect(fixture.nativeElement.textContent).not.toContain('Request a stay');
+
+    (fixture.nativeElement.querySelector('button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(watchPendingForListing).toHaveBeenCalledTimes(2);
   });
 
   it('updates the action when an accepted stay is found or cancelled, and clears it on sign-out', async () => {

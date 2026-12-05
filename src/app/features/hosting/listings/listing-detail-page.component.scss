@@ -14,8 +14,14 @@ h2 { margin: 26px 0 10px; font-size: 21px; }
 .tag-list li { padding: 7px 11px; border-radius: 999px; background: var(--openstay-cream); }
 .house-rules { padding-left: 22px; color: var(--openstay-muted); line-height: 1.7; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
-.actions a { min-height: 46px; border-radius: 999px; }
+.actions a, .actions button { min-height: 46px; border-radius: 999px; }
 .primary-action { background: var(--openstay-forest); color: #fff; }
+.review-confirmation { margin-top: 20px; padding: 16px; border-left: 3px solid var(--openstay-lime); border-radius: 10px; background: var(--openstay-cream); }
+.review-confirmation p { margin: 0 0 12px; color: var(--openstay-charcoal); line-height: 1.55; }
+.review-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.review-actions button { min-height: 44px; border-radius: 999px; }
+.success { margin-top: 16px; color: var(--openstay-forest); font-weight: 600; }
+.error { margin-top: 16px; color: #a4262c; font-weight: 600; }
 @media (min-width: 600px) {
   .page { padding: 56px 24px 80px; }
   .facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }

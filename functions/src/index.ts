@@ -2,10 +2,34 @@ import { initializeApp } from 'firebase-admin/app';
 
 initializeApp();
 
+export { getMyDataExportPage } from './account/data-export.js';
+export { saveOwnMemberProfile } from './account/member-profile.js';
+export {
+  listMyMemberSupportRequests,
+  submitMemberSupportRequest,
+  addSupportCaseNote,
+  assignSupportCase,
+  getSupportCase,
+  getSupportCaseMetrics,
+  listSupportCaseNotes,
+  listSupportCases,
+  updateSupportCaseStatus,
+} from './support/member-support.js';
+export { purgeExpiredSupportCases } from './support/retention.js';
+export {
+  cancelMyAccountDeletion,
+  deactivateMyAccount,
+  getMyAccountLifecycle,
+  processAccountDeletionRequest,
+  reactivateMyAccount,
+  requestMyAccountDeletion,
+  resumeAccountDeletions,
+} from './account/account-lifecycle.js';
 export {
   acceptHostParticipation,
   withdrawHostParticipation,
 } from './hosting/host-participation.js';
+export { saveOwnHostProfile } from './hosting/host-profile.js';
 export {
   archiveListing,
   pauseListing,
@@ -36,6 +60,8 @@ export {
   sendConversationMessage,
   listConversations,
   markConversationRead,
+  reactToConversationMessage,
+  deleteConversationMessage,
 } from './hosting/conversations.js';
 export {
   notifyHostingRequestCreated,
@@ -67,6 +93,10 @@ export {
   updateModerationCase,
 } from './trust-safety/reports.js';
 export {
+  listMyCommunityModerationDecisions,
+  moderateCommunityContent,
+} from './trust-safety/community-moderation.js';
+export {
   claimAppealForReview,
   decideModerationAppeal,
   getMyModerationAppeal,
@@ -77,8 +107,10 @@ export {
 } from './trust-safety/appeals.js';
 export {
   getMemberDiscoveryConsent,
+  getDiscoverableMemberProfile,
   searchDiscoverableMembers,
   setMemberDiscoveryConsent,
+  setMemberDiscoveryVisibility,
   syncMemberDiscoveryProjection,
   syncMemberDiscoveryRestrictions,
   syncMemberDiscoverySettings,
@@ -87,3 +119,24 @@ export {
   purgeExpiredTrustSafetyRecords,
   setModerationCaseLegalHold,
 } from './trust-safety/retention.js';
+export {
+  createCommunityPostDraft,
+  deleteCommunityPost,
+  getCommunityPost,
+  listMyCommunityPosts,
+  publishCommunityPost,
+  unpublishCommunityPost,
+  updateCommunityPostDraft,
+} from './community/posts.js';
+export {
+  createCommunityComment,
+  deleteCommunityComment,
+  getCommunityFeed,
+  getCommunityNotificationPreferences,
+  getCommunityPostEngagement,
+  listCommunityComments,
+  setCommunityFollow,
+  setCommunityNotificationPreferences,
+  setCommunityReaction,
+  updateCommunityComment,
+} from './community/engagement.js';

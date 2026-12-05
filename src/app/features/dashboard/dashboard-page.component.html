@@ -1,7 +1,14 @@
 <section class="dashboard">
   <div class="dashboard-content">
-    <p class="eyebrow">Your Openstay</p>
-    <h1>Welcome, {{ profile()?.displayName || 'traveller' }}.</h1>
+    <div class="dashboard-header">
+      <div>
+        <p class="eyebrow">Your Openstay</p>
+        <h1>Welcome, {{ profile()?.displayName || 'traveller' }}.</h1>
+      </div>
+      <button mat-stroked-button type="button" [disabled]="summaryLoading()" (click)="loadDashboard()">
+        {{ summaryLoading() ? 'Refreshing…' : 'Refresh summary' }}
+      </button>
+    </div>
     @if (profile(); as traveller) {
       @if (traveller.city) {
         <p class="home-base">Based in {{ traveller.city }}</p>
@@ -14,6 +21,17 @@
       <section class="dashboard-card" aria-labelledby="travel-heading">
         <h2 id="travel-heading">Your travels</h2>
         <p>Find a stay and keep track of your requests.</p>
+        @if (summary()?.travellerRequests; as travels) {
+          <ul class="summary-list" aria-label="Travel summary">
+            <li><strong>{{ travels.pendingCount }}</strong> pending requests</li>
+            <li><strong>{{ travels.activeNowCount + travels.upcomingCount }}</strong> active or upcoming stays</li>
+            @if (travels.actionNeededCompletionCount > 0) {
+              <li class="summary-highlight"><strong>{{ travels.actionNeededCompletionCount }}</strong> awaiting stay completion</li>
+            }
+          </ul>
+        } @else if (summaryLoading()) {
+          <p class="summary-note">Checking your travel requests…</p>
+        }
         <div class="actions">
           <a mat-flat-button routerLink="/explore">Explore Openstay</a>
           <a mat-stroked-button routerLink="/requests/mine">My requests and stays</a>
@@ -22,14 +40,54 @@
       <section class="dashboard-card" aria-labelledby="hosting-heading">
         <h2 id="hosting-heading">Hosting</h2>
         <p>Manage your hosting profile, listings and incoming requests.</p>
+        @if (summary(); as data) {
+          <ul class="summary-list" aria-label="Hosting summary">
+            <li>Status: <strong>{{ hostStatusLabel() }}</strong></li>
+            @if (hasStartedHosting() && data.listings; as listingCounts) {
+              <li>
+                Listings: <strong>{{ listingCounts.published }}</strong> published ·
+                <strong>{{ listingCounts.draft }}</strong> draft ·
+                <strong>{{ listingCounts.paused }}</strong> paused
+              </li>
+            }
+            @if (hasStartedHosting() && data.incomingRequests; as incoming) {
+              <li>
+                Incoming: <strong>{{ incoming.pendingCount }}</strong> pending ·
+                <strong>{{ incoming.activeNowCount + incoming.upcomingCount }}</strong> active or upcoming stays
+                @if (incoming.actionNeededCompletionCount > 0) {
+                  · <span class="summary-highlight">{{ incoming.actionNeededCompletionCount }} awaiting completion</span>
+                }
+              </li>
+            }
+          </ul>
+        } @else if (summaryLoading()) {
+          <p class="summary-note">Checking your hosting status…</p>
+        }
         <div class="actions">
-          <a mat-stroked-button routerLink="/hosting">Start hosting</a>
+          <a mat-stroked-button routerLink="/hosting">{{ hostPrimaryCtaLabel() }}</a>
+          @if (hasStartedHosting()) {
+            <a mat-stroked-button routerLink="/hosting/listings">Manage listings</a>
+          }
           <a mat-stroked-button routerLink="/requests/incoming">Incoming requests and stays</a>
         </div>
       </section>
       <section class="dashboard-card" aria-labelledby="connections-heading">
         <h2 id="connections-heading">Connections</h2>
         <p>Keep up with your conversations and updates.</p>
+        @if (summary(); as data) {
+          @if (data.unreadMessages !== null || data.unreadNotifications !== null) {
+            <ul class="summary-list" aria-label="Connections summary">
+              @if (data.unreadMessages !== null) {
+                <li><strong>{{ data.unreadMessages }}</strong> unread messages</li>
+              }
+              @if (data.unreadNotifications !== null) {
+                <li><strong>{{ data.unreadNotifications }}</strong> unread notifications</li>
+              }
+            </ul>
+          }
+        } @else if (summaryLoading()) {
+          <p class="summary-note">Checking messages and notifications…</p>
+        }
         <div class="actions">
           <a mat-stroked-button routerLink="/messages">Messages</a>
           <a mat-stroked-button routerLink="/notifications">Notifications</a>
@@ -39,9 +97,15 @@
         <h2 id="account-heading">Account</h2>
         <p>Manage your account, privacy and safety preferences.</p>
         <div class="actions">
+          <a mat-stroked-button routerLink="/account/privacy">Privacy and personal data</a>
+          <a mat-stroked-button routerLink="/account/lifecycle">Account status and deletion</a>
           <a mat-stroked-button routerLink="/account/blocked-users">Blocked users</a>
           <a mat-stroked-button routerLink="/account/appeals">Appeals</a>
           <a mat-stroked-button routerLink="/account/trust/report">Report a concern</a>
+          <a mat-stroked-button routerLink="/account/support">Contact support</a>
+          @if (supportStaff()) {
+            <a mat-stroked-button routerLink="/staff/support/cases">Support case workspace</a>
+          }
           <button mat-stroked-button type="button" (click)="logOut()">Sign out</button>
         </div>
       </section>
@@ -53,6 +117,11 @@
         </div>
       </section>
     </div>
+    @if (summary()?.warnings?.length) {
+      <p class="summary-warning" role="status">
+        Some live summary counts could not be loaded: {{ summary()!.warnings.join(' ') }}
+      </p>
+    }
     <section class="trust-panel" aria-labelledby="trust-availability-heading">
       <h2 id="trust-availability-heading">Trust and safety</h2>
       <h3>Identity verification</h3>

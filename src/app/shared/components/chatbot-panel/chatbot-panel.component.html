@@ -1,0 +1,268 @@
+<section
+  class="chatbot-shell"
+  [class.compact]="compact()"
+  aria-label="Openstay AI Guide"
+>
+  <header class="chatbot-header">
+    <div class="chatbot-title-group">
+      <div class="chatbot-badge" aria-hidden="true">
+        <mat-icon>voice_chat</mat-icon>
+      </div>
+      <div>
+        <h2 class="chatbot-title">Openstay Guide</h2>
+        <p class="chatbot-subtitle">{{ chat.activeRole().description }}</p>
+      </div>
+    </div>
+    <div class="chatbot-header-actions">
+      <button
+        mat-stroked-button
+        type="button"
+        class="header-action-btn"
+        [disabled]="chat.messages().length === 0 || chat.isSending()"
+        (click)="clearChat()"
+      >
+        <mat-icon>refresh</mat-icon>
+        <span>New chat</span>
+      </button>
+      @if (showExpandLink()) {
+        <a
+          mat-icon-button
+          routerLink="/assistant"
+          aria-label="Open full Openstay Guide page"
+          (click)="closeRequested.emit()"
+        >
+          <mat-icon>open_in_new</mat-icon>
+        </a>
+      }
+      @if (compact()) {
+        <button
+          mat-icon-button
+          type="button"
+          aria-label="Close Openstay Guide"
+          (click)="closeRequested.emit()"
+        >
+          <mat-icon>close</mat-icon>
+        </button>
+      }
+    </div>
+  </header>
+
+  <div class="role-switcher" role="group" aria-label="Assistant role">
+    @for (role of chat.roles; track role.id) {
+      <button
+        type="button"
+        class="role-tab"
+        [class.active]="chat.activeRoleId() === role.id"
+        [attr.aria-pressed]="chat.activeRoleId() === role.id"
+        (click)="selectRole(role.id)"
+      >
+        <span class="role-name">{{ role.name }}</span>
+        <span class="role-badge">{{ role.badge }}</span>
+      </button>
+    }
+  </div>
+
+  <div
+    #threadScroll
+    class="message-thread"
+    role="log"
+    aria-live="polite"
+    aria-label="Conversation history"
+    tabindex="0"
+    data-testid="chat-thread"
+  >
+    @if (chat.messages().length === 0 && !chat.isSending()) {
+      <div class="empty-thread">
+        <p class="empty-eyebrow">{{ chat.activeRole().name }}</p>
+        <p class="empty-copy">
+          Ask a question or pick a starter below. Conversation history stays
+          active while you switch pages.
+        </p>
+        <div class="starter-list">
+          @for (starter of chat.activeRole().starterPrompts; track starter) {
+            <button
+              type="button"
+              class="starter-chip"
+              (click)="useStarterPrompt(starter)"
+            >
+              <mat-icon>arrow_forward</mat-icon>
+              <span>{{ starter }}</span>
+            </button>
+          }
+        </div>
+      </div>
+    } @else {
+      @for (msg of chat.messages(); track msg.id) {
+        <article
+          class="message-row"
+          [class.user]="msg.role === 'user'"
+          [class.model]="msg.role === 'model'"
+          [class.highlighted]="highlightedMessageId() === msg.id"
+          [attr.data-chat-message-id]="msg.id"
+        >
+          <div class="message-meta">
+            <span class="message-author">
+              {{ msg.role === 'user' ? 'You' : chat.activeRole().name }}
+            </span>
+            <time class="message-time" [attr.datetime]="msg.createdAt">
+              {{ msg.createdAt | date: 'shortTime' }}
+            </time>
+          </div>
+          <div class="message-bubble">
+            @if (msg.replyTo; as quote) {
+              <button
+                type="button"
+                class="chat-reply-quote"
+                (click)="scrollToMessage(quote.messageId)"
+                [attr.aria-label]="'Jump to replied message from ' + quote.authorLabel"
+              >
+                <span class="chat-reply-author">{{ quote.authorLabel }}</span>
+                <span class="chat-reply-text">{{ quote.text }}</span>
+              </button>
+            }
+            <span>{{ msg.text }}</span>
+          </div>
+
+          @let summaries = reactionSummaries(msg);
+          @if (summaries.length > 0) {
+            <div class="chat-reaction-strip" aria-label="Message reactions">
+              @for (reaction of summaries; track reaction.emoji) {
+                <button
+                  type="button"
+                  class="chat-reaction-chip"
+                  [class.mine]="reaction.reactedByMe"
+                  [attr.aria-pressed]="reaction.reactedByMe"
+                  [attr.aria-label]="'Toggle ' + reaction.emoji + ' reaction (' + reaction.count + ')'"
+                  (click)="reactToMessage(msg.id, reaction.emoji)"
+                >
+                  <span>{{ reaction.emoji }}</span>
+                  <span class="chat-reaction-count">{{ reaction.count }}</span>
+                </button>
+              }
+            </div>
+          }
+
+          <div class="chat-message-actions">
+            <button
+              type="button"
+              class="chat-action-btn"
+              [attr.aria-expanded]="reactionPickerMessageId() === msg.id"
+              aria-label="React to message"
+              (click)="toggleReactionPicker(msg.id)"
+            >
+              <mat-icon aria-hidden="true">add_reaction</mat-icon>
+              <span>React</span>
+            </button>
+            <button
+              type="button"
+              class="chat-action-btn"
+              aria-label="Reply to message"
+              (click)="startReply(msg)"
+            >
+              <mat-icon aria-hidden="true">reply</mat-icon>
+              <span>Reply</span>
+            </button>
+            @if (confirmDeleteMessageId() === msg.id) {
+              <button
+                type="button"
+                class="chat-action-btn danger"
+                (click)="confirmDelete(msg.id)"
+              >
+                <mat-icon aria-hidden="true">delete</mat-icon>
+                <span>Confirm delete</span>
+              </button>
+              <button
+                type="button"
+                class="chat-action-btn"
+                (click)="cancelDelete()"
+              >
+                <span>Cancel</span>
+              </button>
+            } @else {
+              <button
+                type="button"
+                class="chat-action-btn"
+                aria-label="Delete message"
+                (click)="requestDelete(msg.id)"
+              >
+                <mat-icon aria-hidden="true">delete_outline</mat-icon>
+                <span>Delete</span>
+              </button>
+            }
+          </div>
+
+          @if (reactionPickerMessageId() === msg.id) {
+            <div class="chat-reaction-picker" role="toolbar" aria-label="Choose a reaction">
+              @for (emoji of allowedEmojis; track emoji) {
+                <button
+                  type="button"
+                  class="chat-emoji-option"
+                  [attr.aria-label]="'React with ' + emoji"
+                  (click)="reactToMessage(msg.id, emoji)"
+                >
+                  {{ emoji }}
+                </button>
+              }
+            </div>
+          }
+        </article>
+      }
+    }
+
+    @if (chat.isSending()) {
+      <div class="message-row model typing-row" role="status">
+        <div class="message-meta">
+          <span class="message-author">{{ chat.activeRole().name }}</span>
+        </div>
+        <div class="message-bubble typing-bubble">Thinking…</div>
+      </div>
+    }
+  </div>
+
+  @if (chat.errorMessage()) {
+    <p class="chat-error" role="alert">{{ chat.errorMessage() }}</p>
+  }
+
+  @if (replyingTo(); as target) {
+    <div class="chat-reply-banner" role="status">
+      <div class="chat-reply-banner-body">
+        <span class="chat-reply-banner-label">
+          Replying to {{ target.role === 'user' ? 'You' : chat.activeRole().name }}
+        </span>
+        <p class="chat-reply-banner-text">{{ previewSnippet(target.text) }}</p>
+      </div>
+      <button
+        type="button"
+        class="chat-reply-cancel"
+        aria-label="Cancel reply"
+        (click)="cancelReply()"
+      >
+        <mat-icon aria-hidden="true">close</mat-icon>
+      </button>
+    </div>
+  }
+
+  <form class="chat-composer" [formGroup]="chatForm" (ngSubmit)="submitMessage()" novalidate>
+    <label class="visually-hidden" [attr.for]="compact() ? 'drawer-chat-input' : 'page-chat-input'">
+      Message {{ chat.activeRole().name }}
+    </label>
+    <textarea
+      #promptInput
+      [id]="compact() ? 'drawer-chat-input' : 'page-chat-input'"
+      rows="2"
+      [maxlength]="maxLength"
+      formControlName="prompt"
+      [placeholder]="'Ask ' + chat.activeRole().name + '…'"
+      (keydown)="handleKeydown($event)"
+    ></textarea>
+    <button
+      mat-flat-button
+      type="submit"
+      class="send-btn"
+      [disabled]="chat.isSending() || promptControl.invalid"
+    >
+      <mat-icon>send</mat-icon>
+      <span>{{ replyingTo() ? 'Reply' : 'Send' }}</span>
+    </button>
+  </form>
+</section>

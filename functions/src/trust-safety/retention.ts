@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { Timestamp } from 'firebase-admin/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { getTargetFirestore } from '../firestore-db.js';
 import { assertStaffPermission, TRUST_SAFETY_POLICY } from './policy.js';
 
 const retentionCallableOptions = {
@@ -21,15 +22,20 @@ const retainedCollections = [
   'auditLogs',
   'staffRoleOperations',
   'legalHoldOperations',
+  'communityPostOperations',
+  'communityEngagementOperations',
+  'communityModerationOperations',
+  'communityModerationEvidence',
+  'communityRateLimits',
 ] as const;
 
 export const setModerationCaseLegalHold = onCall(retentionCallableOptions, (request) =>
-  updateCaseLegalHold(request, getFirestore()));
+  updateCaseLegalHold(request, getTargetFirestore()));
 
 export const purgeExpiredTrustSafetyRecords = onSchedule(
   { schedule: 'every 24 hours', timeZone: 'UTC', region: 'us-central1' },
   async () => {
-    await purgeExpiredRecords(getFirestore());
+    await purgeExpiredRecords(getTargetFirestore());
   },
 );
 
@@ -65,6 +71,12 @@ function reporterUids(data: FirebaseFirestore.DocumentData): string[] {
     : typeof data['reporterUid'] === 'string'
       ? [data['reporterUid']]
       : [];
+}
+
+function appealIsResolved(data: FirebaseFirestore.DocumentData): boolean {
+  return data['status'] === 'decided'
+    && ['upheld', 'overturned', 'modified'].includes(String(data['outcome']))
+    && data['decidedAt'] instanceof Timestamp;
 }
 
 export async function updateCaseLegalHold(
@@ -155,32 +167,50 @@ export async function purgeExpiredRecords(
 ): Promise<{ deletedCount: number }> {
   let deletedCount = 0;
   for (const collectionName of retainedCollections) {
-    const expired = await db.collection(collectionName)
-      .where('retentionAt', '<=', now)
-      .orderBy('retentionAt', 'asc')
-      .limit(purgeLimit)
-      .get();
-    for (const document of expired.docs) {
-      if (await purgeRetainedDocument(db, document.ref, now)) deletedCount++;
+    let cursor: FirebaseFirestore.DocumentSnapshot | undefined;
+    while (true) {
+      let query = db.collection(collectionName)
+        .where('retentionAt', '<=', now)
+        .orderBy('retentionAt', 'asc')
+        .limit(purgeLimit);
+      if (cursor) query = query.startAfter(cursor);
+      const expired = await query.get();
+      if (expired.empty) break;
+      for (const document of expired.docs) {
+        if (await purgeRetainedDocument(db, document.ref, now)) deletedCount++;
+      }
+      cursor = expired.docs[expired.docs.length - 1];
     }
   }
 
-  const expiredRestrictions = await db.collectionGroup('items')
-    .where('retentionAt', '<=', now)
-    .orderBy('retentionAt', 'asc')
-    .limit(purgeLimit)
-    .get();
-  for (const document of expiredRestrictions.docs) {
-    if (await purgeRetainedDocument(db, document.ref, now)) deletedCount++;
+  let restrictionCursor: FirebaseFirestore.DocumentSnapshot | undefined;
+  while (true) {
+    let query = db.collectionGroup('items')
+      .where('retentionAt', '<=', now)
+      .orderBy('retentionAt', 'asc')
+      .limit(purgeLimit);
+    if (restrictionCursor) query = query.startAfter(restrictionCursor);
+    const expiredRestrictions = await query.get();
+    if (expiredRestrictions.empty) break;
+    for (const document of expiredRestrictions.docs) {
+      if (await purgeRetainedDocument(db, document.ref, now)) deletedCount++;
+    }
+    restrictionCursor = expiredRestrictions.docs[expiredRestrictions.docs.length - 1];
   }
 
-  const expiredCases = await db.collection('moderationCases')
-    .where('retentionAt', '<=', now)
-    .orderBy('retentionAt', 'asc')
-    .limit(purgeLimit)
-    .get();
-  for (const document of expiredCases.docs) {
-    if (await purgeCaseShell(db, document.ref, now)) deletedCount++;
+  let caseCursor: FirebaseFirestore.DocumentSnapshot | undefined;
+  while (true) {
+    let query = db.collection('moderationCases')
+      .where('retentionAt', '<=', now)
+      .orderBy('retentionAt', 'asc')
+      .limit(purgeLimit);
+    if (caseCursor) query = query.startAfter(caseCursor);
+    const expiredCases = await query.get();
+    if (expiredCases.empty) break;
+    for (const document of expiredCases.docs) {
+      if (await purgeCaseShell(db, document.ref, now)) deletedCount++;
+    }
+    caseCursor = expiredCases.docs[expiredCases.docs.length - 1];
   }
   return { deletedCount };
 }
@@ -195,26 +225,116 @@ async function purgeRetainedDocument(
     const data = snapshot.data();
     if (!data || !(data['retentionAt'] instanceof Timestamp)
         || data['retentionAt'].toMillis() > now.toMillis()
-        || data['legalHold'] === true) return false;
+        || (data['legalHold'] !== undefined && data['legalHold'] !== false)) return false;
     const caseId = data['caseId'];
-    let caseRef: FirebaseFirestore.DocumentReference | null = null;
+    let caseData: FirebaseFirestore.DocumentData | undefined;
     if (typeof caseId === 'string') {
       if (!idPattern.test(caseId)) return false;
-      caseRef = db.doc(`moderationCases/${caseId}`);
-      const caseSnapshot = await transaction.get(caseRef);
-      if (!caseSnapshot.exists || caseSnapshot.data()?.['legalHold'] === true) return false;
-      if (documentRef.parent.id === 'appeals'
-          && ['submitted', 'under_review'].includes(String(data['status']))) return false;
+      const caseSnapshot = await transaction.get(db.doc(`moderationCases/${caseId}`));
+      caseData = caseSnapshot.data();
+      if (!caseData
+          || (caseData['legalHold'] !== undefined && caseData['legalHold'] !== false)) return false;
+    } else if (documentRef.parent.id === 'appeals'
+        || documentRef.parent.id === 'communityModerationEvidence') {
+      return false;
     }
 
     let reporterStatus: FirebaseFirestore.DocumentSnapshot | null = null;
     let appealEvents: FirebaseFirestore.QuerySnapshot | null = null;
+    let activeContentAppeal: FirebaseFirestore.QuerySnapshot | null = null;
+    let removedContentRef: FirebaseFirestore.DocumentReference | null = null;
+    let removedContent: FirebaseFirestore.DocumentSnapshot | null = null;
+    let retentionAuditRef: FirebaseFirestore.DocumentReference | null = null;
+    let retentionAudit: FirebaseFirestore.DocumentSnapshot | null = null;
+    let eraseRemovedContent = false;
     if (documentRef.parent.id === 'reports') {
       reporterStatus = await transaction.get(db.doc(`reportStatuses/${documentRef.id}`));
     }
     if (documentRef.parent.id === 'appeals') {
+      if (!appealIsResolved(data)) return false;
       appealEvents = await transaction.get(documentRef.collection('events').limit(451));
       if (appealEvents.size > 450) return false;
+    }
+    if (documentRef.parent.id === 'communityModerationEvidence') {
+      if (typeof data['evidenceId'] !== 'string'
+          || !idPattern.test(data['evidenceId'])
+          || data['evidenceId'] !== documentRef.id
+          || data['targetUid'] !== caseData?.['targetUid']
+          || data['targetType'] !== caseData?.['targetType']
+          || data['targetId'] !== caseData?.['targetId']) return false;
+      activeContentAppeal = await transaction.get(db.collection('appeals')
+        .where('decisionActionId', '==', data['evidenceId'])
+        .limit(51));
+      if (activeContentAppeal.size > 50
+          || activeContentAppeal.docs.some((appeal) => {
+            const appealData = appeal.data();
+            return !appealIsResolved(appealData)
+              || appealData['caseId'] !== data['caseId']
+              || appealData['targetUid'] !== data['targetUid'];
+          })) return false;
+      const targetType = data['targetType'];
+      const targetId = data['targetId'];
+      if (targetType === 'communityPost' && typeof targetId === 'string'
+          && idPattern.test(targetId)) {
+        removedContentRef = db.doc(`communityPosts/${targetId}`);
+      } else if (targetType === 'communityComment' && typeof targetId === 'string') {
+        const [postId, commentId, extra] = targetId.split('/');
+        if (extra === undefined && idPattern.test(postId ?? '')
+            && idPattern.test(commentId ?? '')) {
+          removedContentRef = db.doc(`communityPosts/${postId}/comments/${commentId}`);
+        }
+      }
+      if (!removedContentRef) return false;
+      removedContent = await transaction.get(removedContentRef);
+      if (removedContent.exists
+          && removedContent.data()?.['authorUid'] !== data['targetUid']) return false;
+      retentionAuditRef = db.doc(
+        `auditLogs/${digest(`community-retention-purge\0${data['evidenceId']}`)}`,
+      );
+      retentionAudit = await transaction.get(retentionAuditRef);
+    }
+    if (documentRef.parent.id === 'moderationActions') {
+      const linkedAppeal = await transaction.get(db.collection('appeals')
+        .where('decisionActionId', '==', documentRef.id)
+        .limit(51));
+      if (linkedAppeal.size > 50
+          || linkedAppeal.docs.some((appeal) => !appealIsResolved(appeal.data()))) return false;
+    }
+    if (documentRef.parent.id === 'communityModerationEvidence') {
+      const content = removedContent?.data();
+      eraseRemovedContent = content?.['status'] === 'moderation_removed'
+        && content['moderationDecisionId'] === data['evidenceId'];
+      if (eraseRemovedContent) {
+        if (!removedContentRef) return false;
+        transaction.update(removedContentRef, {
+          body: '',
+          status: 'deleted',
+          ...(data['targetType'] === 'communityPost' ? {
+            audience: 'private',
+            publishedAt: null,
+            audienceConsentAt: null,
+            audienceConsentVersion: null,
+          } : {}),
+          moderationDecisionId: null,
+          updatedAt: now,
+        });
+      }
+      if (!retentionAuditRef || !retentionAudit) return false;
+      if (!retentionAudit.exists) {
+        transaction.create(retentionAuditRef, {
+          auditId: retentionAuditRef.id,
+          actorUid: 'system:trust-safety-retention',
+          targetUid: data['targetUid'],
+          caseId: data['caseId'],
+          action: eraseRemovedContent
+            ? 'community_content_permanently_deleted'
+            : 'community_moderation_evidence_purged',
+          reason: 'The 180-day retention period elapsed with no legal hold or unresolved appeal.',
+          outcome: eraseRemovedContent ? 'content_erased' : 'evidence_purged',
+          createdAt: now,
+          retentionAt: null,
+        });
+      }
     }
     if (reporterStatus?.exists) transaction.delete(reporterStatus.ref);
     for (const event of appealEvents?.docs ?? []) transaction.delete(event.ref);
@@ -233,7 +353,7 @@ async function purgeCaseShell(
     const caseData = caseSnapshot.data();
     if (!caseData || !(caseData['retentionAt'] instanceof Timestamp)
         || caseData['retentionAt'].toMillis() > now.toMillis()
-        || caseData['legalHold'] === true) return false;
+        || (caseData['legalHold'] !== undefined && caseData['legalHold'] !== false)) return false;
     const caseId = caseRef.id;
     const related = await Promise.all([
       ...retainedCollections.map((collectionName) =>
@@ -245,7 +365,8 @@ async function purgeCaseShell(
       transaction.get(caseRef.collection('notes').limit(451)),
       transaction.get(caseRef.collection('legalHoldEvents').limit(451)),
     ]);
-    if (notes.size > 450 || holdEvents.size > 450) return false;
+    if (notes.size > 450 || holdEvents.size > 450
+        || notes.size + holdEvents.size > 450) return false;
     if (holdEvents.docs.some((event) =>
       !(event.data()['retentionAt'] instanceof Timestamp)
       || (event.data()['retentionAt'] as Timestamp).toMillis() > now.toMillis(),

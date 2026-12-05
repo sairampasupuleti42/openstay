@@ -7,6 +7,7 @@ import { RealtimeMessagePage } from '../core/models/conversation.model';
 import { ConversationService } from '../core/services/conversation.service';
 import { BlockService } from '../core/services/block.service';
 import { NotificationService } from '../core/services/notification.service';
+import { CommunityService } from '../core/services/community.service';
 import { BrowserNotificationService } from '../core/services/browser-notification.service';
 import { ConversationDetailPageComponent } from './messages/conversation-detail-page.component';
 import { ConversationListPageComponent } from './messages/conversation-list-page.component';
@@ -19,6 +20,8 @@ describe('M4.3 messaging and notification pages', () => {
   const listConversations = vi.fn();
   const openConversation = vi.fn();
   const sendMessage = vi.fn();
+  const toggleReaction = vi.fn();
+  const deleteMessage = vi.fn();
   const blockUser = vi.fn();
   const markConversationRead = vi.fn();
   const watchMessages = vi.fn();
@@ -27,6 +30,8 @@ describe('M4.3 messaging and notification pages', () => {
   const watchUnreadCount = vi.fn();
   const markNotificationRead = vi.fn();
   const markAllNotificationsRead = vi.fn();
+  const loadCommunityPreferences = vi.fn();
+  const saveCommunityPreferences = vi.fn();
   const route = { snapshot: { paramMap: { get: () => requestId } } };
 
   beforeEach(async () => {
@@ -51,9 +56,23 @@ describe('M4.3 messaging and notification pages', () => {
       viewerHasBlockedOther: false,
     });
     sendMessage.mockResolvedValue({ messageId: 'message-1' });
+    toggleReaction.mockResolvedValue({
+      conversationId: requestId,
+      messageId: 'message-1',
+      reactions: { '👍': ['traveller-1'] },
+    });
+    deleteMessage.mockResolvedValue({
+      deleted: true,
+      conversationId: requestId,
+      messageId: 'message-2',
+    });
     blockUser.mockResolvedValue(undefined);
     markConversationRead.mockResolvedValue(undefined);
     markNotificationRead.mockResolvedValue(undefined);
+    loadCommunityPreferences.mockResolvedValue({
+      followers: false, likes: false, comments: false,
+    });
+    saveCommunityPreferences.mockImplementation(async (preferences) => preferences);
     watchMessages.mockImplementation((_id, next) => {
       next({
         items: [{
@@ -111,6 +130,8 @@ describe('M4.3 messaging and notification pages', () => {
             list: listConversations,
             open: openConversation,
             send: sendMessage,
+            toggleReaction,
+            deleteMessage,
             markRead: markConversationRead,
             watchMessages,
             loadOlder: loadOlderMessages,
@@ -131,6 +152,14 @@ describe('M4.3 messaging and notification pages', () => {
             watchUnreadCount,
             markRead: markNotificationRead,
             markAllRead: markAllNotificationsRead,
+            errorMessage: (error: unknown) => error instanceof Error ? error.message : 'Error',
+          },
+        },
+        {
+          provide: CommunityService,
+          useValue: {
+            notificationPreferences: loadCommunityPreferences,
+            updateNotificationPreferences: saveCommunityPreferences,
             errorMessage: (error: unknown) => error instanceof Error ? error.message : 'Error',
           },
         },
@@ -205,6 +234,29 @@ describe('M4.3 messaging and notification pages', () => {
     fixture.destroy();
   });
 
+  it.each([
+    ['community_content_moderated', '/account/appeals'],
+    ['community_appeal_submitted', '/account/appeals'],
+    ['community_appeal_decided', '/account/appeals'],
+    ['community_appeal_assigned', '/staff/trust/appeals'],
+  ] as const)('routes %s to its private Appeals destination', async (type, destination) => {
+    const fixture = TestBed.createComponent(NotificationListPageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    await fixture.componentInstance.open({
+      notificationId: 'd'.repeat(64),
+      recipientUid: 'traveller-1',
+      type,
+      title: 'Private trust notice',
+      message: 'Review the private Appeals page.',
+      createdAt: stamp,
+      read: false,
+    });
+    expect(navigate).toHaveBeenCalledWith(destination);
+    fixture.destroy();
+  });
+
   it('keeps loaded notifications live when a notification is removed', async () => {
     const cursor = {} as QueryDocumentSnapshot<DocumentData>;
     let emitPage: (page: { items: never[]; cursor: QueryDocumentSnapshot<DocumentData>; hasOlder: boolean }) => void =
@@ -222,6 +274,29 @@ describe('M4.3 messaging and notification pages', () => {
     );
     emitPage({ items: [], cursor, hasOlder: false });
     expect(fixture.componentInstance.items()).toEqual([]);
+    fixture.destroy();
+  });
+
+  it('loads engagement preferences as off and saves only the member-selected categories', async () => {
+    const fixture = TestBed.createComponent(NotificationListPageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const inputs = [...fixture.nativeElement.querySelectorAll('.preferences input')] as HTMLInputElement[];
+    expect(inputs).toHaveLength(3);
+    expect(inputs.every((input) => !input.checked)).toBe(true);
+    inputs[1].click();
+    fixture.detectChanges();
+    await fixture.componentInstance.saveEngagementPreferences();
+    fixture.detectChanges();
+
+    expect(loadCommunityPreferences).toHaveBeenCalledOnce();
+    expect(saveCommunityPreferences).toHaveBeenCalledWith({
+      followers: false, likes: true, comments: false,
+    });
+    expect(fixture.nativeElement.textContent)
+      .toContain('Community notification preferences saved.');
     fixture.destroy();
   });
 
@@ -275,6 +350,76 @@ describe('M4.3 messaging and notification pages', () => {
     expect(fixture.nativeElement.textContent).not.toContain('Send message');
     expect(fixture.nativeElement.textContent).toContain('Coordinate your arrival here.');
     confirm.mockRestore();
+    fixture.destroy();
+  });
+
+  it('supports reactions, reply-to-message quoting, and author-only message deletion', async () => {
+    watchMessages.mockImplementationOnce((_id, next) => {
+      next({
+        items: [
+          {
+            id: 'message-1',
+            conversationId: requestId,
+            senderUid: 'host-1',
+            text: 'Welcome to the sunlit garden room.',
+            createdAt: stamp,
+          },
+          {
+            id: 'message-2',
+            conversationId: requestId,
+            senderUid: 'traveller-1',
+            text: 'Excited to arrive at 3pm!',
+            createdAt: Timestamp.fromDate(new Date('2030-01-10T12:05:00.000Z')),
+            replyTo: {
+              messageId: 'message-1',
+              senderUid: 'host-1',
+              text: 'Welcome to the sunlit garden room.',
+            },
+            reactions: { '❤️': ['host-1'] },
+          },
+        ],
+        cursor: null,
+        hasOlder: false,
+      });
+      return () => undefined;
+    });
+
+    const fixture = TestBed.createComponent(ConversationDetailPageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    const [hostMsg, ownMsg] = component.messages();
+
+    await component.toggleReaction(hostMsg, '👍');
+    fixture.detectChanges();
+    expect(toggleReaction).toHaveBeenCalledWith(requestId, 'message-1', '👍');
+    expect(fixture.nativeElement.textContent).toContain('👍');
+
+    component.startReply(hostMsg);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Replying to Host');
+    component.updateText('Thank you for welcoming me!');
+    await component.send();
+    expect(sendMessage).toHaveBeenCalledWith(
+      requestId,
+      'Thank you for welcoming me!',
+      expect.any(String),
+      'message-1',
+    );
+    expect(component.replyingTo()).toBeNull();
+
+    const deleteButtons = Array.from(
+      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).filter((btn) => btn.textContent?.includes('Delete'));
+    expect(deleteButtons.length).toBe(1);
+
+    component.requestDelete(ownMsg);
+    await component.confirmDelete(ownMsg);
+    fixture.detectChanges();
+    expect(deleteMessage).toHaveBeenCalledWith(requestId, 'message-2');
+    expect(fixture.nativeElement.textContent).toContain('This message was deleted.');
     fixture.destroy();
   });
 });

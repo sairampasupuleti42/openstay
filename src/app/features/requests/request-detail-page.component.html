@@ -8,7 +8,12 @@
       <button mat-button type="button" (click)="load()">Try again</button>
     } @else if (details(); as request) {
       <h1>Hosting request</h1>
-      <p>Status: {{ request.status === 'accepted' ? 'Confirmed stay' : request.status }}</p>
+      <p>
+        Status: {{ request.status === 'accepted' ? 'Confirmed stay' : request.status }}
+        @if (isActiveStayNow()) {
+          · <span class="badge-inline">Active now</span>
+        }
+      </p>
       <h2>{{ request.listingTitle || 'Listing' }}</h2>
       @if (request.viewerIsHost) {
         <a mat-stroked-button [routerLink]="['/hosting/listings', request.listingId]">View your listing</a>
@@ -42,6 +47,8 @@
               <button mat-flat-button type="button" [disabled]="completionActing()" (click)="initiateCompletion()">
                 {{ completionActing() ? 'Saving…' : 'Confirm stay completed' }}
               </button>
+            } @else if (isCheckoutToday()) {
+              <p>Scheduled checkout is today. Completion confirmation opens tomorrow after the checkout date passes.</p>
             } @else {
               <p>Completion confirmation becomes available after the scheduled checkout date has passed.</p>
             }
@@ -97,7 +104,7 @@
         </section>
       }
       @if (request.otherParticipantReviewStats; as stats) {
-        <p>Openstay rating: {{ stats.averageRating }} / 5 ({{ stats.reviewCount }} reviews)</p>
+        <app-completed-stay-credibility [summary]="stats" />
       }
       @if (request.otherParticipantReviews.length > 0) {
         <section aria-labelledby="participant-reviews-heading">
@@ -129,6 +136,7 @@
       <h2>Introduction</h2>
       <p class="message">{{ request.introductoryMessage }}</p>
       <a mat-button routerLink="/account/trust/report" [queryParams]="{ targetType: 'hostingRequest', targetId: request.requestId }">Report a concern</a>
+      <button mat-button type="button" [disabled]="loading()" (click)="load()">Refresh status</button>
       <a mat-button routerLink="/requests/mine">My requests</a>
       <a mat-button routerLink="/requests/incoming">Incoming requests</a>
     }

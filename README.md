@@ -48,8 +48,12 @@ that mutual confirmation.
 
 See [listing and request architecture](docs/listings-and-hosting-requests-architecture.md)
 for the implemented behavior, callable contracts, privacy boundaries, and
-limitations. Photo uploads and the authorized staff moderation, investigation,
-appeal, and report-resolution workflows remain unimplemented.
+limitations, and [M5.10 host–traveler experience integration](docs/m5.10-host-traveler-experience-integration.md)
+for host profile editing and visibility controls, listing lifecycle UI integration,
+authoritative dashboard summaries, unread notification indicators, cache bypass
+for request detail reloads, and stale-async concurrency protections. Photo uploads
+and the authorized staff moderation, investigation, appeal, and report-resolution
+workflows remain unimplemented.
 
 ### Prerequisites
 
@@ -62,7 +66,14 @@ appeal, and report-resolution workflows remain unimplemented.
 ```bash
 npm install
 npm --prefix functions install
+cp .env.example .env
 ```
+
+Fill `.env` with the Firebase web app configuration, Firestore database ID,
+and reCAPTCHA Enterprise site key. `FIREBASE_MEASUREMENT_ID` is optional.
+The npm build, test, typecheck, and serve commands generate an ignored Angular
+configuration file from `.env` or process environment variables; environment
+variables take precedence. Missing required values fail the command.
 
 In one terminal, run the Angular development server:
 
@@ -77,10 +88,9 @@ all configured emulators:
 npm run emulators
 ```
 
-The checked-in `.firebaserc` keeps `demo-openstay` as the local default, and the
-emulator script explicitly uses that demo ID so it cannot access production
-Firebase resources. The `development` alias points to the `open-stay` Firebase
-project.
+The emulator script explicitly uses `demo-openstay` so it cannot access
+production Firebase resources. The `.firebaserc` aliases point to the
+`open-stay` Firebase project.
 
 For isolated local demo data, run `npm run seed:demo` with the Auth and
 Firestore emulator ports free. It creates five fictional accounts, listings,
@@ -96,27 +106,25 @@ must never be used in a live project. Internal lifecycle collections and
 subcollections are generated as needed, not forced to five records each.
 
 The `open-stay` project has a registered Web App and a Cloud Firestore database
-in `asia-south1`. The verified Web App configuration is in
-`src/environments/environment.ts`. Its Firebase values, including the API key,
-are public client identifiers, not service-account credentials. Never commit
-service-account private keys or other secrets.
+in `asia-south1`. Firebase web configuration and the reCAPTCHA site key are
+embedded in the browser build and are public client identifiers even when
+provided through environment variables. Protect the project with Firebase
+security rules, App Check and API restrictions; never put service-account
+private keys or other secrets in client configuration.
 
-The non-emulator configuration includes an App Check reCAPTCHA site key, but
-callable App Check enforcement is temporarily disabled in
-`functions/src/app-check.ts`. Authentication, authorization, and validation
-still apply; requests no longer need a valid App Check token, increasing abuse
-risk. The client continues to initialize App Check for other Firebase services;
-their console-side enforcement is separate. To restore callable enforcement,
-set the shared option to `process.env['FUNCTIONS_EMULATOR'] !== 'true'`, verify
-the provider and authorized domains, update the wrapper tests, and deploy the
-Functions through the approved process. Disabling App Check does not establish
-that it caused a particular 401. Consent changes, including withdrawals,
+Callable Functions enforce App Check outside the Functions emulator; local
+emulator calls are exempt so the emulator suite does not require production
+tokens. The client initializes App Check in configured non-emulator
+environments, but provider readiness, authorized domains, and Firebase
+console-side enforcement for Firestore and Storage have not been verified.
+Confirm those controls and the authorized deployment configuration before any
+future deployment. Consent changes, including withdrawals,
 are limited to ten events per account in any rolling hour; idempotent retries
 do not consume quota. Withdrawal can be delayed until a slot opens.
 Monitor abuse and establish additional controls before public launch. Analytics
-is not initialized until an appropriate consent flow is in
-place. Production deployment remains subject to the launch prerequisites below
-and in the M3.3 implementation record.
+is not initialized until an appropriate consent flow is in place. Production
+deployment remains subject to the launch prerequisites below and in the M3.3
+implementation record.
 
 ### Outstanding M3 and deployment work
 
@@ -175,6 +183,13 @@ an Actions secret named
 JSON for the `open-stay` project. The legacy name `FIREBASE_SERVICE_ACCOUNT`
 is also accepted. Do not commit the JSON key or expose it in logs. Without
 either secret, the workflow stops at its credential check and does not deploy.
+Configure GitHub Actions repository or protected `production` environment
+variables for
+`FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_PROJECT_ID`,
+`FIREBASE_FIRESTORE_DATABASE_ID`, `FIREBASE_STORAGE_BUCKET`,
+`FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_APP_ID`, and `APP_CHECK_SITE_KEY`.
+`FIREBASE_MEASUREMENT_ID` is optional. The project ID must be `open-stay`.
+CI uses non-production placeholder values and does not require these variables.
 
 ### Verify
 
@@ -182,6 +197,8 @@ either secret, the workflow stops at its credential check and does not deploy.
 npm run build
 npm test -- --watch=false
 npm run test:rules
+npm run test:storage
+npm run test:config
 npm run test:hosting
 npm --prefix functions run build
 ```
@@ -351,6 +368,14 @@ scope and launch decisions remain subject to product, safety, and legal review.
 | 4 - Bookings and communication | Booking lifecycle, messaging, and notifications. | Deliver conflict-safe booking decisions and essential in-app/email notifications. Direct messaging is gated on approved safety, moderation, and abuse-handling plans; it is not part of the initial MVP. |
 | 5 - Community | Stories, posts, followers, and travel experiences. | Define and deliver community features only after separate product approval, including visibility, moderation, reporting, and retention requirements. |
 | 6 - Trust, dashboards, and launch | Verification, reviews, admin, testing, and deployment. | Complete launch testing, production deployment, and operational readiness. Provide the minimal safety-report/admin workflow before public launch; expand dashboards and admin tools as approved. Reviews require an eligible completed-stay workflow. Identity verification requires an approved provider, consent, legal basis, and retention policy; do not collect identity documents before then. |
+
+### M5.11 platform reliability progress
+
+M5.11 adds focused client-side cache invalidation, authoritative owner-listing
+reads, and clearer pending-request lookup recovery. The shared-device session
+policy and two Low findings remain deferred as documented in
+[M5.11](docs/m5.11-platform-reliability-member-experience.md). This progress
+does not mark M5.10 release-complete or clear its release gates.
 
 ### MVP and phase gates
 

@@ -32,7 +32,8 @@ export type ReportTargetType =
   | 'listing'
   | 'hostingRequest'
   | 'conversationMessage'
-  | 'stayReview';
+  | 'stayReview'
+  | 'communityPost';
 
 export type ReportStatus = 'submitted';
 

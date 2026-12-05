@@ -1,0 +1,62 @@
+<main class="page">
+  <section class="profile-card" aria-labelledby="profile-heading">
+    <a class="back-link" routerLink="/community">Back to member discovery</a>
+    <p class="eyebrow">Openstay community</p>
+    <h1 #profileHeading id="profile-heading" tabindex="-1">Member profile</h1>
+    @if (loading()) {
+      <p class="state" role="status" aria-live="polite">Loading member profile…</p>
+    } @else if (error()) {
+      <p class="state error" role="alert">{{ error() }}</p>
+    } @else if (unavailable()) {
+      <p class="state" role="status">This profile is unavailable or is no longer discoverable.</p>
+    } @else if (response(); as result) {
+      <article class="profile">
+        <div class="identity">
+          @if (result.profile.photoURL) {
+            <img class="avatar" [src]="result.profile.photoURL" alt="" />
+          }
+          <div>
+            <h2>{{ result.profile.displayName }}</h2>
+            <p class="username">&#64;{{ result.profile.username }}</p>
+            @if (result.profile.city || result.profile.country) {
+              <p class="location">
+                {{ result.profile.city }}{{ result.profile.city && result.profile.country ? ', ' : '' }}{{ result.profile.country }}
+              </p>
+            }
+          </div>
+        </div>
+        @if (result.profile.bio) {
+          <section aria-labelledby="about-heading">
+            <h3 id="about-heading">About</h3>
+            <p>{{ result.profile.bio }}</p>
+          </section>
+        }
+        @if ((result.profile.roles?.length ?? 0) > 0) {
+          <section aria-labelledby="roles-heading">
+            <h3 id="roles-heading">Member types</h3>
+            <ul class="tags">
+              @for (role of result.profile.roles ?? []; track role) { <li>{{ role }}</li> }
+            </ul>
+          </section>
+        }
+        @if ((result.profile.languages?.length ?? 0) > 0) {
+          <section aria-labelledby="languages-heading">
+            <h3 id="languages-heading">Languages</h3>
+            <ul class="tags">
+              @for (language of result.profile.languages ?? []; track language) { <li>{{ language }}</li> }
+            </ul>
+          </section>
+        }
+        @if ((result.profile.interests?.length ?? 0) > 0) {
+          <section aria-labelledby="interests-heading">
+            <h3 id="interests-heading">Interests</h3>
+            <ul class="tags">
+              @for (interest of result.profile.interests ?? []; track interest) { <li>{{ interest }}</li> }
+            </ul>
+          </section>
+        }
+        <app-completed-stay-credibility [summary]="result.credibility" />
+      </article>
+    }
+  </section>
+</main>

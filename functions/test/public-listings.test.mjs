@@ -5,6 +5,7 @@ import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import {
   getPublicListingDetails,
+  assertPublicTextAllowed,
   isSafePublicText,
   loadPublicListingDetails,
   searchPublicListings,
@@ -120,6 +121,36 @@ test('screens common international street-address formats in public text', () =>
     assert.equal(isSafePublicText(address), false, `Expected address to be rejected: ${address}`);
   }
   assert.equal(isSafePublicText('A ten-minute walk to the main road.'), true);
+});
+
+test('screens street addresses when invisible Unicode format characters split the text', () => {
+  for (const formatCharacter of ['\u200b', '\u200c', '\u200d', '\ufeff']) {
+    const address = `Visit 221${formatCharacter}B Baker Street when you arrive.`;
+    assert.equal(isSafePublicText(address), false, `Expected address to be rejected: ${JSON.stringify(address)}`);
+  }
+  for (const safeText of [
+    'A ten-minute walk to the main road.',
+    'The family 👩‍👩‍👧‍👦 enjoyed the city walk.',
+  ]) {
+    assert.equal(isSafePublicText(safeText), true, `Expected safe text: ${safeText}`);
+  }
+});
+
+test('server screening blocks clear detections and returns safe warnings for uncertain matches', () => {
+  assert.throws(
+    () => assertPublicTextAllowed('Email member@example.com to arrange a visit.'),
+    (error) => error.code === 'invalid-argument'
+      && /remove contact details, exact addresses, or coordinates/i.test(error.message)
+      && !error.message.includes('member@example.com'),
+  );
+  assert.throws(
+    () => assertPublicTextAllowed('The reference number is 9876543210.'),
+    (error) => error.code === 'failed-precondition'
+      && /may contain contact or exact-location information/i.test(error.message)
+      && /review it and remove anything private, then resubmit/i.test(error.message)
+      && /cannot guarantee privacy/i.test(error.message)
+      && !error.message.includes('9876543210'),
+  );
 });
 
 test('distinguishes phone numbers from dates, quantities and ordinary listing descriptions', () => {
@@ -405,7 +436,7 @@ test('screens each listing text field during publish, resume, and legacy public 
       await seedListing(uid, listingId, { ...overrides, status });
       await assert.rejects(
         transitionListing(lifecycleRequest(uid, listingId, `${baseId}-${action}-request`), action, db),
-        { code: 'failed-precondition', details: { reason: 'private-content-not-allowed' } },
+        { code: 'invalid-argument' },
       );
       assert.equal((await db.doc(`listings/${listingId}`).get()).data().status, status);
     }
@@ -442,7 +473,7 @@ test('Indian numbered-road addresses and native-digit phones fail lifecycle and 
         'publish',
         db,
       ),
-      { code: 'failed-precondition', details: { reason: 'private-content-not-allowed' } },
+      { code: 'invalid-argument' },
     );
 
     const legacyId = `native-private-legacy-${index}`;
@@ -485,7 +516,7 @@ test('date ranges remain publishable and visible without exposing areaDescriptio
   assert.equal('areaDescription' in details, false);
 });
 
-test('public callable wrappers accept requests without App Check and declare the hosting region', async () => {
+test('public callable wrappers enforce App Check and declare the hosting region', async () => {
   const { execFileSync } = await import('node:child_process');
   const script = `
     delete process.env.FUNCTIONS_EMULATOR;
@@ -542,8 +573,8 @@ test('public callable wrappers accept requests without App Check and declare the
   }).at(-1);
   assert.deepEqual(result, [
     Array.from({ length: 2 }, () => [
-      [400, 'INVALID_ARGUMENT'],
-      [400, 'INVALID_ARGUMENT'],
+      [401, 'UNAUTHENTICATED'],
+      [401, 'UNAUTHENTICATED'],
       [400, 'INVALID_ARGUMENT'],
     ]),
     [['us-central1'], ['us-central1']],

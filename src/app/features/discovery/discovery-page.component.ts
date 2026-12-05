@@ -2,6 +2,7 @@ import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -11,6 +12,7 @@ import {
   PublicListingSummary,
 } from '../../core/models/listing.model';
 import { ListingService } from '../../core/services/listing.service';
+import { getOfflineActionNotice } from '../../core/services/network-status-logic';
 import { PublicListingCardComponent } from '../../shared/components/public-listing-card/public-listing-card.component';
 
 const ACCOMMODATION_OPTIONS: { value: AccommodationType; label: string }[] = [
@@ -22,11 +24,20 @@ const ACCOMMODATION_OPTIONS: { value: AccommodationType; label: string }[] = [
   { value: 'other', label: 'Other' },
 ];
 
+const QUICK_FILTER_TABS: readonly { value: '' | AccommodationType; label: string }[] = [
+  { value: '', label: 'All stays' },
+  { value: 'entire_home', label: 'Entire home' },
+  { value: 'private_room', label: 'Private room' },
+  { value: 'guest_house', label: 'Guest house' },
+  { value: 'farm_stay', label: 'Farm stay' },
+];
+
 @Component({
   selector: 'app-discovery-page',
   imports: [
     MatButtonModule,
     MatFormFieldModule,
+    MatIconModule,
     MatInputModule,
     MatSelectModule,
     PublicListingCardComponent,
@@ -41,7 +52,9 @@ export class DiscoveryPageComponent implements OnInit {
   private readonly service = inject(ListingService);
   private readonly formBuilder = inject(FormBuilder).nonNullable;
   readonly accommodationOptions = ACCOMMODATION_OPTIONS;
+  readonly quickFilterTabs = QUICK_FILTER_TABS;
   readonly guestOptions = Array.from({ length: 10 }, (_, index) => index + 1);
+  readonly skeletonSlots = [1, 2, 3];
   readonly listings = signal<PublicListingSummary[]>([]);
   readonly isLoading = signal(true);
   readonly isLoadingMore = signal(false);
@@ -96,6 +109,12 @@ export class DiscoveryPageComponent implements OnInit {
     if (navigationError) this.errorMessage.set(navigationError);
   }
 
+  selectQuickType(value: '' | AccommodationType): void {
+    if (this.form.controls.accommodationType.value === value) return;
+    this.form.controls.accommodationType.setValue(value);
+    void this.search();
+  }
+
   async loadMore(): Promise<void> {
     if (this.isLoadingMore() || !this.hasMore() || !this.nextCursor()) return;
     await this.searchListings(true);
@@ -119,6 +138,13 @@ export class DiscoveryPageComponent implements OnInit {
   }
 
   private async searchListings(append: boolean): Promise<void> {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this.isLoading.set(false);
+      this.isLoadingMore.set(false);
+      this.errorMessage.set(getOfflineActionNotice('Published stay search'));
+      return;
+    }
+
     const generation = ++this.searchGeneration;
     const cursor = append ? this.nextCursor() : null;
     if (append) this.isLoadingMore.set(true);
@@ -136,7 +162,13 @@ export class DiscoveryPageComponent implements OnInit {
       this.hasMore.set(page.hasMore);
     } catch (error) {
       if (generation !== this.searchGeneration) return;
-      this.errorMessage.set(this.service.getErrorMessage(error));
+      const isOffline =
+        typeof navigator !== 'undefined' && navigator.onLine === false;
+      this.errorMessage.set(
+        isOffline
+          ? getOfflineActionNotice('Published stay search')
+          : this.service.getErrorMessage(error),
+      );
     } finally {
       if (generation === this.searchGeneration) {
         this.isLoading.set(false);

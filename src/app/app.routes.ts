@@ -1,10 +1,12 @@
 import { Routes } from '@angular/router';
 import {
   appealsAccessGuard,
+  accountLifecycleGuard,
   appealsReviewerGuard,
   authenticatedGuard,
   dashboardGuard,
   staffAdministrationGuard,
+  supportCaseStaffGuard,
   trustSafetyStaffGuard,
   welcomeGuard,
 } from './core/auth/auth.guard';
@@ -25,6 +27,13 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./features/discovery/discovery-page.component').then(
         (module) => module.DiscoveryPageComponent,
+      ),
+  },
+  {
+    path: 'assistant',
+    loadComponent: () =>
+      import('./features/assistant/assistant-page.component').then(
+        (module) => module.AssistantPageComponent,
       ),
   },
   {
@@ -67,6 +76,14 @@ export const routes: Routes = [
       ),
   },
   {
+    path: 'account/support',
+    canActivate: [authenticatedGuard],
+    loadComponent: () =>
+      import('./features/support/member-support-page.component').then(
+        (module) => module.MemberSupportPageComponent,
+      ),
+  },
+  {
     path: 'account/appeals',
     canActivate: [appealsAccessGuard],
     loadComponent: () =>
@@ -80,6 +97,46 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./features/trust/member-discovery-page.component').then(
         (module) => module.MemberDiscoveryPageComponent,
+      ),
+  },
+  {
+    path: 'community/posts/:postId',
+    canActivate: [authenticatedGuard],
+    loadComponent: () =>
+      import('./features/community/community-post-detail-page.component').then(
+        (module) => module.CommunityPostDetailPageComponent,
+      ),
+  },
+  {
+    path: 'community/posts',
+    canActivate: [authenticatedGuard],
+    loadComponent: () =>
+      import('./features/community/community-posts-page.component').then(
+        (module) => module.CommunityPostsPageComponent,
+      ),
+  },
+  {
+    path: 'community/feed',
+    canActivate: [authenticatedGuard],
+    loadComponent: () =>
+      import('./features/community/community-feed-page.component').then(
+        (module) => module.CommunityFeedPageComponent,
+      ),
+  },
+  {
+    path: 'community/:username',
+    canActivate: [authenticatedGuard],
+    loadComponent: () =>
+      import('./features/trust/member-profile-page.component').then(
+        (module) => module.MemberProfilePageComponent,
+      ),
+  },
+  {
+    path: 'staff/support/cases',
+    canActivate: [authenticatedGuard, supportCaseStaffGuard],
+    loadComponent: () =>
+      import('./features/support/support-case-operations-page.component').then(
+        (module) => module.SupportCaseOperationsPageComponent,
       ),
   },
   {
@@ -104,6 +161,22 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./features/trust/appeal-review-page.component').then(
         (module) => module.AppealReviewPageComponent,
+      ),
+  },
+  {
+    path: 'account/privacy',
+    canActivate: [authenticatedGuard],
+    loadComponent: () =>
+      import('./features/account/privacy-page.component').then(
+        (module) => module.PrivacyPageComponent,
+      ),
+  },
+  {
+    path: 'account/lifecycle',
+    canActivate: [accountLifecycleGuard],
+    loadComponent: () =>
+      import('./features/account/account-lifecycle-page.component').then(
+        (module) => module.AccountLifecyclePageComponent,
       ),
   },
   {
@@ -157,6 +230,20 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./features/dashboard/dashboard-page.component').then(
         (module) => module.DashboardPageComponent,
+      ),
+  },
+  {
+    path: 'privacy',
+    loadComponent: () =>
+      import('./features/legal/privacy-policy-page.component').then(
+        (module) => module.PrivacyPolicyPageComponent,
+      ),
+  },
+  {
+    path: 'terms',
+    loadComponent: () =>
+      import('./features/legal/terms-of-service-page.component').then(
+        (module) => module.TermsOfServicePageComponent,
       ),
   },
   { path: '**', redirectTo: '' },

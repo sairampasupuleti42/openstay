@@ -60,6 +60,9 @@ export class ModerationCasesPageComponent implements OnInit {
   readonly legalHoldForm = this.formBuilder.group({
     reason: this.formBuilder.control('', [Validators.required, Validators.maxLength(1000)]),
   });
+  readonly contentActionForm = this.formBuilder.group({
+    reason: this.formBuilder.control('', [Validators.required, Validators.maxLength(2000)]),
+  });
   readonly restrictionScopes: { value: RestrictionScope; label: string }[] = [
     { value: 'HOSTING', label: 'Hosting' },
     { value: 'MESSAGING', label: 'Messaging' },
@@ -264,6 +267,39 @@ export class ModerationCasesPageComponent implements OnInit {
       this.error.set(this.service.errorMessage(error));
     } finally {
       this.saving.set(false);
+    }
+  }
+
+  async moderateCommunityContent(): Promise<void> {
+      const current = this.selectedCase();
+      const content = current?.communityContent;
+      if (!current || !content || !this.access()?.canManageCases || this.saving()) return;
+      const action = content.status === 'moderation_removed' ? 'restore' : 'remove';
+      if (this.contentActionForm.controls.reason.invalid) {
+        this.contentActionForm.controls.reason.markAsTouched();
+        this.error.set('Enter a reason for this content action.');
+        return;
+      }
+      this.saving.set(true);
+      this.error.set('');
+      this.message.set('');
+      try {
+        await this.service.moderateCommunityContent({
+          caseId: current.caseId,
+          action,
+          reason: this.contentActionForm.controls.reason.value,
+          idempotencyKey: crypto.randomUUID(),
+        });
+        this.contentActionForm.controls.reason.reset('');
+        this.message.set(action === 'remove'
+          ? 'Community content removed and the author notified.'
+          : 'Community content restored and the author notified.');
+        await this.openCase(current.caseId);
+        await this.load();
+      } catch (error) {
+        this.error.set(this.service.errorMessage(error));
+      } finally {
+        this.saving.set(false);
     }
   }
 }

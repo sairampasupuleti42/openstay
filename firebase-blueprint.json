@@ -1,0 +1,613 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public member profile document stored under users/{userId}.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "username": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]{3,20}$",
+          "minLength": 3,
+          "maxLength": 20
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "country": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "languages": {
+          "type": "array"
+        },
+        "interests": {
+          "type": "array"
+        },
+        "roles": {
+          "type": "array"
+        },
+        "accountStatus": {
+          "type": "string",
+          "enum": ["active", "suspended", "deleted"]
+        },
+        "verificationStatus": {
+          "type": "string",
+          "enum": ["unverified", "pending", "verified"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "username",
+        "languages",
+        "interests",
+        "roles",
+        "accountStatus",
+        "verificationStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Owner-only private profile containing contact PII and preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "phoneNumber": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "privatePreferences": {
+          "type": "object"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "privatePreferences", "updatedAt"]
+    },
+    "UsernameReservation": {
+      "title": "UsernameReservation",
+      "description": "Atomic uniqueness reservation record for a normalized username.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "createdAt", "updatedAt"]
+    },
+    "HostProfile": {
+      "title": "HostProfile",
+      "description": "Host participation profile scoped to a verified member.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "introduction": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "languages": {
+          "type": "array"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["private", "public"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "languages",
+        "visibility",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "HostConsentState": {
+      "title": "HostConsentState",
+      "description": "Server-managed host participation consent record.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string"
+        },
+        "termsVersion": {
+          "type": "string"
+        },
+        "termsDigest": {
+          "type": "string"
+        },
+        "consentState": {
+          "type": "string",
+          "enum": ["accepted", "withdrawn"]
+        },
+        "eventId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "termsVersion",
+        "termsDigest",
+        "consentState",
+        "eventId",
+        "updatedAt"
+      ]
+    },
+    "Listing": {
+      "title": "Listing",
+      "description": "Host accommodation listing with lifecycle state machine.",
+      "type": "object",
+      "properties": {
+        "listingId": {
+          "type": "string"
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 100
+        },
+        "description": {
+          "type": "string",
+          "minLength": 50,
+          "maxLength": 2000
+        },
+        "accommodationType": {
+          "type": "string",
+          "enum": [
+            "private_room",
+            "shared_room",
+            "entire_home",
+            "guest_house",
+            "farm_stay",
+            "other"
+          ]
+        },
+        "country": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "city": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "region": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "areaDescription": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "guestCapacity": {
+          "type": "integer"
+        },
+        "bedrooms": {
+          "type": "integer"
+        },
+        "beds": {
+          "type": "integer"
+        },
+        "bathrooms": {
+          "type": "number"
+        },
+        "amenities": {
+          "type": "array"
+        },
+        "houseRules": {
+          "type": "array"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "published", "paused", "archived"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "listingId",
+        "hostUid",
+        "title",
+        "description",
+        "accommodationType",
+        "country",
+        "city",
+        "guestCapacity",
+        "bedrooms",
+        "beds",
+        "bathrooms",
+        "amenities",
+        "houseRules",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "HostingRequest": {
+      "title": "HostingRequest",
+      "description": "Server-managed stay request between a traveller and a host.",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string"
+        },
+        "listingId": {
+          "type": "string"
+        },
+        "hostUid": {
+          "type": "string"
+        },
+        "travellerUid": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "accepted",
+            "declined",
+            "cancelled",
+            "completed"
+          ]
+        }
+      },
+      "required": ["requestId", "listingId", "hostUid", "travellerUid", "status"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Participant-scoped stay conversation thread.",
+      "type": "object",
+      "properties": {
+        "conversationId": {
+          "type": "string"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "hostUid": {
+          "type": "string"
+        },
+        "travellerUid": {
+          "type": "string"
+        },
+        "participantUids": {
+          "type": "array"
+        }
+      },
+      "required": [
+        "conversationId",
+        "requestId",
+        "hostUid",
+        "travellerUid",
+        "participantUids"
+      ]
+    },
+    "ConversationMessage": {
+      "title": "ConversationMessage",
+      "description": "Message inside conversations/{conversationId}/messages/{messageId}.",
+      "type": "object",
+      "properties": {
+        "conversationId": {
+          "type": "string"
+        },
+        "senderUid": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "replyTo": {
+          "type": "object"
+        },
+        "reactions": {
+          "type": "object"
+        },
+        "deletedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "deletedByUid": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["conversationId", "senderUid", "text", "createdAt"]
+    },
+    "StayNotification": {
+      "title": "StayNotification",
+      "description": "Recipient-scoped in-app stay or message notification.",
+      "type": "object",
+      "properties": {
+        "notificationId": {
+          "type": "string"
+        },
+        "recipientUid": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "requestId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "notificationId",
+        "recipientUid",
+        "type",
+        "requestId",
+        "title",
+        "message",
+        "read",
+        "createdAt"
+      ]
+    },
+    "NotificationCount": {
+      "title": "NotificationCount",
+      "description": "Unread notification counter document per user.",
+      "type": "object",
+      "properties": {
+        "recipientUid": {
+          "type": "string"
+        },
+        "unreadCount": {
+          "type": "integer"
+        }
+      },
+      "required": ["recipientUid", "unreadCount"]
+    },
+    "StayReview": {
+      "title": "StayReview",
+      "description": "Author-scoped stay review record.",
+      "type": "object",
+      "properties": {
+        "authorUid": {
+          "type": "string"
+        },
+        "rating": {
+          "type": "integer"
+        }
+      },
+      "required": ["authorUid", "rating"]
+    },
+    "PublishedStayReview": {
+      "title": "PublishedStayReview",
+      "description": "Publicly visible stay review summary without private review text.",
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["published"]
+        }
+      },
+      "required": ["status"]
+    },
+    "ProfileReviewStats": {
+      "title": "ProfileReviewStats",
+      "description": "Aggregated stay review counts and rating totals per profile.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string"
+        },
+        "reviewCount": {
+          "type": "integer"
+        },
+        "ratingTotal": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "reviewCount", "ratingTotal", "updatedAt"]
+    },
+    "UserBlock": {
+      "title": "UserBlock",
+      "description": "Owner-scoped block relationship between users.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string"
+        },
+        "blockedUid": {
+          "type": "string"
+        }
+      },
+      "required": ["ownerUid", "blockedUid"]
+    },
+    "ReportStatus": {
+      "title": "ReportStatus",
+      "description": "Reporter-scoped status summary for trust & safety reports.",
+      "type": "object",
+      "properties": {
+        "reporterUid": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["submitted", "under_review", "resolved", "closed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["reporterUid", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Member public profiles readable and editable by the profile owner."
+    },
+    "/userPrivate/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "Owner-only private profile data isolating PII."
+    },
+    "/usernames/{username}": {
+      "schema": { "$ref": "#/entities/UsernameReservation" },
+      "description": "Atomic username uniqueness reservation documents."
+    },
+    "/hostProfiles/{hostUid}": {
+      "schema": { "$ref": "#/entities/HostProfile" },
+      "description": "Host participation profile owned by a verified host."
+    },
+    "/hostPrivate/{hostUid}": {
+      "schema": { "$ref": "#/entities/HostConsentState" },
+      "description": "Server-managed host participation consent records."
+    },
+    "/hostPrivate/{hostUid}/consentEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/HostConsentState" },
+      "description": "Immutable host consent audit events."
+    },
+    "/listings/{listingId}": {
+      "schema": { "$ref": "#/entities/Listing" },
+      "description": "Host accommodation listings managed through draft and Cloud Function lifecycle actions."
+    },
+    "/hostingRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/HostingRequest" },
+      "description": "Server-written stay requests readable by the host or traveller."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Participant-scoped conversations tied to accepted stay requests."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ConversationMessage" },
+      "description": "Messages belonging to a conversation."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/StayNotification" },
+      "description": "Recipient-scoped notifications."
+    },
+    "/notificationCounts/{userId}": {
+      "schema": { "$ref": "#/entities/NotificationCount" },
+      "description": "Recipient-scoped unread notification counter."
+    },
+    "/stayReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/StayReview" },
+      "description": "Author-readable stay reviews."
+    },
+    "/publishedStayReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/PublishedStayReview" },
+      "description": "Published stay review rating records without free text."
+    },
+    "/profileReviewStats/{userId}": {
+      "schema": { "$ref": "#/entities/ProfileReviewStats" },
+      "description": "Aggregated profile review statistics."
+    },
+    "/userBlocks/{ownerUid}/blocked/{targetUid}": {
+      "schema": { "$ref": "#/entities/UserBlock" },
+      "description": "Owner-scoped block records."
+    },
+    "/reportStatuses/{reportId}": {
+      "schema": { "$ref": "#/entities/ReportStatus" },
+      "description": "Reporter-scoped trust & safety report status summary."
+    }
+  }
+}

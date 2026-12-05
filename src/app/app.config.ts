@@ -1,66 +1,77 @@
+import { isPlatformBrowser } from '@angular/common';
 import {
   ApplicationConfig,
+  PLATFORM_ID,
   inject,
   provideBrowserGlobalErrorListeners,
   provideEnvironmentInitializer,
   isDevMode,
-  importProvidersFrom,
 } from '@angular/core';
-import { provideRouter } from '@angular/router';
+import { provideRouter, withInMemoryScrolling } from '@angular/router';
 import { routes } from './app.routes';
 import { provideServiceWorker } from '@angular/service-worker';
 import { FirebaseApp, provideFirebaseApp } from '@angular/fire/app';
 import { provideAuth, connectAuthEmulator, getAuth } from '@angular/fire/auth';
-import { provideFirestore, connectFirestoreEmulator, getFirestore } from '@angular/fire/firestore';
+import {
+  Firestore,
+  provideFirestore,
+  connectFirestoreEmulator,
+  doc,
+  getDocFromServer,
+  getFirestore,
+} from '@angular/fire/firestore';
 import { provideStorage, connectStorageEmulator, getStorage } from '@angular/fire/storage';
 import { AppCheck, provideAppCheck } from '@angular/fire/app-check';
 import { initializeApp } from 'firebase/app';
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
+import { assertAppCheckSiteKeyConfigured } from './app-check-config';
 import { environment } from '../environments/environment';
-import { HttpClient, HttpClientModule } from '@angular/common/http';
-import { TranslateLoader, TranslateModule } from '@ngx-translate/core';
+import { HttpBackend, provideHttpClient } from '@angular/common/http';
+import { provideTranslateLoader, provideTranslateService } from '@ngx-translate/core';
 import { MultiTranslateHttpLoader } from 'ngx-translate-multi-http-loader';
 
 function initializeConfiguredFirebase() {
   if (!environment.useEmulators) {
     const missingOptions = Object.entries(environment.firebase)
-      .filter(([, value]) => !value.trim())
+      .filter(([, value]) => typeof value !== 'string' || !value.trim())
       .map(([key]) => key);
     if (missingOptions.length > 0) {
       throw new Error(
         `Firebase configuration is incomplete. Set: ${missingOptions.join(', ')}.`,
       );
     }
-    if (!environment.appCheckSiteKey.trim()) {
-      console.warn(
-        'Firebase App Check is not configured. Set appCheckSiteKey before deploying to production.',
-      );
-    }
   }
   return initializeApp(environment.firebase);
 }
 
-export function HttpLoaderFactory(http: HttpClient) {
-  return new MultiTranslateHttpLoader(http, [
-    { prefix: './assets/i18n/', suffix: '.json' },
-    { prefix: './assets/i18n/hosting/onboarding/', suffix: '.json' },
-  ]);
+async function testConnection(firestore: Firestore): Promise<void> {
+  try {
+    await getDocFromServer(doc(firestore, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+    }
+  }
 }
+
+export const appRouter = provideRouter(
+  routes,
+  withInMemoryScrolling({ scrollPositionRestoration: 'enabled', anchorScrolling: 'enabled' }),
+);
 
 export const appConfig: ApplicationConfig = {
   providers: [
-    importProvidersFrom(
-      HttpClientModule,
-      TranslateModule.forRoot({
-        loader: {
-          provide: TranslateLoader,
-          useFactory: HttpLoaderFactory,
-          deps: [HttpClient]
-        }
-      })
-    ),
+    provideHttpClient(),
+    provideTranslateService({
+      fallbackLang: 'en',
+      loader: provideTranslateLoader(() =>
+        new MultiTranslateHttpLoader(inject(HttpBackend), [
+          { prefix: './assets/i18n/', suffix: '.json' },
+        ]),
+      ),
+    }),
     provideBrowserGlobalErrorListeners(),
-    provideRouter(routes),
+    appRouter,
     provideFirebaseApp(() => initializeConfiguredFirebase()),
     provideAuth(() => {
       const auth = getAuth(inject(FirebaseApp));
@@ -72,7 +83,10 @@ export const appConfig: ApplicationConfig = {
       return auth;
     }),
     provideFirestore(() => {
-      const firestore = getFirestore(inject(FirebaseApp));
+      const app = inject(FirebaseApp);
+      const firestore = environment.firestoreDatabaseId
+        ? getFirestore(app, environment.firestoreDatabaseId)
+        : getFirestore(app);
       if (environment.useEmulators) {
         connectFirestoreEmulator(firestore, '127.0.0.1', 8080);
       }
@@ -84,6 +98,16 @@ export const appConfig: ApplicationConfig = {
         connectStorageEmulator(storage, '127.0.0.1', 9199);
       }
       return storage;
+    }),
+    provideEnvironmentInitializer(() => {
+      if (!isPlatformBrowser(inject(PLATFORM_ID)) || environment.useEmulators) {
+        return;
+      }
+      assertAppCheckSiteKeyConfigured(
+        environment.useEmulators,
+        environment.appCheckSiteKey,
+      );
+      void testConnection(inject(Firestore));
     }),
     ...(environment.useEmulators || !environment.appCheckSiteKey.trim()
       ? []
@@ -100,7 +124,7 @@ export const appConfig: ApplicationConfig = {
         ]),
     provideServiceWorker('ngsw-worker.js', {
       enabled: !isDevMode(),
-      registrationStrategy: 'registerWhenStable:30000',
+      registrationStrategy: 'registerWhenStable:5000',
     }),
   ],
 };

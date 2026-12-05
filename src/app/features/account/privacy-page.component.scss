@@ -1,0 +1,7 @@
+:host { display: block; min-height: 80vh; background: var(--openstay-cream); }
+.page { width: min(100%, 820px); margin: auto; padding: clamp(28px, 6vw, 56px) 16px 72px; }
+.card { display: grid; gap: 10px; margin: 20px 0; padding: clamp(18px, 4vw, 26px); border: 1px solid var(--openstay-border); border-radius: var(--openstay-card-radius, 22px); background: var(--openstay-warm-white); }
+.card h2, .card h3, .card p { margin: 0; }
+.card label { display: block; }
+.card button { justify-self: start; }
+.error { color: #a4262c; }

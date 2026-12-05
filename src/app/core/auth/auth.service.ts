@@ -1,28 +1,51 @@
 import { Injectable, inject } from '@angular/core';
 import {
   Auth,
+  EmailAuthProvider,
   GoogleAuthProvider,
   User,
   authState,
+  browserLocalPersistence,
+  browserSessionPersistence,
   createUserWithEmailAndPassword,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
   reload,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  setPersistence,
 } from '@angular/fire/auth';
-import { Observable, shareReplay } from 'rxjs';
+import { Observable, from, map, of, shareReplay, switchMap } from 'rxjs';
 import { RegistrationProfile } from './auth.models';
 import { UserProfileService } from '../services/user-profile.service';
 import { UserProfile } from '../models/user.model';
 import { backendErrorMessage } from '../errors/backend-error-message';
+import { BrowserCacheService } from '../cache/browser-cache.service';
+import {
+  AuthPersistenceMode,
+  AuthSessionMetadata,
+  authSessionMetadataKey,
+  createAuthSessionMetadata,
+  parseValidAuthSessionMetadata,
+} from './auth-session-policy';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly auth = inject(Auth);
   private readonly profiles = inject(UserProfileService);
+  private readonly cache = inject(BrowserCacheService);
+  private lastObservedUid: string | null | undefined;
+  private pendingAuthTransition: Promise<void> | null = null;
+  private expiryTimer: ReturnType<typeof setTimeout> | null = null;
   readonly user$: Observable<User | null> = authState(this.auth).pipe(
+    switchMap((user) => {
+      this.clearCacheOnIdentityChange(user);
+      if (!user) return of(null);
+      return from(this.isSessionValid(user)).pipe(map((valid) => valid ? user : null));
+    }),
     shareReplay({ bufferSize: 1, refCount: true }),
   );
 
@@ -34,8 +57,12 @@ export class AuthService {
     email: string,
     password: string,
     profile: RegistrationProfile,
+    rememberDevice = false,
   ): Promise<void> {
-    const { user } = await createUserWithEmailAndPassword(this.auth, email, password);
+    const user = await this.startAuthenticatedSession(
+      rememberDevice,
+      () => createUserWithEmailAndPassword(this.auth, email, password),
+    );
     await this.profiles.createInitialProfile(user, {
       displayName: profile.displayName,
       username: profile.username,
@@ -43,15 +70,21 @@ export class AuthService {
     await sendEmailVerification(user);
   }
 
-  async signIn(email: string, password: string): Promise<User> {
-    const { user } = await signInWithEmailAndPassword(this.auth, email, password);
+  async signIn(email: string, password: string, rememberDevice = false): Promise<User> {
+    const user = await this.startAuthenticatedSession(
+      rememberDevice,
+      () => signInWithEmailAndPassword(this.auth, email, password),
+    );
     await this.ensureAccountAccess(user);
     if (!user.emailVerified) await sendEmailVerification(user);
     return user;
   }
 
-  async signInWithGoogle(): Promise<User> {
-    const { user } = await signInWithPopup(this.auth, new GoogleAuthProvider());
+  async signInWithGoogle(rememberDevice = false): Promise<User> {
+    const user = await this.startAuthenticatedSession(
+      rememberDevice,
+      () => signInWithPopup(this.auth, new GoogleAuthProvider()),
+    );
     await this.ensureAccountAccess(user);
     if (!user.emailVerified) await sendEmailVerification(user);
     return user;
@@ -76,26 +109,220 @@ export class AuthService {
   }
 
   async destinationFor(user: User): Promise<string> {
-    const profile = await this.getAccountProfile(user);
+    const profile = await this.profiles.getProfile(user.uid);
+    if (profile && this.isLifecycleRestricted(profile)) {
+      return user.emailVerified ? '/account/lifecycle' : '/auth/verify-email';
+    }
+    if (profile) await this.assertAccountActive(profile);
     if (!user.emailVerified) return '/auth/verify-email';
     return profile?.city?.trim() ? '/dashboard' : '/onboarding';
   }
 
   async ensureAccountAccess(user: User): Promise<UserProfile> {
     const profile = await this.profiles.ensureProfile(user);
-    await this.assertAccountActive(profile);
+    if (!this.isLifecycleRestricted(profile)) await this.assertAccountActive(profile);
     return profile;
   }
 
-  async getAccountProfile(user: User): Promise<UserProfile | null> {
-    const profile = await this.profiles.getProfile(user.uid);
+  async getAccountProfile(user: User, forceRefresh = false): Promise<UserProfile | null> {
+    const profile = await this.profiles.getProfile(user.uid, forceRefresh);
     if (profile) await this.assertAccountActive(profile);
     return profile;
   }
 
+  private isLifecycleRestricted(profile: UserProfile): boolean {
+    return profile.accountStatus === 'deactivated' || profile.accountStatus === 'deletion_pending';
+  }
+
+  private clearCacheOnIdentityChange(user: User | null): void {
+    const uid = user?.uid ?? null;
+    if (this.lastObservedUid !== undefined && uid !== this.lastObservedUid) {
+      this.clearExpiryTimer();
+      if (this.lastObservedUid) this.clearIdentityData(this.lastObservedUid);
+    }
+    this.lastObservedUid = uid;
+  }
+
+  private async startAuthenticatedSession(
+    rememberDevice: boolean,
+    authenticate: () => Promise<{ user: User }>,
+  ): Promise<User> {
+    const mode: AuthPersistenceMode = rememberDevice ? 'remembered' : 'browser-session';
+    const authenticatedUser: { user: User | null } = { user: null };
+    const operation = (async () => {
+      await setPersistence(
+        this.auth,
+        rememberDevice ? browserLocalPersistence : browserSessionPersistence,
+      );
+      const { user } = await authenticate();
+      authenticatedUser.user = user;
+      const token = await user.getIdTokenResult();
+      const issuedAt = Date.parse(token.authTime);
+      const now = Date.now();
+      if (!Number.isSafeInteger(issuedAt) || issuedAt < 0 || issuedAt > now) {
+        throw new Error('AUTH_SESSION_METADATA_INVALID');
+      }
+      const metadata = createAuthSessionMetadata(user.uid, mode, issuedAt, now);
+      this.clearSessionMetadata(user.uid);
+      if (!this.writeSessionMetadata(metadata)) {
+        throw new Error('AUTH_SESSION_METADATA_INVALID');
+      }
+      this.scheduleExpiry(user, metadata.expiresAt);
+      return user;
+    })();
+    const settled = operation.then(() => undefined, () => undefined);
+    this.pendingAuthTransition = settled;
+    try {
+      return await operation;
+    } catch (error) {
+      if (authenticatedUser.user
+          && this.auth.currentUser?.uid === authenticatedUser.user.uid) {
+        try {
+          await signOut(this.auth);
+        } finally {
+          this.clearIdentityData(authenticatedUser.user.uid);
+        }
+      }
+      throw error;
+    } finally {
+      if (this.pendingAuthTransition === settled) this.pendingAuthTransition = null;
+    }
+  }
+
+  private async isSessionValid(user: User): Promise<boolean> {
+    let token: Awaited<ReturnType<User['getIdTokenResult']>>;
+    try {
+      if (this.pendingAuthTransition) await this.pendingAuthTransition;
+      if (this.auth.currentUser?.uid !== user.uid) return false;
+      token = await user.getIdTokenResult();
+    } catch {
+      if (this.auth.currentUser?.uid === user.uid) await this.invalidateSession(user);
+      return false;
+    }
+    if (this.auth.currentUser?.uid !== user.uid) return false;
+    const authTime = Date.parse(token.authTime);
+    const now = Date.now();
+    const metadata = this.readSessionMetadata(user.uid, authTime, now);
+    if (!metadata) {
+      await this.invalidateSession(user);
+      return false;
+    }
+    const updatedMetadata = { ...metadata, lastCheckedAt: now };
+    if (!this.writeSessionMetadata(updatedMetadata)) {
+      await this.invalidateSession(user);
+      return false;
+    }
+    this.scheduleExpiry(user, metadata.expiresAt);
+    return true;
+  }
+
+  private readSessionMetadata(
+    uid: string,
+    authTime: number,
+    now: number,
+  ): AuthSessionMetadata | null {
+    const candidates: Array<{ mode: AuthPersistenceMode; storage: Storage; raw: string }> = [];
+    for (const mode of ['browser-session', 'remembered'] as const) {
+      const storage = this.getStorage(mode);
+      if (!storage) continue;
+      try {
+        const raw = storage.getItem(authSessionMetadataKey(uid, mode));
+        if (raw !== null) candidates.push({ mode, storage, raw });
+      } catch {
+        return null;
+      }
+    }
+    if (candidates.length !== 1) return null;
+    const candidate = candidates[0];
+    let value: unknown;
+    try {
+      value = JSON.parse(candidate.raw);
+    } catch {
+      return null;
+    }
+    return parseValidAuthSessionMetadata(value, uid, candidate.mode, authTime, now);
+  }
+
+  private writeSessionMetadata(metadata: AuthSessionMetadata): boolean {
+    const storage = this.getStorage(metadata.mode);
+    if (!storage) return false;
+    try {
+      storage.setItem(
+        authSessionMetadataKey(metadata.uid, metadata.mode),
+        JSON.stringify(metadata),
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private getStorage(mode: AuthPersistenceMode): Storage | null {
+    if (typeof window === 'undefined') return null;
+    try {
+      return mode === 'remembered' ? window.localStorage : window.sessionStorage;
+    } catch {
+      return null;
+    }
+  }
+
+  private clearSessionMetadata(uid: string): void {
+    for (const mode of ['browser-session', 'remembered'] as const) {
+      try {
+        this.getStorage(mode)?.removeItem(authSessionMetadataKey(uid, mode));
+      } catch {
+        continue;
+      }
+    }
+  }
+
+  private clearIdentityData(uid: string): void {
+    this.cache.clearForIdentity(uid);
+    this.clearSessionMetadata(uid);
+  }
+
+  private async invalidateSession(user: User): Promise<void> {
+    try {
+      if (this.auth.currentUser?.uid === user.uid) await signOut(this.auth);
+    } finally {
+      this.clearIdentityData(user.uid);
+    }
+  }
+
+  private scheduleExpiry(user: User, expiresAt: number): void {
+    this.clearExpiryTimer();
+    if (this.auth.currentUser?.uid !== user.uid) return;
+    const remaining = expiresAt - Date.now();
+    if (remaining <= 0) {
+      this.expiryTimer = setTimeout(() => {
+        if (this.auth.currentUser?.uid !== user.uid) return;
+        void this.invalidateSession(user).catch(() => this.clearIdentityData(user.uid));
+      }, 0);
+      return;
+    }
+    this.expiryTimer = setTimeout(() => {
+      if (this.auth.currentUser?.uid !== user.uid) return;
+      void this.isSessionValid(user).catch(() => this.clearIdentityData(user.uid));
+    }, Math.min(remaining, 60 * 60 * 1000));
+  }
+
+  private clearExpiryTimer(): void {
+    if (this.expiryTimer !== null) clearTimeout(this.expiryTimer);
+    this.expiryTimer = null;
+  }
+
   private async assertAccountActive(profile: UserProfile): Promise<void> {
+    if (this.isLifecycleRestricted(profile)) {
+      // Stay signed in so the member can reach the account lifecycle page.
+      throw new Error('ACCOUNT_LIFECYCLE_RESTRICTED');
+    }
     if (profile.accountStatus !== 'active') {
-      await signOut(this.auth);
+      try {
+        await signOut(this.auth);
+      } finally {
+        this.clearExpiryTimer();
+        this.clearIdentityData(this.currentUser?.uid ?? profile.uid);
+      }
       throw new Error(
         profile.accountStatus === 'suspended'
           ? 'ACCOUNT_SUSPENDED'
@@ -106,19 +333,45 @@ export class AuthService {
 
   isAccountUnavailableError(error: unknown): boolean {
     return error instanceof Error &&
-      (error.message === 'ACCOUNT_SUSPENDED' || error.message === 'ACCOUNT_DELETED');
+      (error.message === 'ACCOUNT_SUSPENDED'
+        || error.message === 'ACCOUNT_DELETED'
+        || error.message === 'ACCOUNT_LIFECYCLE_RESTRICTED');
   }
 
-  getProfile(uid: string) {
-    return this.profiles.getProfile(uid);
+  getProfile(uid: string, forceRefresh = false) {
+    return this.profiles.getProfile(uid, forceRefresh);
   }
 
   saveProfile(uid: string, profile: Parameters<UserProfileService['updateProfile']>[1]) {
     return this.profiles.updateProfile(uid, profile);
   }
 
+  get reauthenticationMethod(): 'password' | 'google' {
+    return this.currentUser?.providerData.some((provider) => provider.providerId === 'password')
+      ? 'password'
+      : 'google';
+  }
+
+  async reauthenticate(password?: string): Promise<void> {
+    const user = this.currentUser;
+    if (!user) throw new Error('NO_SIGNED_IN_USER');
+    if (this.reauthenticationMethod === 'password') {
+      if (!user.email || !password) throw new Error('PASSWORD_REQUIRED');
+      await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
+    } else {
+      await reauthenticateWithPopup(user, new GoogleAuthProvider());
+    }
+    await user.getIdToken(true);
+  }
+
   async logOut(): Promise<void> {
-    await signOut(this.auth);
+    const uid = this.currentUser?.uid;
+    try {
+      await signOut(this.auth);
+    } finally {
+      this.clearExpiryTimer();
+      if (uid) this.clearIdentityData(uid);
+    }
   }
 
   getErrorMessage(error: unknown): string {
@@ -137,6 +390,12 @@ export class AuthService {
     }
     if (error instanceof Error && error.message === 'ACCOUNT_DELETED') {
       return 'This account is no longer available. Contact support for assistance.';
+    }
+    if (error instanceof Error && error.message === 'ACCOUNT_LIFECYCLE_RESTRICTED') {
+      return 'This account is deactivated or being deleted. Manage it from your account status page.';
+    }
+    if (error instanceof Error && error.message === 'PASSWORD_REQUIRED') {
+      return 'Enter your password to confirm this action.';
     }
     if (error instanceof Error && error.message === 'NO_SIGNED_IN_USER') {
       return 'Sign in again to request a verification email.';
@@ -164,6 +423,8 @@ export class AuthService {
         return 'Google sign-in was cancelled.';
       case 'auth/popup-blocked':
         return 'Your browser blocked the Google sign-in window. Allow pop-ups and try again.';
+      case 'AUTH_SESSION_METADATA_INVALID':
+        return 'Your sign-in session could not be verified. Sign in again to continue.';
       default:
         return backendErrorMessage(error);
     }

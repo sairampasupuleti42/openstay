@@ -12,6 +12,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { createAsyncGenerationTracker } from '../../../core/hosting/host-traveler-workflow-logic';
 import {
   AccommodationType,
   Listing,
@@ -47,6 +48,7 @@ export class ListingEditorPageComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly listingsService = inject(ListingService);
   private readonly formBuilder = inject(FormBuilder).nonNullable;
+  private readonly loadTracker = createAsyncGenerationTracker();
   readonly accommodationOptions = ACCOMMODATION_OPTIONS;
   readonly amenityOptions = APPROVED_AMENITIES_LIST;
   readonly listingId = signal<string | null>(null);
@@ -76,11 +78,13 @@ export class ListingEditorPageComponent implements OnInit {
   async ngOnInit(): Promise<void> {
     const listingId = this.route.snapshot.paramMap.get('listingId');
     if (!listingId) return;
+    const token = this.loadTracker.next();
     this.listingId.set(listingId);
     this.isEditRoute.set(true);
     this.isLoading.set(true);
     try {
       const listing = await this.listingsService.getOwnListing(listingId);
+      if (!this.loadTracker.isLatest(token)) return;
       if (!listing) {
         this.editUnavailable.set(true);
         this.errorMessage.set('This listing could not be found.');
@@ -91,10 +95,13 @@ export class ListingEditorPageComponent implements OnInit {
         this.populateForm(listing);
       }
     } catch (error) {
+      if (!this.loadTracker.isLatest(token)) return;
       this.editUnavailable.set(true);
       this.errorMessage.set(this.listingsService.getErrorMessage(error));
     } finally {
-      this.isLoading.set(false);
+      if (this.loadTracker.isLatest(token)) {
+        this.isLoading.set(false);
+      }
     }
   }
 

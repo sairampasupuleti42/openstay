@@ -134,6 +134,48 @@ test('validates input, caller and current listing and host eligibility', async (
   await assert.rejects(createRequest(call(traveller, input(listingId)), db), { code: 'failed-precondition' });
 });
 
+test('arrival eligibility uses the server UTC date', async () => {
+  const { host, traveller, listingId } = await seed('utc-arrival-boundary');
+  const utcToday = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.parse(`${utcToday}T00:00:00.000Z`) - 86_400_000)
+    .toISOString().slice(0, 10);
+  const tomorrow = new Date(Date.parse(`${utcToday}T00:00:00.000Z`) + 86_400_000)
+    .toISOString().slice(0, 10);
+
+  await assert.rejects(
+    createRequest(call(traveller, input(listingId, {
+      startDate: yesterday,
+      endDate: utcToday,
+    })), db),
+    (error) => error.code === 'invalid-argument'
+      && /arrival date has passed/i.test(error.message),
+  );
+  const result = await createRequest(call(traveller, input(listingId, {
+    startDate: utcToday,
+    endDate: tomorrow,
+  })), db);
+  assert.ok(result.requestId);
+
+  const dayAfter = new Date(Date.parse(`${tomorrow}T00:00:00.000Z`) + 86_400_000)
+    .toISOString().slice(0, 10);
+  const future = await createRequest(call(traveller, input(listingId, {
+    startDate: tomorrow,
+    endDate: dayAfter,
+  })), db);
+  const originalNow = Date.now;
+  Date.now = () => Date.parse(`${dayAfter}T00:00:00.000Z`);
+  try {
+    await assert.rejects(
+      transitionRequest(call(host, { requestId: future.requestId, action: 'accept' }), db),
+      (error) => error.code === 'failed-precondition'
+        && /arrival date has passed/i.test(error.message),
+    );
+  } finally {
+    Date.now = originalNow;
+  }
+  assert.equal((await db.doc(`hostingRequests/${future.requestId}`).get()).data().status, 'pending');
+});
+
 test('limits creation transactionally and rejects inactive users and hosts', async () => {
   const { host, traveller, listingId } = await seed('rate');
   await db.doc(`users/${traveller}`).update({ accountStatus: 'suspended' });

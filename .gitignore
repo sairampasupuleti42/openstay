@@ -26,9 +26,15 @@
 /.env
 /.env.*
 !.env.example
+/src/environments/firebase-config.generated.ts
 
 # Editors
 .DS_Store
 .idea/
 .vscode/*
 !.vscode/settings.json
+
+# Verification & AI Studio temp artifacts
+/.playwright-cli/
+/.aistudio/
+/public/assets/aistudio/

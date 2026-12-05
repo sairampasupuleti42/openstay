@@ -1,6 +1,6 @@
-<a class="skip-link" href="#main-content">Skip to content</a>
+<a class="skip-link" href="#main-content" title="Skip to content" aria-label="Skip to content">{{ 'NAV.SKIP_TO_CONTENT' | translate }}</a>
 <mat-toolbar class="app-toolbar" [class.mobile-menu-open]="isMobileNavOpen()">
-  <a class="brand" routerLink="/" aria-label="Openstay home">
+  <a class="brand" routerLink="/" title="Openstay home" aria-label="Openstay home">
     <img
       class="brand-logo"
       src="/logo-primary-COQDrkLb.png"
@@ -17,7 +17,7 @@
     [class.mobile-open]="isMobileNavOpen()"
   >
     <div class="mobile-nav-header">
-      <a class="mobile-nav-brand" routerLink="/" (click)="closeMobileNav()">
+      <a class="mobile-nav-brand" routerLink="/" title="Openstay home" aria-label="Openstay home" (click)="closeMobileNav()">
         Openstay
       </a>
       <button
@@ -25,6 +25,7 @@
         class="drawer-close"
         type="button"
         aria-label="Close navigation menu"
+        title="Close navigation menu"
         (click)="closeMobileNav()"
       >
         <span class="material-symbols-outlined" aria-hidden="true">close</span>
@@ -35,50 +36,89 @@
       routerLink="/"
       routerLinkActive="active"
       [routerLinkActiveOptions]="{ exact: true }"
+      [attr.aria-label]="'NAV.HOME' | translate"
+      [attr.title]="'NAV.HOME' | translate"
       (click)="closeMobileNav()"
     >
-      Home
+      {{ 'NAV.HOME' | translate }}
     </a>
     <a
       mat-button
       routerLink="/explore"
       routerLinkActive="active"
+      [attr.aria-label]="'NAV.EXPLORE' | translate"
+      [attr.title]="'NAV.EXPLORE' | translate"
       (click)="closeMobileNav()"
     >
-      Explore
+      {{ 'NAV.EXPLORE' | translate }}
     </a>
     @if (session$ | async; as session) {
       @if (session.user) {
-        <a mat-button routerLink="/messages" routerLinkActive="active" (click)="closeMobileNav()">
-          Messages
+        <a
+          mat-button
+          routerLink="/messages"
+          routerLinkActive="active"
+          [attr.aria-label]="'NAV.MESSAGES' | translate"
+          [attr.title]="'NAV.MESSAGES' | translate"
+          (click)="closeMobileNav()"
+        >
+          {{ 'NAV.MESSAGES' | translate }}
         </a>
-        <a mat-button routerLink="/notifications" routerLinkActive="active" (click)="closeMobileNav()">
-          Notifications
+        <a
+          mat-button
+          routerLink="/notifications"
+          routerLinkActive="active"
+          [attr.aria-label]="unreadNotificationCount() > 0 ? ('NAV.NOTIFICATIONS' | translate) + ' (' + unreadNotificationCount() + ' unread)' : ('NAV.NOTIFICATIONS' | translate)"
+          [attr.title]="'NAV.NOTIFICATIONS' | translate"
+          (click)="closeMobileNav()"
+        >
+          {{ 'NAV.NOTIFICATIONS' | translate }}
+          @if (unreadNotificationCount() > 0) {
+            <span class="nav-unread-badge" aria-hidden="true">{{ unreadNotificationCount() > 99 ? '99+' : unreadNotificationCount() }}</span>
+          }
         </a>
-        <a mat-button routerLink="/dashboard" routerLinkActive="active" (click)="closeMobileNav()">
-          Dashboard
+        <a
+          mat-button
+          routerLink="/dashboard"
+          routerLinkActive="active"
+          [attr.aria-label]="'NAV.DASHBOARD' | translate"
+          [attr.title]="'NAV.DASHBOARD' | translate"
+          (click)="closeMobileNav()"
+        >
+          {{ 'NAV.DASHBOARD' | translate }}
         </a>
-        <button mat-button class="signout-link" type="button" [disabled]="isSigningOut()" (click)="signOut()">
-          {{ isSigningOut() ? 'Signing out…' : 'Sign out' }}
+        <button
+          mat-button
+          class="signout-link"
+          type="button"
+          [disabled]="isSigningOut()"
+          [attr.aria-label]="'NAV.SIGN_OUT' | translate"
+          [attr.title]="'NAV.SIGN_OUT' | translate"
+          (click)="signOut()"
+        >
+          {{ isSigningOut() ? ('NAV.SIGNING_OUT' | translate) : ('NAV.SIGN_OUT' | translate) }}
         </button>
       } @else {
         <a
           mat-button
           class="signin-link"
           routerLink="/auth/login"
+          [attr.aria-label]="'NAV.SIGN_IN' | translate"
+          [attr.title]="'NAV.SIGN_IN' | translate"
           (click)="closeMobileNav()"
         >
-          Sign in
+          {{ 'NAV.SIGN_IN' | translate }}
         </a>
         <a
           mat-flat-button
           class="join-link"
           routerLink="/auth/register"
-          aria-label="Join Openstay"
+          [attr.aria-label]="'NAV.JOIN_OPENSTAY' | translate"
+          [attr.title]="'NAV.JOIN_OPENSTAY' | translate"
           (click)="closeMobileNav()"
         >
-          <span class="join-label-full">Join Openstay</span>
-          <span class="join-label-short" aria-hidden="true">Join</span>
+          <span class="join-label-full">{{ 'NAV.JOIN_OPENSTAY' | translate }}</span>
+          <span class="join-label-short" aria-hidden="true">{{ 'NAV.JOIN' | translate }}</span>
         </a>
       }
     }
@@ -87,15 +127,18 @@
         mat-stroked-button
         class="install-link"
         type="button"
-        aria-label="Install Openstay app"
+        [attr.aria-label]="'NAV.INSTALL_APP_ARIA' | translate"
+        [attr.title]="'NAV.INSTALL_APP' | translate"
         (click)="closeMobileNav(); installApp()"
       >
         <span class="material-symbols-outlined install-icon" aria-hidden="true">
           download
         </span>
-        <span class="install-label">Install app</span>
+        <span class="install-label">{{ 'NAV.INSTALL_APP' | translate }}</span>
       </button>
     }
+    <app-language-switcher />
+    <app-theme-toggle />
   </nav>
   <button
     mat-icon-button
@@ -104,6 +147,7 @@
     [attr.aria-expanded]="isMobileNavOpen()"
     aria-controls="primary-navigation"
     [attr.aria-label]="isMobileNavOpen() ? 'Close navigation menu' : 'Open navigation menu'"
+    [attr.title]="isMobileNavOpen() ? 'Close navigation menu' : 'Open navigation menu'"
     (click)="toggleMobileNav()"
   >
     <span class="material-symbols-outlined" aria-hidden="true">
@@ -129,59 +173,102 @@
   <p class="auth-error" role="alert">{{ signOutError() }}</p>
 }
 
+<app-offline-indicator />
+
+@if (pwa.updateBanner(); as update) {
+  <div
+    class="status-banner status-banner--update"
+    role="status"
+    aria-live="polite"
+  >
+    <div class="status-banner__content">
+      <mat-icon aria-hidden="true">{{ update.icon }}</mat-icon>
+      <div class="status-banner__copy">
+        <strong>{{ update.title }}</strong>
+        <span>{{ update.detail }}</span>
+      </div>
+    </div>
+    <button
+      mat-stroked-button
+      type="button"
+      class="status-banner__action"
+      [disabled]="pwa.isActivatingUpdate()"
+      (click)="pwa.activateUpdate()"
+    >
+      <mat-icon aria-hidden="true">refresh</mat-icon>
+      <span>{{ update.actionLabel }}</span>
+    </button>
+  </div>
+}
+
 <main id="main-content" class="app-main" tabindex="-1">
   <router-outlet />
 </main>
 
-<footer class="app-footer">
-  <span>Openstay</span>
-  <span>Stay local. Connect globally.</span>
-  <div class="language-selector">
-    <label for="language-select">{{ 'LANGUAGE_PREFERENCE' | translate }}</label>
-    <select id="language-select" (change)="changeLanguage($event.target.value)">
-      <option value="en">English</option>
-      <option value="fr">Français</option>
-      <option value="es">Español</option>
-      <option value="de">Deutsch</option>
-      <option value="it">Italiano</option>
-      <option value="ar">العربية</option>
-      <option value="zh-Hans">简体中文</option>
-      <option value="ja">日本語</option>
-      <option value="kn">ಕನ್ನಡ</option>
-      <option value="ml">മലയാളം</option>
-      <option value="ta">தமிழ்</option>
-      <option value="te">తెలుగు</option>
-      <option value="hi">हिन्दी</option>
-      <option value="en-GB">English (UK)</option>
-      <option value="en-IN">English (India)</option>
-    </select>
-  </div>
-</footer>
+<app-footer />
 
 <nav class="bottom-nav" aria-label="Mobile navigation">
-  <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" ariaCurrentWhenActive="page" (click)="closeMobileNav()">
+  <a
+    routerLink="/"
+    routerLinkActive="active"
+    [routerLinkActiveOptions]="{ exact: true }"
+    ariaCurrentWhenActive="page"
+    [attr.aria-label]="'NAV.HOME' | translate"
+    [attr.title]="'NAV.HOME' | translate"
+    (click)="closeMobileNav()"
+  >
     <span class="material-symbols-outlined" aria-hidden="true">home</span>
-    <span>Home</span>
+    <span>{{ 'NAV.HOME' | translate }}</span>
   </a>
-  <a routerLink="/explore" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNav()">
+  <a
+    routerLink="/explore"
+    routerLinkActive="active"
+    ariaCurrentWhenActive="page"
+    [attr.aria-label]="'NAV.EXPLORE' | translate"
+    [attr.title]="'NAV.EXPLORE' | translate"
+    (click)="closeMobileNav()"
+  >
     <span class="material-symbols-outlined" aria-hidden="true">explore</span>
-    <span>Explore</span>
+    <span>{{ 'NAV.EXPLORE' | translate }}</span>
   </a>
   @if (session$ | async; as session) {
     @if (session.user) {
-      <a routerLink="/messages" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNav()">
+      <a
+        routerLink="/messages"
+        routerLinkActive="active"
+        ariaCurrentWhenActive="page"
+        [attr.aria-label]="'NAV.MESSAGES' | translate"
+        [attr.title]="'NAV.MESSAGES' | translate"
+        (click)="closeMobileNav()"
+      >
         <span class="material-symbols-outlined" aria-hidden="true">chat_bubble</span>
-        <span>Messages</span>
+        <span>{{ 'NAV.MESSAGES' | translate }}</span>
       </a>
-      <a routerLink="/dashboard" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNav()">
+      <a
+        routerLink="/dashboard"
+        routerLinkActive="active"
+        ariaCurrentWhenActive="page"
+        [attr.aria-label]="'NAV.DASHBOARD' | translate"
+        [attr.title]="'NAV.DASHBOARD' | translate"
+        (click)="closeMobileNav()"
+      >
         <span class="material-symbols-outlined" aria-hidden="true">person</span>
-        <span>Dashboard</span>
+        <span>{{ 'NAV.DASHBOARD' | translate }}</span>
       </a>
     } @else {
-      <a routerLink="/auth/login" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="closeMobileNav()">
+      <a
+        routerLink="/auth/login"
+        routerLinkActive="active"
+        ariaCurrentWhenActive="page"
+        [attr.aria-label]="'NAV.SIGN_IN' | translate"
+        [attr.title]="'NAV.SIGN_IN' | translate"
+        (click)="closeMobileNav()"
+      >
         <span class="material-symbols-outlined" aria-hidden="true">person</span>
-        <span>Sign in</span>
+        <span>{{ 'NAV.SIGN_IN' | translate }}</span>
       </a>
     }
   }
 </nav>
+
+

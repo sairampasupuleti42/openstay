@@ -5,12 +5,22 @@ import { backendErrorMessage } from '../errors/backend-error-message';
 import {
   MemberDiscoveryFilters,
   MemberDiscoveryPage,
+  MemberSupportRequest,
+  MemberSupportRequestInput,
   AppealableDecision,
+  DiscoverableMemberProfileResponse,
+  MemberDiscoveryVisibility,
+  MemberDiscoveryVisibilityField,
   ModerationAppeal,
   ModerationAppealReviewSummary,
   ModerationAppealSummary,
   ReporterReport,
   RestrictionScope,
+  SupportCase,
+  SupportCaseMetrics,
+  SupportCaseNote,
+  SupportCaseStatus,
+  SupportCaseSummary,
   TrustReportInput,
   TrustSafetyAccess,
   TrustSafetyCase,
@@ -24,6 +34,64 @@ export class TrustSafetyService {
 
   submitReport(input: TrustReportInput): Promise<{ reportId: string; caseId: string; status: string }> {
     return this.call('submitTrustReport', input);
+  }
+
+  submitSupportRequest(input: MemberSupportRequestInput): Promise<{ requestId: string; status: string }> {
+    return this.call('submitMemberSupportRequest', input);
+  }
+
+  listSupportRequests(cursor: string | null): Promise<{
+    items: MemberSupportRequest[];
+    nextCursor: string | null;
+  }> {
+    return this.call('listMyMemberSupportRequests', { cursor });
+  }
+
+  listSupportCases(cursor: string | null, status?: SupportCaseStatus): Promise<{
+    items: SupportCaseSummary[];
+    nextCursor: string | null;
+  }> {
+    return this.call('listSupportCases', { cursor, ...(status ? { status } : {}) });
+  }
+
+  getSupportCase(caseId: string): Promise<SupportCase> {
+    return this.call('getSupportCase', { caseId });
+  }
+
+  listSupportCaseNotes(caseId: string, cursor: string): Promise<{
+    items: SupportCaseNote[];
+    nextCursor: string | null;
+  }> {
+    return this.call('listSupportCaseNotes', { caseId, cursor });
+  }
+
+  assignSupportCase(input: {
+    caseId: string;
+    assigneeUid: string | null;
+    reason: string;
+  }): Promise<{ caseId: string; assignedTo: string | null; changed: boolean }> {
+    return this.call('assignSupportCase', input);
+  }
+
+  updateSupportCaseStatus(input: {
+    caseId: string;
+    expectedStatus: SupportCaseStatus;
+    status: SupportCaseStatus;
+    reason: string;
+  }): Promise<{ caseId: string; status: SupportCaseStatus }> {
+    return this.call('updateSupportCaseStatus', input);
+  }
+
+  addSupportCaseNote(
+    caseId: string,
+    note: string,
+    idempotencyKey: string,
+  ): Promise<{ caseId: string; noteId: string }> {
+    return this.call('addSupportCaseNote', { caseId, note, idempotencyKey });
+  }
+
+  getSupportCaseMetrics(): Promise<SupportCaseMetrics> {
+    return this.call('getSupportCaseMetrics', {});
   }
 
   listReports(cursor: string | null): Promise<{ items: ReporterReport[]; nextCursor: string | null }> {
@@ -57,6 +125,31 @@ export class TrustSafetyService {
     idempotencyKey: string;
   }): Promise<{ caseId: string; held: boolean }> {
     return this.call('setModerationCaseLegalHold', input);
+  }
+
+  moderateCommunityContent(input: {
+    caseId: string;
+    action: 'remove' | 'restore';
+    reason: string;
+    idempotencyKey: string;
+  }): Promise<{ actionId: string; action: 'remove' | 'restore' }> {
+    return this.call('moderateCommunityContent', input);
+  }
+
+  listMyCommunityModerationDecisions(): Promise<{
+    items: {
+      decisionActionId: string;
+      targetType: 'communityPost' | 'communityComment';
+      targetId: string;
+      reason: string;
+      body: string | null;
+      status: string;
+      appealDeadline: string;
+      canAppeal: boolean;
+      createdAt: string;
+    }[];
+  }> {
+    return this.call('listMyCommunityModerationDecisions', {});
   }
 
   listCases(
@@ -108,6 +201,7 @@ export class TrustSafetyService {
   submitAppeal(input: {
     decisionActionId: string;
     reason: string;
+    additionalEvidence?: string;
     idempotencyKey: string;
   }): Promise<{ appealId: string; status: string }> {
     return this.call('submitModerationAppeal', input);
@@ -156,8 +250,15 @@ export class TrustSafetyService {
     return this.call('setMemberDiscoveryConsent', { enabled, idempotencyKey });
   }
 
-  getDiscoveryConsent(): Promise<{ enabled: boolean }> {
+  getDiscoveryConsent(): Promise<{ enabled: boolean; visibility: MemberDiscoveryVisibility }> {
     return this.call('getMemberDiscoveryConsent', {});
+  }
+
+  setDiscoveryVisibility(
+    field: MemberDiscoveryVisibilityField,
+    visible: boolean,
+  ): Promise<{ visibility: MemberDiscoveryVisibility }> {
+    return this.call('setMemberDiscoveryVisibility', { field, visible });
   }
 
   searchMembers(
@@ -166,6 +267,10 @@ export class TrustSafetyService {
     cursor: string | null,
   ): Promise<MemberDiscoveryPage> {
     return this.call('searchDiscoverableMembers', { filters, pageSize, cursor });
+  }
+
+  getMemberProfile(username: string): Promise<DiscoverableMemberProfileResponse | null> {
+    return this.call('getDiscoverableMemberProfile', { username });
   }
 
   errorMessage(error: unknown): string {

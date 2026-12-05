@@ -41,11 +41,22 @@ export const appealsAccessGuard: CanActivateFn = async (_route, state) => {
   return true;
 };
 
+export const accountLifecycleGuard: CanActivateFn = appealsAccessGuard;
+
 export const trustSafetyStaffGuard: CanActivateFn = async () => {
   const trustSafety = inject(TrustSafetyService);
   const router = inject(Router);
   const access = await trustSafety.getStaffAccess();
   return access.canReviewCases
+    ? true
+    : router.createUrlTree(['/dashboard']);
+};
+
+export const supportCaseStaffGuard: CanActivateFn = async () => {
+  const trustSafety = inject(TrustSafetyService);
+  const router = inject(Router);
+  const access = await trustSafety.getStaffAccess();
+  return access.role === 'SUPPORT'
     ? true
     : router.createUrlTree(['/dashboard']);
 };

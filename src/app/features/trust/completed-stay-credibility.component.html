@@ -1,0 +1,17 @@
+<section class="credibility" aria-labelledby="credibility-heading">
+  <h2 id="credibility-heading">Completed-stay credibility</h2>
+  <p class="source">Based on member ratings submitted after mutually confirmed completed stays.</p>
+  @if (summary.averageRating !== null) {
+    <p class="rating">
+      <strong>{{ summary.averageRating }} / 5</strong>
+      average rating from {{ summary.reviewCount }}
+      {{ summary.reviewCount === 1 ? 'completed-stay review' : 'completed-stay reviews' }}
+    </p>
+  } @else {
+    <p>No completed-stay ratings yet.</p>
+  }
+  <p class="limitation">
+    Ratings reflect member feedback only. They are not identity verification, a safety guarantee,
+    or a complete account of someone's experience.
+  </p>
+</section>

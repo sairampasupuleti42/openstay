@@ -51,6 +51,12 @@ test('case legal holds are independent, audited, and pause linked retention clea
       status: 'active',
     }),
   ]);
+  await db.doc('platformGovernance/superAdmin').set({
+    uid: adminUid,
+    email: 'sairampasupuleti.42@gmail.com',
+    status: 'active',
+    bindingVersion: 1,
+  });
   await db.doc(`moderationCases/${caseId}`).set({
     caseId,
     targetUid,
@@ -73,6 +79,8 @@ test('case legal holds are independent, audited, and pause linked retention clea
       caseId,
       targetUid,
       status: 'decided',
+      outcome: 'upheld',
+      decidedAt: now,
       retentionAt: expiredAt,
     }),
     db.doc(`moderationActions/${actionId}`).set({
@@ -112,6 +120,12 @@ test('case legal holds are independent, audited, and pause linked retention clea
     caseId,
     held: true,
   });
+  await assert.rejects(updateCaseLegalHold(call(reporterUid, {
+    caseId,
+    held: false,
+    reason: 'Attempt to release the hold.',
+    idempotencyKey: 'retention-legal-hold-release-denied-01',
+  }), db), { code: 'permission-denied' });
   await purgeExpiredRecords(db, Timestamp.fromMillis(now.toMillis() + 10 * 365 * 86_400_000));
   assert.equal((await db.doc(`reports/${reportId}`).get()).exists, true);
   assert.equal((await db.doc(`appeals/${appealId}`).get()).exists, true);
@@ -123,9 +137,154 @@ test('case legal holds are independent, audited, and pause linked retention clea
     reason: 'The legal hold is authorized for release.',
     idempotencyKey: 'retention-legal-hold-released-01',
   }), db);
+  const holdEvents = await db.collection(`moderationCases/${caseId}/legalHoldEvents`).get();
+  const releaseEvent = holdEvents.docs.find((event) => event.data().held === false);
+  assert.ok(releaseEvent);
+  assert.equal(releaseEvent.data().actorUid, adminUid);
+  assert.equal(releaseEvent.data().reason, 'The legal hold is authorized for release.');
+  const holdAudits = await db.collection('auditLogs').where('caseId', '==', caseId).get();
+  assert.ok(holdAudits.docs.some((audit) =>
+    audit.data().action === 'legal_hold_released'
+    && audit.data().actorUid === adminUid
+    && audit.data().reason === 'The legal hold is authorized for release.'));
   await purgeExpiredRecords(db, Timestamp.fromMillis(now.toMillis() + 10 * 365 * 86_400_000));
   assert.equal((await db.doc(`reports/${reportId}`).get()).exists, false);
   assert.equal((await db.doc(`reportStatuses/${reportId}`).get()).exists, false);
   assert.equal((await db.doc(`appeals/${appealId}`).get()).exists, false);
   assert.equal((await db.doc(`moderationCases/${caseId}`).get()).exists, false);
+});
+
+test('community post and engagement operation state is cleaned after its retention window', async () => {
+  const rateId = id('community-rate-limit');
+  const operationId = id('community-post-operation');
+  const engagementOperationId = id('community-engagement-operation');
+  const expiredAt = Timestamp.fromMillis(Date.now() - 1);
+  await Promise.all([
+    db.doc(`communityRateLimits/${rateId}`).set({
+      uidDigest: rateId,
+      mutationTimestamps: [],
+      firstPublishTimestamps: [],
+      updatedAt: expiredAt,
+      retentionAt: expiredAt,
+    }),
+    db.doc(`communityPostOperations/${operationId}`).set({
+      uidDigest: rateId,
+      action: 'publish',
+      postId: id('community-post'),
+      inputFingerprint: id('community-input'),
+      createdAt: expiredAt,
+      retentionAt: expiredAt,
+    }),
+    db.doc(`communityEngagementOperations/${engagementOperationId}`).set({
+      actorUid: uid('engagement-actor'),
+      postId: id('engagement-post'),
+      action: 'create',
+      createdAt: expiredAt,
+      retentionAt: expiredAt,
+    }),
+  ]);
+
+  const result = await purgeExpiredRecords(db, Timestamp.now());
+  assert.equal(result.deletedCount, 3);
+  assert.equal((await db.doc(`communityRateLimits/${rateId}`).get()).exists, false);
+  assert.equal((await db.doc(`communityPostOperations/${operationId}`).get()).exists, false);
+  assert.equal((await db.doc(
+    `communityEngagementOperations/${engagementOperationId}`,
+  ).get()).exists, false);
+});
+
+test('removed content retention waits for active appeals and holds, then erases only content evidence', async () => {
+  const caseId = id('retained-content-case');
+  const actionId = id('retained-content-action');
+  const targetUid = uid('retained-content-author');
+  const postId = id('retained-content-post');
+  const now = Timestamp.now();
+  const expiredAt = Timestamp.fromMillis(now.toMillis() - 1);
+  const removedAt = Timestamp.fromMillis(now.toMillis() - 180 * 86_400_000);
+  await Promise.all([
+    db.doc(`moderationCases/${caseId}`).set({
+      caseId,
+      targetType: 'communityPost',
+      targetId: postId,
+      targetUid,
+      status: 'resolved',
+      legalHold: true,
+      retentionAt: Timestamp.fromMillis(now.toMillis() + 365 * 86_400_000),
+    }),
+    db.doc(`communityPosts/${postId}`).set({
+      authorUid: targetUid,
+      body: 'Removed content body.',
+      status: 'moderation_removed',
+      audience: 'private',
+      publishedAt: null,
+      audienceConsentAt: null,
+      audienceConsentVersion: null,
+      moderationDecisionId: actionId,
+      createdAt: removedAt,
+      updatedAt: removedAt,
+    }),
+    db.doc(`communityModerationEvidence/${actionId}`).set({
+      evidenceId: actionId,
+      caseId,
+      targetUid,
+      targetType: 'communityPost',
+      targetId: postId,
+      body: 'Removed content body.',
+      originalStatus: 'published',
+      originalAudience: 'community',
+      removedAt,
+      retentionAt: expiredAt,
+      legalHold: false,
+    }),
+    db.doc(`moderationActions/${actionId}`).set({
+      actionId,
+      caseId,
+      targetUid,
+      action: 'community_content_removed',
+      retentionAt: expiredAt,
+    }),
+    db.doc(`appeals/${id('retained-content-appeal')}`).set({
+      appealId: id('retained-content-appeal'),
+      decisionActionId: actionId,
+      caseId,
+      targetUid,
+      status: 'under_review',
+      retentionAt: expiredAt,
+    }),
+    db.doc(`auditLogs/${id('retained-content-audit')}`).set({
+      caseId,
+      action: 'community_content_removed',
+      retentionAt: Timestamp.fromMillis(now.toMillis() + 365 * 86_400_000),
+    }),
+  ]);
+  await purgeExpiredRecords(db, now);
+  assert.equal((await db.doc(`communityModerationEvidence/${actionId}`).get()).exists, true);
+  assert.equal((await db.doc(`moderationActions/${actionId}`).get()).exists, true);
+  assert.equal((await db.doc(`communityPosts/${postId}`).get()).data().body,
+    'Removed content body.');
+
+  await db.doc(`moderationCases/${caseId}`).update({ legalHold: false });
+  await purgeExpiredRecords(db, now);
+  assert.equal((await db.doc(`communityModerationEvidence/${actionId}`).get()).exists, true);
+  assert.equal((await db.doc(`moderationActions/${actionId}`).get()).exists, true);
+
+  const appeal = await db.collection('appeals')
+    .where('decisionActionId', '==', actionId).limit(1).get();
+  await appeal.docs[0].ref.update({
+    status: 'decided',
+    outcome: 'upheld',
+    decidedAt: now,
+  });
+  await purgeExpiredRecords(db, now);
+  assert.equal((await db.doc(`communityModerationEvidence/${actionId}`).get()).exists, false);
+  assert.equal((await db.doc(`moderationActions/${actionId}`).get()).exists, false);
+  const erasedPost = (await db.doc(`communityPosts/${postId}`).get()).data();
+  assert.equal(erasedPost.body, '');
+  assert.equal(erasedPost.status, 'deleted');
+  const retainedAudit = await db.collection('auditLogs')
+    .where('caseId', '==', caseId).get();
+  assert.equal(retainedAudit.size, 2);
+  assert.ok(retainedAudit.docs.some((doc) =>
+    doc.data().action === 'community_content_permanently_deleted'
+    && doc.data().retentionAt === null));
 });

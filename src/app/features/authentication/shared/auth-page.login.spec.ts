@@ -65,7 +65,7 @@ describe('AuthPageComponent login', () => {
 
     await component.submit();
 
-    expect(signIn).toHaveBeenCalledWith('traveller@example.com', 'OpenstayRoad!2026');
+    expect(signIn).toHaveBeenCalledWith('traveller@example.com', 'OpenstayRoad!2026', false);
     expect(destinationFor).toHaveBeenCalledWith(user);
     expect(navigateByUrl).toHaveBeenCalledWith('/dashboard');
     expect(component.errorMessage()).toBe('');
@@ -104,9 +104,20 @@ describe('AuthPageComponent login', () => {
     destinationFor.mockResolvedValue('/dashboard');
     const component = createComponent();
 
+    component.form.controls.rememberDevice.setValue(true);
     await component.signInWithGoogle();
 
+    expect(signInWithGoogle).toHaveBeenCalledWith(true);
     expect(navigateByUrl).toHaveBeenCalledWith('/requests/new/listing-1');
+  });
+
+  it('starts each sign-in flow with remember-device unchecked and exposes a labelled control', () => {
+    const fixture = TestBed.createComponent(AuthPageComponent);
+    fixture.detectChanges();
+
+    const rememberControl = fixture.nativeElement.querySelector('.remember-device') as HTMLLabelElement;
+    expect(rememberControl.textContent).toContain('Remember this device');
+    expect((rememberControl.querySelector('input') as HTMLInputElement).checked).toBe(false);
   });
 
   it('ignores an external return URL and uses the normal destination', async () => {

@@ -47,8 +47,6 @@ export class TrustReportPageComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   readonly loading = signal(false);
   readonly loadingReports = signal(true);
-  readonly canOverrideRateLimit = signal(false);
-  readonly staffAccessError = signal('');
   readonly error = signal('');
   readonly success = signal('');
   readonly reports = signal<ReporterReport[]>([]);
@@ -75,6 +73,8 @@ export class TrustReportPageComponent implements OnInit {
     { value: 'hostingRequest', label: 'Stay or request' },
     { value: 'conversationMessage', label: 'Conversation message' },
     { value: 'stayReview', label: 'Stay review' },
+    { value: 'communityPost', label: 'Community post' },
+    { value: 'communityComment', label: 'Community comment' },
   ];
   readonly form = this.formBuilder.group({
     targetType: this.formBuilder.control<TrustReportTargetType>('hostingRequest', Validators.required),
@@ -84,7 +84,6 @@ export class TrustReportPageComponent implements OnInit {
       Validators.required,
       Validators.maxLength(2000),
     ]),
-    rateLimitOverrideReason: this.formBuilder.control('', Validators.maxLength(500)),
   });
 
   ngOnInit(): void {
@@ -103,7 +102,6 @@ export class TrustReportPageComponent implements OnInit {
       if (type === 'hostingRequest') this.loadRequestHistory();
     });
     if (this.form.controls.targetType.value === 'hostingRequest') this.loadRequestHistory();
-    void this.loadStaffAccess();
     void this.loadReports();
   }
 
@@ -139,16 +137,6 @@ export class TrustReportPageComponent implements OnInit {
       this.requestHistory()[kind].items.some((item) => item.requestId === id));
   }
 
-  async loadStaffAccess(): Promise<void> {
-    this.staffAccessError.set('');
-    try {
-      const access = await this.service.getStaffAccess();
-      this.canOverrideRateLimit.set(access.role === 'SUPER_ADMIN');
-    } catch (error) {
-      this.staffAccessError.set(this.service.errorMessage(error));
-    }
-  }
-
   async submit(): Promise<void> {
     if (this.form.invalid || this.loading()) {
       this.form.markAllAsTouched();
@@ -158,19 +146,13 @@ export class TrustReportPageComponent implements OnInit {
     this.error.set('');
     this.success.set('');
     const value = this.form.getRawValue();
-    const { rateLimitOverrideReason, ...report } = value;
-    const overrideReason = rateLimitOverrideReason.trim();
     try {
       await this.service.submitReport({
-        ...report,
-        ...(this.canOverrideRateLimit() && overrideReason
-          ? { rateLimitOverrideReason: overrideReason }
-          : {}),
+        ...value,
         idempotencyKey: crypto.randomUUID(),
       });
-      this.success.set('Your report was submitted privately. It does not automatically restrict anyone.');
+      this.success.set('Your report was submitted privately. It does not automatically remove content or restrict anyone.');
       this.form.controls.description.reset('');
-      this.form.controls.rateLimitOverrideReason.reset('');
       await this.loadReports();
     } catch (error) {
       this.error.set(this.service.errorMessage(error));

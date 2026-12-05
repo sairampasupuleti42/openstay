@@ -1,0 +1,91 @@
+<main class="page">
+  <header class="page-header">
+    <div>
+      <p class="eyebrow">Openstay community</p>
+      <h1>Community feed</h1>
+      <p class="intro">Travel experiences and cultural exchange from eligible members.</p>
+    </div>
+    <a mat-stroked-button routerLink="/community/posts">Manage your posts</a>
+  </header>
+
+  <nav class="feed-nav" aria-label="Community feed">
+    <button mat-stroked-button type="button" [attr.aria-current]="feed() === 'following' ? 'page' : null"
+      [disabled]="loading()" (click)="selectFeed('following')">Following</button>
+    <button mat-stroked-button type="button" [attr.aria-current]="feed() === 'discover' ? 'page' : null"
+      [disabled]="loading()" (click)="selectFeed('discover')">Discover</button>
+    <a mat-button routerLink="/community">Discover members</a>
+  </nav>
+
+  @if (actionError()) {
+    <p class="error" role="alert">{{ actionError() }}</p>
+  }
+  @if (loading() && items().length === 0) {
+    <p class="state" role="status">Loading community posts…</p>
+  } @else if (error()) {
+    <section class="state">
+      <p class="error" role="alert">{{ error() }}</p>
+      <button mat-stroked-button type="button" (click)="retry()">Try again</button>
+    </section>
+  } @else if (items().length === 0) {
+    <p class="state" role="status">
+      {{ feed() === 'following'
+        ? 'Posts from members you follow will appear here.'
+        : 'No discoverable community posts are available right now.' }}
+    </p>
+  } @else {
+    <section class="feed-list" aria-label="Community posts">
+      @for (post of items(); track post.postId) {
+        <article class="post-card">
+          <header class="post-header">
+            <div>
+              <a class="author" [routerLink]="['/community', post.author.username]">
+                {{ post.author.displayName }} <span>&#64;{{ post.author.username }}</span>
+              </a>
+              <time [attr.datetime]="post.publishedAt">{{ post.publishedAt | date:'medium' }}</time>
+            </div>
+            @if (!post.own) {
+              <button mat-stroked-button type="button" [disabled]="busyPosts().has(post.postId)"
+                [attr.aria-pressed]="post.isFollowed"
+                (click)="toggleFollow(post)">
+                {{ post.isFollowed ? 'Following' : 'Follow' }}
+              </button>
+            }
+          </header>
+          <p class="post-body">{{ post.body }}</p>
+          <div class="post-actions">
+            <button mat-button type="button" [disabled]="busyPosts().has(post.postId)"
+              [attr.aria-pressed]="post.likedByMe" (click)="toggleLike(post)">
+              {{ post.likedByMe ? 'Unlike' : 'Like' }} · {{ post.reactionCount }}
+            </button>
+            <a mat-button [routerLink]="['/community/posts', post.postId]">
+              Discuss · {{ post.commentCount }}
+            </a>
+          </div>
+          @if (post.comments.length) {
+            <ul class="comment-preview" aria-label="Recent comments">
+              @for (comment of post.comments; track comment.commentId) {
+                <li><strong>{{ comment.authorDisplayName }}</strong>: {{ comment.body }}</li>
+              }
+            </ul>
+          }
+          <a class="discussion-link" [routerLink]="['/community/posts', post.postId]">
+            View post and discussion
+          </a>
+        </article>
+      }
+    </section>
+    @if (hasMore()) {
+      <div class="load-more">
+        <button mat-stroked-button type="button" [disabled]="loadingMore()" (click)="loadMore()">
+          {{ loadingMore() ? 'Loading…' : 'Load more posts' }}
+        </button>
+      </div>
+    }
+    @if (error()) {
+      <section class="state">
+        <p class="error" role="alert">{{ error() }}</p>
+        <button mat-stroked-button type="button" [disabled]="loadingMore()" (click)="loadMore()">Try loading more</button>
+      </section>
+    }
+  }
+</main>

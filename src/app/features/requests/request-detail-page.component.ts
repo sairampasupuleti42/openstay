@@ -1,14 +1,23 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import {
+  canConfirmStayCompletion,
+  canInitiateStayCompletion,
+  createAsyncGenerationTracker,
+  isAcceptedStayActiveNow,
+  isCheckoutDayAwaitingPostCheckout,
+  todayCalendarDate,
+} from '../../core/hosting/host-traveler-workflow-logic';
 import { HostingRequestDetails } from '../../core/models/hosting-request.model';
 import { BlockService } from '../../core/services/block.service';
 import { ConversationService } from '../../core/services/conversation.service';
 import { HostingRequestService } from '../../core/services/hosting-request.service';
+import { CompletedStayCredibilityComponent } from '../trust/completed-stay-credibility.component';
 
 @Component({
   selector: 'app-request-detail-page',
-  imports: [MatButtonModule, RouterLink],
+  imports: [CompletedStayCredibilityComponent, MatButtonModule, RouterLink],
   templateUrl: './request-detail-page.component.html',
   styleUrl: './request-detail-page.component.scss',
 })
@@ -18,6 +27,7 @@ export class RequestDetailPageComponent implements OnInit {
   private readonly service = inject(HostingRequestService);
   private readonly blocks = inject(BlockService);
   private readonly conversations = inject(ConversationService);
+  private readonly loadTracker = createAsyncGenerationTracker();
   readonly details = signal<HostingRequestDetails | null>(null);
   readonly loading = signal(true);
   readonly error = signal('');
@@ -38,14 +48,20 @@ export class RequestDetailPageComponent implements OnInit {
   }
 
   async load(): Promise<void> {
+    const token = this.loadTracker.next();
     this.loading.set(true);
     this.error.set('');
     try {
-      this.details.set(await this.service.details(this.requestId));
+      const fresh = await this.service.details(this.requestId, true);
+      if (!this.loadTracker.isLatest(token)) return;
+      this.details.set(fresh);
     } catch (error) {
+      if (!this.loadTracker.isLatest(token)) return;
       this.error.set(this.service.errorMessage(error));
     } finally {
-      this.loading.set(false);
+      if (this.loadTracker.isLatest(token)) {
+        this.loading.set(false);
+      }
     }
   }
 
@@ -104,18 +120,38 @@ export class RequestDetailPageComponent implements OnInit {
     }
   }
 
+  isActiveStayNow(): boolean {
+    const request = this.details();
+    return Boolean(request && isAcceptedStayActiveNow(request, todayCalendarDate()));
+  }
+
+  isCheckoutToday(): boolean {
+    const request = this.details();
+    return Boolean(
+      request && isCheckoutDayAwaitingPostCheckout(
+        request.status,
+        request.completion.status,
+        request.endDate,
+        todayCalendarDate(),
+      ),
+    );
+  }
+
   canStartCompletion(): boolean {
     const request = this.details();
-    return request?.status === 'accepted'
-      && request.completion.status === 'not_started'
-      && request.endDate < new Date().toISOString().slice(0, 10);
+    return Boolean(
+      request && canInitiateStayCompletion(
+        request.status,
+        request.completion.status,
+        request.endDate,
+        todayCalendarDate(),
+      ),
+    );
   }
 
   canConfirmCompletion(): boolean {
     const completion = this.details()?.completion;
-    return completion?.status === 'pending'
-      && completion.reason === 'awaiting_confirmation'
-      && !completion.viewerConfirmed;
+    return Boolean(completion && canConfirmStayCompletion(completion));
   }
 
   async initiateCompletion(): Promise<void> {

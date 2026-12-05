@@ -1,6 +1,13 @@
 import { Injectable, inject } from '@angular/core';
 import { FirebaseApp } from '@angular/fire/app';
+import { Auth } from '@angular/fire/auth';
 import { backendErrorMessage } from '../errors/backend-error-message';
+import {
+  OperationType,
+  handleFirestoreError,
+  isFirestorePermissionError,
+  rethrowFirestoreError,
+} from '../errors/firestore-error';
 import {
   DocumentData,
   Firestore,
@@ -19,14 +26,17 @@ import {
   ConversationMessage,
   ConversationPage,
   ConversationSummary,
+  MessageReplyReference,
   RealtimeMessagePage,
 } from '../models/conversation.model';
+import { ReactionEmoji, ReactionMap, normalizeReactions } from '../chat/message-interactions';
 
 const messagePageSize = 50;
 
 @Injectable({ providedIn: 'root' })
 export class ConversationService {
   private readonly app = inject(FirebaseApp);
+  private readonly auth = inject(Auth, { optional: true });
   private readonly firestore = inject(Firestore);
   private functions?: ReturnType<typeof import('firebase/functions').getFunctions>;
 
@@ -59,12 +69,49 @@ export class ConversationService {
     >(functions, 'openConversation')({ requestId })).data;
   }
 
-  async send(requestId: string, text: string, idempotencyKey: string): Promise<{ messageId: string }> {
+  async send(
+    requestId: string,
+    text: string,
+    idempotencyKey: string,
+    replyToMessageId?: string,
+  ): Promise<{ messageId: string }> {
+    const { sdk, functions } = await this.getFunctions();
+    const payload: {
+      requestId: string;
+      text: string;
+      idempotencyKey: string;
+      replyToMessageId?: string;
+    } = { requestId, text, idempotencyKey };
+    if (replyToMessageId) {
+      payload.replyToMessageId = replyToMessageId;
+    }
+    return (await sdk.httpsCallable<
+      typeof payload,
+      { messageId: string; conversationId: string }
+    >(functions, 'sendConversationMessage')(payload)).data;
+  }
+
+  async toggleReaction(
+    requestId: string,
+    messageId: string,
+    emoji: ReactionEmoji,
+  ): Promise<{ conversationId: string; messageId: string; reactions: ReactionMap }> {
     const { sdk, functions } = await this.getFunctions();
     return (await sdk.httpsCallable<
-      { requestId: string; text: string; idempotencyKey: string },
-      { messageId: string; conversationId: string }
-    >(functions, 'sendConversationMessage')({ requestId, text, idempotencyKey })).data;
+      { requestId: string; messageId: string; emoji: ReactionEmoji },
+      { conversationId: string; messageId: string; reactions: ReactionMap }
+    >(functions, 'reactToConversationMessage')({ requestId, messageId, emoji })).data;
+  }
+
+  async deleteMessage(
+    requestId: string,
+    messageId: string,
+  ): Promise<{ deleted: boolean; conversationId: string; messageId: string }> {
+    const { sdk, functions } = await this.getFunctions();
+    return (await sdk.httpsCallable<
+      { requestId: string; messageId: string },
+      { deleted: boolean; conversationId: string; messageId: string }
+    >(functions, 'deleteConversationMessage')({ requestId, messageId })).data;
   }
 
   async markRead(requestId: string): Promise<void> {
@@ -82,18 +129,37 @@ export class ConversationService {
       orderBy('createdAt', 'desc'),
       limit(messagePageSize + 1),
     );
-    return onSnapshot(messageQuery, (snapshot) => {
-      try {
-        const page = snapshot.docs.slice(0, messagePageSize);
-        next({
-          items: page.map((item) => this.message(item, requestId)).reverse(),
-          cursor: page.at(-1) ?? null,
-          hasOlder: snapshot.docs.length > messagePageSize,
-        });
-      } catch (validationError) {
-        error(validationError);
-      }
-    }, error);
+    return onSnapshot(
+      messageQuery,
+      (snapshot) => {
+        try {
+          const page = snapshot.docs.slice(0, messagePageSize);
+          next({
+            items: page.map((item) => this.message(item, requestId)).reverse(),
+            cursor: page.at(-1) ?? null,
+            hasOlder: snapshot.docs.length > messagePageSize,
+          });
+        } catch (validationError) {
+          error(validationError);
+        }
+      },
+      (snapshotError) => {
+        if (isFirestorePermissionError(snapshotError)) {
+          try {
+            handleFirestoreError(
+              this.auth,
+              snapshotError,
+              OperationType.LIST,
+              `conversations/${requestId}/messages`,
+            );
+          } catch (formattedError) {
+            error(formattedError);
+          }
+          return;
+        }
+        error(snapshotError);
+      },
+    );
   }
 
   async loadOlder(
@@ -107,7 +173,17 @@ export class ConversationService {
       limit(messagePageSize + 1),
     );
     const { getDocs } = await import('@angular/fire/firestore');
-    const snapshot = await getDocs(olderQuery);
+    let snapshot;
+    try {
+      snapshot = await getDocs(olderQuery);
+    } catch (err) {
+      rethrowFirestoreError(
+        this.auth,
+        err,
+        OperationType.LIST,
+        `conversations/${requestId}/messages`,
+      );
+    }
     const page = snapshot.docs.slice(0, messagePageSize);
     return {
       items: page.map((item) => this.message(item, requestId)).reverse(),
@@ -125,20 +201,40 @@ export class ConversationService {
     requestId: string,
   ): ConversationMessage {
     const data = snapshot.data();
+    const isDeleted = data['deletedAt'] instanceof Timestamp;
     if (data['conversationId'] !== requestId
         || typeof data['senderUid'] !== 'string'
         || typeof data['text'] !== 'string'
-        || data['text'].trim().length === 0
+        || (!isDeleted && data['text'].trim().length === 0)
         || data['text'].length > 2000
         || !(data['createdAt'] instanceof Timestamp)) {
       throw new Error('A saved message is invalid. Please try again.');
     }
+    const rawReply = data['replyTo'];
+    let replyTo: MessageReplyReference | undefined;
+    if (rawReply && typeof rawReply === 'object' && !Array.isArray(rawReply)) {
+      const candidate = rawReply as Record<string, unknown>;
+      if (typeof candidate['messageId'] === 'string'
+          && typeof candidate['senderUid'] === 'string'
+          && typeof candidate['text'] === 'string') {
+        replyTo = {
+          messageId: candidate['messageId'],
+          senderUid: candidate['senderUid'],
+          text: candidate['text'],
+        };
+      }
+    }
+    const reactions = normalizeReactions(data['reactions']);
     return {
       id: snapshot.id,
       conversationId: data['conversationId'],
       senderUid: data['senderUid'],
       text: data['text'],
       createdAt: data['createdAt'],
+      ...(replyTo ? { replyTo } : {}),
+      ...(Object.keys(reactions).length > 0 ? { reactions } : {}),
+      ...(isDeleted ? { deletedAt: data['deletedAt'] as Timestamp } : {}),
+      ...(typeof data['deletedByUid'] === 'string' ? { deletedByUid: data['deletedByUid'] } : {}),
     };
   }
 

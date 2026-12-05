@@ -1,6 +1,7 @@
-import { FieldPath, FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { FieldPath, FieldValue } from 'firebase-admin/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { getTargetFirestore } from '../firestore-db.js';
 import { isSafePublicText } from '../hosting/public-listings.js';
 
 const options = {
@@ -10,11 +11,11 @@ const options = {
 const uidPattern = /^[^/]{1,128}$/;
 const pageSize = 50;
 
-export const blockUser = onCall(options, (request) => setBlock(request, getFirestore()));
+export const blockUser = onCall(options, (request) => setBlock(request, getTargetFirestore()));
 export const blockRequestParticipant = onCall(options, (request) =>
-  setBlockRequestParticipant(request, getFirestore()));
-export const unblockUser = onCall(options, (request) => removeBlock(request, getFirestore()));
-export const listBlockedUsers = onCall(options, (request) => listBlocks(request, getFirestore()));
+  setBlockRequestParticipant(request, getTargetFirestore()));
+export const unblockUser = onCall(options, (request) => removeBlock(request, getTargetFirestore()));
+export const listBlockedUsers = onCall(options, (request) => listBlocks(request, getTargetFirestore()));
 
 function caller(request: CallableRequest<unknown>): string {
   const uid = request.auth?.uid;

@@ -6,24 +6,54 @@
       Member discovery is off by default. If you opt in, only your public profile details
       appear here. Private account, booking, verification and trust information is never shown.
     </p>
+    <p><a mat-button routerLink="/community/posts">Write or manage your community posts</a></p>
     @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
     @if (message()) { <p role="status">{{ message() }}</p> }
-    @if (loadingConsent()) {
+    @if (consentState() === 'loading') {
       <p class="state" role="status">Loading your privacy setting…</p>
+    } @else if (consentState() === 'error') {
+      <p>Unable to load your privacy setting. Please try again.</p>
+      <button mat-stroked-button type="button" (click)="loadConsent()">Retry loading privacy setting</button>
     } @else {
       <div class="consent">
         <div>
           <strong>{{ consent() ? 'Your profile is discoverable' : 'Your profile is not discoverable' }}</strong>
           <p>Opt in to appear in member search. You can revoke consent at any time.</p>
         </div>
-        <button mat-flat-button class="primary" type="button" [disabled]="savingConsent()"
+        <button mat-flat-button class="primary" type="button"
+          [disabled]="savingConsent() || savingVisibility() || visibilitySyncState() !== 'confirmed'"
           (click)="updateConsent(!consent())">
           {{ savingConsent() ? 'Saving…' : consent() ? 'Turn discovery off' : 'Opt in to discovery' }}
         </button>
       </div>
+      <section class="visibility-settings" aria-labelledby="visibility-heading">
+        <h2 id="visibility-heading">Choose what members can see</h2>
+        <p>Display name and username are required to identify a discoverable profile.</p>
+        <div class="visibility-options">
+          @for (option of visibilityOptions; track option.field) {
+            <label>
+              <input
+                type="checkbox"
+                [checked]="visibility()[option.field]"
+                [disabled]="savingConsent() || savingVisibility() || visibilitySyncState() !== 'confirmed'"
+                (change)="handleVisibilityChange(option.field, $event)"
+              />
+              <span>{{ option.label }}</span>
+            </label>
+          }
+        </div>
+        @if (visibilityError()) {
+          <p class="error" role="alert">{{ visibilityError() }}</p>
+        }
+        @if (visibilityMessage()) { <p role="status">{{ visibilityMessage() }}</p> }
+        @if (visibilitySyncState() === 'error') {
+          <button mat-stroked-button type="button" [disabled]="savingVisibility()"
+            (click)="reloadVisibility()">Reload saved visibility settings</button>
+        }
+      </section>
     }
 
-    @if (consent()) {
+    @if (consentState() === 'loaded' && consent()) {
       <form [formGroup]="form" (ngSubmit)="search()">
         <mat-form-field appearance="outline">
           <mat-label>City</mat-label>
@@ -51,27 +81,30 @@
       @if (searching() && members().length === 0) {
         <p class="state" role="status">Finding opted-in members…</p>
       } @else if (!searching() && members().length === 0) {
-        <p class="state">No discoverable members match these filters yet.</p>
+        <p class="state" role="status">No discoverable members match these filters yet.</p>
       }
       @if (members().length > 0) {
         <div class="grid" aria-label="Discoverable members">
           @for (member of members(); track member.uid) {
             <article class="member">
-              @if (member.photoURL) {
-                <img [src]="member.photoURL" [alt]="member.displayName" loading="lazy" />
-              }
-              <div class="member-content">
-                <h2>{{ member.displayName }}</h2>
-                <span class="username">&#64;{{ member.username }}</span>
-                @if (member.city || member.country) {
-                  <p class="muted">{{ member.city }}{{ member.city && member.country ? ', ' : '' }}{{ member.country }}</p>
+              <a class="member-link" [routerLink]="['/community', member.username]"
+                [attr.aria-label]="'View ' + member.displayName + '\'s member profile'">
+                @if (member.photoURL) {
+                  <img [src]="member.photoURL" alt="" loading="lazy" />
                 }
-                @if (member.bio) { <p>{{ member.bio }}</p> }
-                <div class="tags">
-                  @for (role of member.roles; track role) { <span class="tag">{{ role }}</span> }
-                  @for (language of member.languages; track language) { <span class="tag">{{ language }}</span> }
+                <div class="member-content">
+                  <h2>{{ member.displayName }}</h2>
+                  <span class="username">&#64;{{ member.username }}</span>
+                  @if (member.city || member.country) {
+                    <p class="muted">{{ member.city }}{{ member.city && member.country ? ', ' : '' }}{{ member.country }}</p>
+                  }
+                  @if (member.bio) { <p>{{ member.bio }}</p> }
+                  <div class="tags">
+                    @for (role of member.roles ?? []; track role) { <span class="tag">{{ role }}</span> }
+                    @for (language of member.languages ?? []; track language) { <span class="tag">{{ language }}</span> }
+                  </div>
                 </div>
-              </div>
+              </a>
             </article>
           }
         </div>

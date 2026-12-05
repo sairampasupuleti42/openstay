@@ -37,10 +37,18 @@
             @if (appeal.decision.level !== null) { · Level {{ appeal.decision.level }} }
           </p>
           <p>{{ appeal.decision.reason }}</p>
+          @if (appeal.contentEvidence) {
+            <p><strong>Preserved content evidence</strong></p>
+            <p>{{ appeal.contentEvidence }}</p>
+          }
         </article>
         <article class="context">
           <h3>Member’s appeal</h3>
           <p>{{ appeal.reason }}</p>
+          @if (appeal.additionalEvidence) {
+            <p><strong>Additional evidence</strong></p>
+            <p>{{ appeal.additionalEvidence }}</p>
+          }
         </article>
         @if (claimedAppealId() !== appeal.appealId) {
           <button class="primary" mat-flat-button type="button" (click)="claim(appeal)">Claim for independent review</button>
@@ -49,9 +57,14 @@
             <mat-form-field appearance="outline">
               <mat-label>Decision</mat-label>
               <mat-select formControlName="outcome">
-                <mat-option value="upheld">Uphold original decision</mat-option>
-                <mat-option value="overturned">Overturn original decision</mat-option>
-                <mat-option value="modified">Modify restriction</mat-option>
+                @if (appeal.decision.action === 'community_content_removed') {
+                  <mat-option value="upheld">Uphold content removal</mat-option>
+                  <mat-option value="overturned">Restore the content</mat-option>
+                } @else {
+                  <mat-option value="upheld">Uphold original decision</mat-option>
+                  <mat-option value="overturned">Overturn original decision</mat-option>
+                  <mat-option value="modified">Modify restriction</mat-option>
+                }
               </mat-select>
             </mat-form-field>
             @if (form.controls.outcome.value === 'modified') {

@@ -2,6 +2,9 @@ import { DatePipe } from '@angular/common';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { RouterLink } from '@angular/router';
+import {
+  createAsyncGenerationTracker,
+} from '../../../core/hosting/host-traveler-workflow-logic';
 import { Listing, ListingStatus } from '../../../core/models/listing.model';
 import { ListingService } from '../../../core/services/listing.service';
 
@@ -16,6 +19,7 @@ type PublicationAction = 'publish' | 'resume';
 })
 export class HostListingsPageComponent implements OnInit {
   private readonly listingsService = inject(ListingService);
+  private readonly loadTracker = createAsyncGenerationTracker();
   readonly listings = signal<Listing[]>([]);
   readonly isLoading = signal(true);
   readonly isLoadingMore = signal(false);
@@ -32,6 +36,7 @@ export class HostListingsPageComponent implements OnInit {
 
   async loadListings(loadMore = false): Promise<void> {
     if (loadMore && (this.isLoadingMore() || !this.hasMore())) return;
+    const token = this.loadTracker.next();
     if (loadMore) this.isLoadingMore.set(true);
     else this.isLoading.set(true);
     this.errorMessage.set('');
@@ -39,13 +44,17 @@ export class HostListingsPageComponent implements OnInit {
       const current = this.listings();
       const lastListing = loadMore ? current[current.length - 1] : undefined;
       const page = await this.listingsService.getOwnListings(20, lastListing);
+      if (!this.loadTracker.isLatest(token)) return;
       this.listings.set(loadMore ? [...current, ...page] : page);
       this.hasMore.set(page.length === 20);
     } catch (error) {
+      if (!this.loadTracker.isLatest(token)) return;
       this.errorMessage.set(this.listingsService.getErrorMessage(error));
     } finally {
-      this.isLoading.set(false);
-      this.isLoadingMore.set(false);
+      if (this.loadTracker.isLatest(token)) {
+        this.isLoading.set(false);
+        this.isLoadingMore.set(false);
+      }
     }
   }
 

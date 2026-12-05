@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
-import { FieldPath, FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { FieldPath, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { error as logError } from 'firebase-functions/logger';
 import { enforceAppCheck } from '../app-check.js';
+import { getTargetFirestore, TARGET_FIRESTORE_DATABASE_ID } from '../firestore-db.js';
 import { assertEligibleOutsideTransaction } from '../trust-safety/policy.js';
 
 const region = 'us-central1';
@@ -97,34 +98,35 @@ const content: Record<NotificationType, NotificationContent> = {
 };
 
 export const notifyHostingRequestCreated = onDocumentCreated(
-  { document: 'hostingRequests/{requestId}', region, retry: true },
+  { document: 'hostingRequests/{requestId}', database: TARGET_FIRESTORE_DATABASE_ID, region, retry: true },
   async (event) => {
     const snapshot = event.data;
     if (!snapshot) return;
     await processRequestCreatedNotification({
       requestId: event.params.requestId,
       data: snapshot.data(),
-    }, getFirestore());
+    }, getTargetFirestore());
   },
 );
 
 export const notifyHostingRequestTransition = onDocumentCreated(
-  { document: 'hostingRequests/{requestId}/events/{eventId}', region, retry: true },
+  { document: 'hostingRequests/{requestId}/events/{eventId}', database: TARGET_FIRESTORE_DATABASE_ID, region, retry: true },
   async (event) => {
     const snapshot = event.data;
     if (!snapshot) return;
-    const request = await getFirestore().doc(`hostingRequests/${event.params.requestId}`).get();
+    const db = getTargetFirestore();
+    const request = await db.doc(`hostingRequests/${event.params.requestId}`).get();
     await processRequestTransitionNotification({
       requestId: event.params.requestId,
       eventId: event.params.eventId,
       event: snapshot.data(),
       request: request.data(),
-    }, getFirestore());
+    }, db);
   },
 );
 
 export const notifyNewConversationMessage = onDocumentCreated(
-  { document: 'conversations/{conversationId}/messages/{messageId}', region, retry: true },
+  { document: 'conversations/{conversationId}/messages/{messageId}', database: TARGET_FIRESTORE_DATABASE_ID, region, retry: true },
   async (event) => {
     const snapshot = event.data;
     if (!snapshot) return;
@@ -132,15 +134,15 @@ export const notifyNewConversationMessage = onDocumentCreated(
       conversationId: event.params.conversationId,
       messageId: event.params.messageId,
       message: snapshot.data(),
-    }, getFirestore());
+    }, getTargetFirestore());
   },
 );
 
-export const markNotificationRead = onCall(options, (request) => readOneNotification(request, getFirestore()));
-export const markAllNotificationsRead = onCall(options, (request) => readAllNotifications(request, getFirestore()));
+export const markNotificationRead = onCall(options, (request) => readOneNotification(request, getTargetFirestore()));
+export const markAllNotificationsRead = onCall(options, (request) => readAllNotifications(request, getTargetFirestore()));
 export const purgeExpiredNotifications = onSchedule(
   { region, schedule: 'every 5 minutes', timeoutSeconds: 540 },
-  async () => { await deleteExpiredNotifications(getFirestore()); },
+  async () => { await deleteExpiredNotifications(getTargetFirestore()); },
 );
 
 function caller(request: CallableRequest<unknown>): string {

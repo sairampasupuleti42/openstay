@@ -12,6 +12,7 @@
       <p class="eyebrow">Host preview</p>
       <span class="status" aria-label="Listing status">{{ statusLabel(savedListing.status) }}</span>
       <h1 id="listing-title">{{ savedListing.title }}</h1>
+      <p class="muted">{{ statusGuidance(savedListing.status) }}</p>
       <p class="location">
         {{ savedListing.city }}, {{ savedListing.country }}
         @if (savedListing.region) { · {{ savedListing.region }} }
@@ -65,6 +66,42 @@
           {{ savedListing.updatedAt.toDate() | date: 'medium' }}
         </time>
       </p>
+
+      @if (publicationReview(); as reviewAction) {
+        <section class="review-confirmation" aria-label="Public listing review">
+          <p>
+            Review every public text field before continuing. Automated checks can miss
+            residential addresses or personal information.
+          </p>
+          <div class="review-actions">
+            <button
+              class="primary-action"
+              mat-flat-button
+              type="button"
+              [disabled]="pendingAction() !== null"
+              (click)="confirmPublicationReview(reviewAction)"
+            >
+              I reviewed it — {{ reviewAction === 'publish' ? 'publish' : 'resume' }}
+            </button>
+            <button
+              mat-stroked-button
+              type="button"
+              [disabled]="pendingAction() !== null"
+              (click)="cancelPublicationReview()"
+            >
+              Cancel
+            </button>
+          </div>
+        </section>
+      }
+
+      @if (successMessage()) {
+        <p class="success" role="status">{{ successMessage() }}</p>
+      }
+      @if (actionError()) {
+        <p class="error" role="alert">{{ actionError() }}</p>
+      }
+
       <div class="actions">
         @if (savedListing.status === 'draft') {
           <a
@@ -74,7 +111,66 @@
           >
             Edit draft
           </a>
+          <button
+            mat-stroked-button
+            type="button"
+            [disabled]="pendingAction() !== null"
+            (click)="requestPublicationReview('publish')"
+          >
+            {{ pendingAction() === 'publish' ? 'Publishing…' : 'Publish' }}
+          </button>
+          <button
+            mat-stroked-button
+            type="button"
+            [disabled]="pendingAction() !== null"
+            (click)="performAction('archive')"
+          >
+            {{ pendingAction() === 'archive' ? 'Archiving…' : 'Archive' }}
+          </button>
+        } @else if (savedListing.status === 'published') {
+          <a
+            class="primary-action"
+            mat-flat-button
+            [routerLink]="['/listings', savedListing.listingId]"
+          >
+            View public stay
+          </a>
+          <button
+            mat-stroked-button
+            type="button"
+            [disabled]="pendingAction() !== null"
+            (click)="performAction('pause')"
+          >
+            {{ pendingAction() === 'pause' ? 'Pausing…' : 'Pause' }}
+          </button>
+          <button
+            mat-stroked-button
+            type="button"
+            [disabled]="pendingAction() !== null"
+            (click)="performAction('archive')"
+          >
+            {{ pendingAction() === 'archive' ? 'Archiving…' : 'Archive' }}
+          </button>
+        } @else if (savedListing.status === 'paused') {
+          <button
+            class="primary-action"
+            mat-flat-button
+            type="button"
+            [disabled]="pendingAction() !== null"
+            (click)="requestPublicationReview('resume')"
+          >
+            {{ pendingAction() === 'resume' ? 'Resuming…' : 'Resume' }}
+          </button>
+          <button
+            mat-stroked-button
+            type="button"
+            [disabled]="pendingAction() !== null"
+            (click)="performAction('archive')"
+          >
+            {{ pendingAction() === 'archive' ? 'Archiving…' : 'Archive' }}
+          </button>
         }
+        <a mat-stroked-button routerLink="/requests/incoming">Incoming requests</a>
         <a mat-stroked-button routerLink="/hosting/listings">Back to your listings</a>
       </div>
     </article>

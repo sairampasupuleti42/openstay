@@ -1,6 +1,19 @@
 :host { display: block; background: var(--openstay-cream); min-height: 80vh; }
 .page { max-width: 900px; margin: auto; padding: 40px 20px; }
-h1 { font-size: clamp(32px, 6vw, 48px); line-height: 1.1; }
+.page-header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+h1 { margin: 0; font-size: clamp(32px, 6vw, 48px); line-height: 1.1; }
+.subtitle, .muted { color: var(--openstay-muted); line-height: 1.55; }
+.header-actions, .card-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.card-actions { margin-top: 12px; }
+.primary-action { background: var(--openstay-forest); color: #fff; border-radius: 999px; }
+.summary-strip { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 8px; }
+.summary-pill { padding: 8px 14px; border: 1px solid var(--openstay-border); border-radius: 999px; background: var(--openstay-warm-white); font-size: 13px; color: var(--openstay-charcoal); }
+.summary-pill--highlight { background: var(--openstay-sage); color: var(--openstay-forest); border-color: transparent; }
 .request-section { margin-top: 32px; }
 .card { padding: 24px; margin: 16px 0; border: 1px solid var(--openstay-border); border-radius: 20px; background: var(--openstay-warm-white); box-shadow: var(--openstay-soft-shadow); }
+.card-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+.card-top h3 { margin: 0; }
+.badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.badge--active { background: var(--openstay-sage); color: var(--openstay-forest); }
+.empty-card { text-align: left; }
 .error { color: #a4262c; }

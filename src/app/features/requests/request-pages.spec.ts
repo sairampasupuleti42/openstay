@@ -334,4 +334,97 @@ describe('hosting request pages', () => {
     expect(fixture.nativeElement.textContent).toContain('Cancel request');
     expect(fixture.nativeElement.textContent).not.toContain('Accept and confirm stay');
   });
+
+  it('rejects past arrival dates before submitting a stay request', async () => {
+    const fixture = TestBed.createComponent(RequestFormPageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const component = fixture.componentInstance;
+    component.form.setValue({
+      startDate: '2020-01-01',
+      endDate: '2020-01-05',
+      guestCount: 1,
+      introductoryMessage: 'Hello host!',
+    });
+    await component.submit();
+    expect(create).not.toHaveBeenCalled();
+    expect(component.error()).toContain('Choose an arrival date of today or later.');
+  });
+
+  it('bypasses stale request cache when loading request details and distinguishes checkout day from active stay', async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    details.mockReset();
+    details.mockResolvedValueOnce({
+      ...request,
+      status: 'accepted',
+      startDate: '2020-01-01',
+      endDate: tomorrow,
+      viewerIsHost: false,
+      listingTitle: listing.title,
+      traveller: null,
+      viewerReviewSubmitted: false,
+      otherParticipantReviewStats: null,
+      otherParticipantReviews: [],
+    });
+
+    const activeFixture = TestBed.createComponent(RequestDetailPageComponent);
+    activeFixture.detectChanges();
+    await activeFixture.whenStable();
+    activeFixture.detectChanges();
+    expect(details).toHaveBeenCalledWith('listing-1', true);
+    expect(activeFixture.componentInstance.isActiveStayNow()).toBe(true);
+    expect(activeFixture.nativeElement.textContent).toContain('Active now');
+    activeFixture.destroy();
+
+    details.mockResolvedValueOnce({
+      ...request,
+      status: 'accepted',
+      startDate: '2020-01-01',
+      endDate: today,
+      viewerIsHost: false,
+      listingTitle: listing.title,
+      traveller: null,
+      viewerReviewSubmitted: false,
+      otherParticipantReviewStats: null,
+      otherParticipantReviews: [],
+    });
+    const checkoutFixture = TestBed.createComponent(RequestDetailPageComponent);
+    checkoutFixture.detectChanges();
+    await checkoutFixture.whenStable();
+    checkoutFixture.detectChanges();
+    expect(checkoutFixture.componentInstance.isCheckoutToday()).toBe(true);
+    expect(checkoutFixture.nativeElement.textContent).toContain('Scheduled checkout is today.');
+    checkoutFixture.destroy();
+  });
+
+  it('ignores stale out-of-order responses in RequestListPageComponent', async () => {
+    let resolveFirst!: (value: { items: typeof request[]; nextCursor: null }) => void;
+    let resolveSecond!: (value: { items: typeof request[]; nextCursor: null }) => void;
+    list.mockReset();
+    list
+      .mockReturnValueOnce(new Promise((done) => { resolveFirst = done; }))
+      .mockReturnValueOnce(new Promise((done) => { resolveSecond = done; }));
+
+    const fixture = TestBed.createComponent(RequestListPageComponent);
+    fixture.detectChanges();
+    fixture.componentInstance.loading.set(false);
+    const secondLoad = fixture.componentInstance.load();
+
+    resolveSecond({
+      items: [{ ...request, requestId: 'fresh-id', startDate: '2031-06-01', endDate: '2031-06-04' }],
+      nextCursor: null,
+    });
+    await secondLoad;
+
+    resolveFirst({
+      items: [{ ...request, requestId: 'stale-id', startDate: '2030-01-01', endDate: '2030-01-04' }],
+      nextCursor: null,
+    });
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.items().map((item) => item.requestId)).toEqual(['fresh-id']);
+    fixture.destroy();
+  });
 });

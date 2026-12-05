@@ -160,7 +160,13 @@ test('stay review records are author-private and only published projections are 
     where('subjectUid', '==', subjectUid),
   )));
   await assertFails(getDocs(collection(anon, 'publishedStayReviews')));
-  await assertSucceeds(getDoc(doc(anon, `profileReviewStats/${subjectUid}`)));
+  await assertFails(getDoc(doc(anon, `profileReviewStats/${subjectUid}`)));
+  await assertFails(getDoc(doc(author, `profileReviewStats/${subjectUid}`)));
+  await assertFails(getDocs(collection(author, 'profileReviewStats')));
+  await assertFails(updateDoc(doc(author, `profileReviewStats/${subjectUid}`), {
+    reviewCount: 100,
+    ratingTotal: 500,
+  }));
   await assertFails(setDoc(doc(author, 'profileReviewStats/forged'), {
     uid: 'forged',
     reviewCount: 100,
@@ -337,6 +343,57 @@ test('conversation and notification data is participant- or recipient-only and n
   }));
 });
 
+test('conversation reads can fall back to eligible hosting-request participants when no conversation exists', async () => {
+  const requestId = 'a'.repeat(64);
+  const hostUid = 'request-only-chat-host';
+  const travellerUid = 'request-only-chat-traveller';
+  const outsiderUid = 'request-only-chat-outsider';
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await Promise.all([
+      setDoc(doc(db, `users/${hostUid}`), { uid: hostUid, accountStatus: 'active' }),
+      setDoc(doc(db, `users/${travellerUid}`), { uid: travellerUid, accountStatus: 'active' }),
+      setDoc(doc(db, `users/${outsiderUid}`), { uid: outsiderUid, accountStatus: 'active' }),
+      setDoc(doc(db, `hostPrivate/${hostUid}`), hostPrivateProfile(hostUid)),
+      setDoc(doc(db, `hostingRequests/${requestId}`), {
+        requestId,
+        listingId: 'request-only-chat-listing',
+        hostUid,
+        travellerUid,
+        status: 'accepted',
+      }),
+      setDoc(doc(db, `conversations/${requestId}/messages/message-1`), {
+        conversationId: requestId,
+        senderUid: hostUid,
+        text: 'A private stay message',
+      }),
+    ]);
+  });
+
+  const host = authenticatedDb(hostUid, true);
+  const traveller = authenticatedDb(travellerUid, true);
+  const outsider = authenticatedDb(outsiderUid, true);
+  const unverifiedTraveller = authenticatedDb(travellerUid);
+  const messages = (db) => getDocs(collection(db, `conversations/${requestId}/messages`));
+  await assertSucceeds(messages(host));
+  await assertSucceeds(messages(traveller));
+  await assertFails(messages(outsider));
+  await assertFails(messages(unverifiedTraveller));
+
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), `userRestrictions/${travellerUid}`), {
+      uid: travellerUid,
+      activeScopes: {
+        MESSAGING: {
+          restrictionId: 'b'.repeat(64),
+          expiresAt: Timestamp.fromMillis(Date.now() + 60_000),
+        },
+      },
+    });
+  });
+  await assertFails(messages(host));
+});
+
 before(async () => {
   testEnv = await initializeTestEnvironment({
     projectId,
@@ -460,19 +517,25 @@ async function createAccount(db, uid, username, {
   });
 }
 
-test('creates an initial public, private, and username profile atomically', async () => {
+async function seedAccount(uid, username, options) {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await createAccount(context.firestore(), uid, username, options);
+  });
+}
+
+test('direct client profile creation is denied; server creation owns the atomic write', async () => {
   const uid = 'initial-profile-owner';
   const db = authenticatedDb(uid);
 
-  await assertSucceeds(createAccount(db, uid, 'traveller_1'));
-  await assertSucceeds(getDoc(doc(db, `users/${uid}`)));
-  await assertSucceeds(getDoc(doc(db, `userPrivate/${uid}`)));
-  await assertSucceeds(getDoc(doc(db, 'usernames/traveller_1')));
+  await assertFails(createAccount(db, uid, 'traveller_1'));
+  assert.equal((await assertSucceeds(getDoc(doc(db, `users/${uid}`)))).exists(), false);
+  assert.equal((await assertSucceeds(getDoc(doc(db, `userPrivate/${uid}`)))).exists(), false);
+  assert.equal((await assertSucceeds(getDoc(doc(db, 'usernames/traveller_1')))).exists(), false);
 });
 
 test('account profiles, including legacy verification state, are owner-readable only', async (t) => {
   const uid = 'public-profile-owner';
-  await assertSucceeds(createAccount(authenticatedDb(uid), uid, 'public_user'));
+  await seedAccount(uid, 'public_user');
 
   await t.test('owners retain access while anonymous and unrelated users cannot read', async () => {
     const db = testEnv.unauthenticatedContext().firestore();
@@ -636,7 +699,7 @@ test('rejects public and private profile writes containing email fields', async 
   await t.test('public profile update with email or emailVerified', async () => {
     const ownerUid = 'email-update-owner';
     const ownerDb = authenticatedDb(ownerUid, true);
-    await createAccount(ownerDb, ownerUid, 'email_update');
+    await seedAccount(ownerUid, 'email_update');
     const publicRef = doc(ownerDb, `users/${ownerUid}`);
     await assertFails(updateDoc(publicRef, {
       email: 'email@example.com',
@@ -675,11 +738,15 @@ test('rejects public and private profile writes containing email fields', async 
   });
 });
 
-test('only the approved default profile state and roles can be created', async (t) => {
+test('direct clients cannot create public member profiles with any profile state', async (t) => {
   const uid = 'role-create-owner';
   const db = authenticatedDb(uid);
 
-  await t.test('verified status is rejected', async () => {
+  await t.test('even an otherwise valid profile must use the screening callable', async () => {
+    await assertFails(createAccount(db, uid, 'role_user'));
+  });
+
+  await t.test('privileged verification status remains rejected', async () => {
     await assertFails(createAccount(db, uid, 'role_user', {
       publicOverrides: { verificationStatus: 'verified' },
     }));
@@ -698,10 +765,10 @@ test('only the approved default profile state and roles can be created', async (
   });
 });
 
-test('profile updates cannot alter protected fields or add unexpected fields', async (t) => {
+test('profile updates cannot alter protected fields, write public text directly, or add unexpected fields', async (t) => {
   const uid = 'protected-profile-owner';
   const db = authenticatedDb(uid, true);
-  await assertSucceeds(createAccount(db, uid, 'protected_user'));
+  await seedAccount(uid, 'protected_user');
   const profileRef = doc(db, `users/${uid}`);
 
   await t.test('account status', async () => {
@@ -739,10 +806,48 @@ test('profile updates cannot alter protected fields or add unexpected fields', a
     }));
   });
 
-  await t.test('valid profile changes', async () => {
+  await t.test('all public profile text is callable-only', async () => {
+    for (const update of [
+      { displayName: 'Updated Traveller' },
+      { bio: 'A short public bio' },
+      { country: 'New Zealand' },
+      { city: 'Wellington' },
+      { languages: ['en'] },
+      { interests: ['walking'] },
+      { username: 'new_username' },
+    ]) {
+      await assertFails(updateDoc(profileRef, { ...update, updatedAt: serverTimestamp() }));
+    }
+  });
+
+  await t.test('photo URL updates remain owner-only and schema-validated', async () => {
     await assertSucceeds(updateDoc(profileRef, {
+      photoURL: 'https://storage.example.test/member-photo',
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  await t.test('malformed and oversized photo URLs are rejected', async () => {
+    for (const photoURL of [null, 42, 'x'.repeat(2049)]) {
+      await assertFails(updateDoc(profileRef, {
+        photoURL,
+        updatedAt: serverTimestamp(),
+      }));
+    }
+  });
+
+  await t.test('updatedAt-only owner updates remain allowed', async () => {
+    await assertSucceeds(updateDoc(profileRef, {
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  await t.test('allowed photo URL cannot accompany public-text changes', async () => {
+    await assertFails(updateDoc(profileRef, {
+      photoURL: 'https://storage.example.test/member-photo',
       displayName: 'Updated Traveller',
       bio: 'A short public bio',
+      city: 'Wellington',
       updatedAt: serverTimestamp(),
     }));
   });
@@ -751,9 +856,9 @@ test('profile updates cannot alter protected fields or add unexpected fields', a
 test('preserves the email-verification and suspended-account update guards', async () => {
   const uid = 'unverified-update-owner';
   const unverifiedDb = authenticatedDb(uid);
-  await assertSucceeds(createAccount(unverifiedDb, uid, 'unverified_user'));
+  await seedAccount(uid, 'unverified_user');
   await assertFails(updateDoc(doc(unverifiedDb, `users/${uid}`), {
-    bio: 'Not verified',
+    photoURL: 'https://storage.example.test/unverified',
     updatedAt: serverTimestamp(),
   }));
 
@@ -766,7 +871,7 @@ test('preserves the email-verification and suspended-account update guards', asy
   });
   const suspendedDb = authenticatedDb(suspendedUid, true);
   await assertFails(updateDoc(doc(suspendedDb, `users/${suspendedUid}`), {
-    bio: 'Suspended accounts cannot update',
+    photoURL: 'https://storage.example.test/suspended',
     updatedAt: serverTimestamp(),
   }));
 });
@@ -859,9 +964,9 @@ test('username reservations stay owner-bound and consistent with public profiles
     }));
   });
 
-  await t.test('a username change atomically replaces the old reservation', async () => {
+  await t.test('a username change cannot be written directly by a client', async () => {
     const nextUsername = 'next_username';
-    await assertSucceeds(runTransaction(ownerDb, async (transaction) => {
+    await assertFails(runTransaction(ownerDb, async (transaction) => {
       await transaction.get(profileRef);
       const oldReservationRef = doc(ownerDb, `usernames/${username}`);
       const newReservationRef = doc(ownerDb, `usernames/${nextUsername}`);
@@ -964,79 +1069,23 @@ test('prevents creating profiles for another UID and denies unspecified collecti
   });
 });
 
-test('host profiles are owner-created as private and support allowlisted updates', async (t) => {
+test('host profile writes must use the server screening callable', async () => {
   const uid = 'host-profile-owner';
   const db = authenticatedDb(uid, true);
   const hostRef = doc(db, `hostProfiles/${uid}`);
 
   await seedHostConsent(uid);
-  await assertSucceeds(setDoc(hostRef, hostProfile(uid)));
-  await assertSucceeds(updateDoc(hostRef, {
+  await assertFails(setDoc(hostRef, hostProfile(uid)));
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), `hostProfiles/${uid}`), hostProfile(uid));
+  });
+  await assertFails(updateDoc(hostRef, {
     displayName: 'Updated Host',
     introduction: 'A short public introduction.',
     languages: ['en', 'mi'],
     updatedAt: serverTimestamp(),
   }));
-  await assertFails(updateDoc(hostRef, {
-    uid: 'different-user',
-    updatedAt: serverTimestamp(),
-  }));
-  await assertFails(updateDoc(hostRef, {
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  }));
-  await assertFails(updateDoc(hostRef, {
-    privatePhoneNumber: '+64000000000',
-    updatedAt: serverTimestamp(),
-  }));
-
-  await t.test('a profile cannot be created as public', async () => {
-    const publicUid = 'public-on-create';
-    await seedHostConsent(publicUid);
-    await assertFails(setDoc(
-      doc(authenticatedDb(publicUid, true), `hostProfiles/${publicUid}`),
-      hostProfile(publicUid, { visibility: 'public' }),
-    ));
-  });
-
-  await t.test('unverified email cannot create or update a host profile', async () => {
-    const unverifiedUid = 'unverified-host';
-    const unverifiedDb = authenticatedDb(unverifiedUid);
-    await seedHostConsent(unverifiedUid);
-    await assertFails(setDoc(
-      doc(unverifiedDb, `hostProfiles/${unverifiedUid}`),
-      hostProfile(unverifiedUid),
-    ));
-  });
-});
-
-test('host profile writes are bound to the authenticated UID', async () => {
-  const attackerUid = 'host-profile-attacker';
-  const victimUid = 'host-profile-victim';
-  const attackerDb = authenticatedDb(attackerUid, true);
-  await seedHostConsent(victimUid);
-
-  await assertFails(setDoc(
-    doc(attackerDb, `hostProfiles/${victimUid}`),
-    hostProfile(victimUid),
-  ));
-});
-
-test('host profile writes require an active account', async () => {
-  const uid = 'suspended-host';
-  const db = authenticatedDb(uid, true);
-  const hostRef = doc(db, `hostProfiles/${uid}`);
-  await seedHostConsent(uid);
-  await assertSucceeds(setDoc(hostRef, hostProfile(uid)));
-  await testEnv.withSecurityRulesDisabled(async (context) => {
-    await updateDoc(doc(context.firestore(), `users/${uid}`), { accountStatus: 'suspended' });
-  });
-  await assertFails(updateDoc(hostRef, { visibility: 'public', updatedAt: serverTimestamp() }));
-  await assertFails(setDoc(hostRef, hostProfile(uid)));
-  await testEnv.withSecurityRulesDisabled(async (context) => {
-    await deleteDoc(doc(context.firestore(), `hostProfiles/${uid}`));
-  });
-  await assertFails(setDoc(hostRef, hostProfile(uid)));
+  await assertFails(deleteDoc(hostRef));
 });
 
 test('host profile document reads are denied to public clients', async () => {
@@ -1044,10 +1093,7 @@ test('host profile document reads are denied to public clients', async () => {
   const owner = authenticatedDb(uid, true);
   const anonymous = testEnv.unauthenticatedContext().firestore();
   await seedHostConsent(uid);
-  await assertSucceeds(setDoc(doc(owner, `hostProfiles/${uid}`), hostProfile(uid)));
-  await assertSucceeds(updateDoc(doc(owner, `hostProfiles/${uid}`), {
-    visibility: 'public', updatedAt: serverTimestamp(),
-  }));
+  await seedHostProfile(uid, { visibility: 'public' });
   await assertFails(getDoc(doc(anonymous, `hostProfiles/${uid}`)));
   await testEnv.withSecurityRulesDisabled(async (context) => {
     await updateDoc(doc(context.firestore(), `users/${uid}`), { accountStatus: 'suspended' });
@@ -1057,53 +1103,16 @@ test('host profile document reads are denied to public clients', async () => {
   await assertSucceeds(getDoc(doc(owner, `hostProfiles/${uid}`)));
 });
 
-test('host profiles cannot be created without trusted current consent', async () => {
-  const uid = 'host-without-consent';
-  await assertFails(setDoc(
-    doc(authenticatedDb(uid, true), `hostProfiles/${uid}`),
-    hostProfile(uid),
-  ));
-});
-
-test('host profile rules reject unknown fields and invalid types', async (t) => {
-  const invalidCases = [
-    ['unknown field', { internalNotes: 'private' }],
-    ['display name type', { displayName: 7 }],
-    ['introduction type', { introduction: false }],
-    ['languages type', { languages: 'en' }],
-    ['language item type', { languages: [7] }],
-    ['invalid language code', { languages: ['English'] }],
-    ['duplicate language', { languages: ['en', 'en'] }],
-    ['too many languages', { languages: Array(11).fill('en') }],
-    ['invalid visibility', { visibility: 'draft' }],
-  ];
-
-  for (const [index, [label, overrides]] of invalidCases.entries()) {
-    await t.test(label, async () => {
-      const uid = `invalid-host-${index}`;
-      await seedHostConsent(uid);
-      await assertFails(setDoc(
-        doc(authenticatedDb(uid, true), `hostProfiles/${uid}`),
-        hostProfile(uid, overrides),
-      ));
-    });
-  }
-});
-
 test('host profile documents are client-private even when profile visibility is public', async () => {
   const uid = 'host-visibility-owner';
   const ownerDb = authenticatedDb(uid, true);
   await seedHostConsent(uid);
-  await assertSucceeds(setDoc(
-    doc(ownerDb, `hostProfiles/${uid}`),
-    hostProfile(uid),
-  ));
+  await seedHostProfile(uid, { visibility: 'public' });
 
   const anonymousDb = testEnv.unauthenticatedContext().firestore();
   await assertFails(getDoc(doc(anonymousDb, `hostProfiles/${uid}`)));
-  await assertSucceeds(updateDoc(doc(ownerDb, `hostProfiles/${uid}`), {
-    visibility: 'public',
-    updatedAt: serverTimestamp(),
+  await assertFails(updateDoc(doc(ownerDb, `hostProfiles/${uid}`), {
+    visibility: 'public', updatedAt: serverTimestamp(),
   }));
   await assertSucceeds(getDoc(doc(ownerDb, `hostProfiles/${uid}`)));
   await assertFails(getDoc(doc(anonymousDb, `hostProfiles/${uid}`)));
@@ -1214,7 +1223,7 @@ test('no client can change trusted account status', async () => {
   const owner = authenticatedDb(uid, true);
   const other = authenticatedDb('trusted-status-other', true);
   const anonymous = testEnv.unauthenticatedContext().firestore();
-  await assertSucceeds(createAccount(owner, uid, 'trusted_status'));
+  await seedAccount(uid, 'trusted_status');
   for (const db of [owner, other, anonymous]) {
     await assertFails(updateDoc(doc(db, `users/${uid}`), {
       accountStatus: 'suspended', updatedAt: serverTimestamp(),
@@ -1235,6 +1244,27 @@ test('no client can change trusted account status', async () => {
       accountStatus: 'active', updatedAt: serverTimestamp(),
     }));
   }
+});
+
+test('deactivated and deletion-pending owners cannot self-manage lifecycle state', async () => {
+  const uid = 'lifecycle-rule-owner';
+  const owner = authenticatedDb(uid, true);
+  await seedAccount(uid, 'lifecycle_owner');
+  for (const accountStatus of ['deactivated', 'deletion_pending']) {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await updateDoc(doc(context.firestore(), `users/${uid}`), { accountStatus });
+    });
+    await assertSucceeds(getDoc(doc(owner, `users/${uid}`)));
+    await assertFails(updateDoc(doc(owner, `users/${uid}`), {
+      accountStatus: 'active', updatedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(doc(owner, `users/${uid}`), {
+      bio: 'Still editing', updatedAt: serverTimestamp(),
+    }));
+  }
+  await assertFails(getDoc(doc(owner, `accountLifecycle/${uid}`)));
+  await assertFails(setDoc(doc(owner, `accountLifecycle/${uid}`), { deletionStatus: 'complete' }));
+  await assertFails(deleteDoc(doc(owner, `users/${uid}`)));
 });
 
 // Listing tests
@@ -1270,8 +1300,16 @@ async function createListing(db, hostUid, listingId, overrides = {}) {
 
 async function seedListingHost(uid) {
   await seedHostConsent(uid);
-  const db = authenticatedDb(uid, true);
-  await assertSucceeds(setDoc(doc(db, `hostProfiles/${uid}`), hostProfile(uid)));
+  await seedHostProfile(uid);
+}
+
+async function seedHostProfile(uid, overrides = {}) {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(
+      doc(context.firestore(), `hostProfiles/${uid}`),
+      hostProfile(uid, overrides),
+    );
+  });
 }
 
 test('listing writes enforce owner, eligibility, and lifecycle access', async (t) => {
@@ -1293,7 +1331,8 @@ test('listing writes enforce owner, eligibility, and lifecycle access', async (t
     const db = authenticatedDb(uid, true);
     await seedHostConsent(uid);
     await assertFails(createListing(db, uid, 'listing-no-profile'));
-    await assertSucceeds(setDoc(doc(db, `hostProfiles/${uid}`), hostProfile(uid)));
+    await assertFails(setDoc(doc(db, `hostProfiles/${uid}`), hostProfile(uid)));
+    await seedHostProfile(uid);
     await assertSucceeds(createListing(db, uid, 'listing-no-profile'));
   });
 
@@ -1304,7 +1343,7 @@ test('listing writes enforce owner, eligibility, and lifecycle access', async (t
     const otherProfile = await assertSucceeds(getDoc(doc(otherHostDb, `hostProfiles/${otherHostUid}`)));
     assert.equal(otherProfile.data().uid, otherHostUid);
     await assertFails(createListing(db, uid, 'listing-wrong-profile'));
-    await assertSucceeds(setDoc(doc(db, `hostProfiles/${uid}`), hostProfile(uid)));
+    await seedHostProfile(uid);
     await assertSucceeds(createListing(db, uid, 'listing-wrong-profile'));
   });
 
@@ -1792,6 +1831,16 @@ test('moderation state is private and hosting restrictions protect direct client
       setDoc(doc(adminDb, `staffRoles/${hostUid}`), {
         uid: hostUid, role: 'SUPER_ADMIN', status: 'active',
       }),
+      setDoc(doc(adminDb, 'platformGovernance/superAdmin'), {
+        uid: hostUid,
+        email: 'sairampasupuleti.42@gmail.com',
+        status: 'active',
+        bindingVersion: 1,
+      }),
+      setDoc(doc(adminDb, `superAdminProvisioningOperations/${hostUid}`), {
+        action: 'super_admin_provisioned',
+        targetUid: hostUid,
+      }),
       setDoc(doc(adminDb, `userRestrictions/${hostUid}/items/${hostingRestrictionId}`), {
         uid: hostUid,
         scope: 'HOSTING',
@@ -1812,6 +1861,16 @@ test('moderation state is private and hosting restrictions protect direct client
         reporterUid: hostUid,
         category: 'SAFETY',
         description: 'Private report content',
+      }),
+      setDoc(doc(adminDb, `communityRateLimits/${'h'.repeat(64)}`), {
+        uidDigest: 'h'.repeat(64),
+        mutationTimestamps: [],
+        firstPublishTimestamps: [],
+      }),
+      setDoc(doc(adminDb, `communityPostOperations/${'i'.repeat(64)}`), {
+        uidDigest: 'h'.repeat(64),
+        action: 'publish',
+        postId: 'j'.repeat(64),
       }),
       setDoc(doc(adminDb, `reportRateLimits/${'g'.repeat(64)}`), {
         uidDigest: 'g'.repeat(64),
@@ -1848,11 +1907,20 @@ test('moderation state is private and hosting restrictions protect direct client
   }));
   for (const path of [
     `staffRoles/${hostUid}`,
+    'platformGovernance/superAdmin',
+    `superAdminProvisioningOperations/${hostUid}`,
     `userRestrictions/${hostUid}/items/${hostingRestrictionId}`,
     `reports/${'b'.repeat(64)}`,
+    `communityRateLimits/${'h'.repeat(64)}`,
+    `communityPostOperations/${'i'.repeat(64)}`,
     `reportRateLimits/${'g'.repeat(64)}`,
     `moderationCases/${'c'.repeat(64)}`,
     `moderationActions/${'d'.repeat(64)}`,
+    `appeals/${'j'.repeat(64)}`,
+    `communityModerationEvidence/${'k'.repeat(64)}`,
+    `communityModerationOperations/${'l'.repeat(64)}`,
+    `appealOperations/${'m'.repeat(64)}`,
+    `legalHoldOperations/${'n'.repeat(64)}`,
     `auditLogs/${'e'.repeat(64)}`,
     `memberDiscoverySettings/${hostUid}`,
     `publicMemberDiscovery/${hostUid}`,
@@ -1861,6 +1929,17 @@ test('moderation state is private and hosting restrictions protect direct client
     await assertFails(updateDoc(doc(hostDb, path), { role: 'SUPER_ADMIN', status: 'active' }));
     await assertFails(deleteDoc(doc(hostDb, path)));
   }
+  await assertFails(setDoc(doc(hostDb, `memberDiscoverySettings/${hostUid}-client`), {
+    uid: `${hostUid}-client`,
+    enabled: true,
+    visibility: { bio: true },
+  }));
+  await assertFails(setDoc(doc(hostDb, `publicMemberDiscovery/${hostUid}-client`), {
+    uid: `${hostUid}-client`,
+    optedIn: true,
+    displayName: 'Client-created projection',
+    username: 'forged_member',
+  }));
 
   await testEnv.withSecurityRulesDisabled(async (context) => {
     await setDoc(doc(context.firestore(), `userRestrictions/${hostUid}/items/${'f'.repeat(64)}`), {
@@ -1884,4 +1963,101 @@ test('moderation state is private and hosting restrictions protect direct client
     title: 'Updated listing title',
     updatedAt: serverTimestamp(),
   }));
+});
+
+test('community posts remain inaccessible through direct Firestore reads, queries, and writes', async () => {
+  const postId = 'c'.repeat(64);
+  const authorUid = 'community-rules-author';
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), `users/${authorUid}`), {
+      uid: authorUid,
+      accountStatus: 'active',
+    });
+    await setDoc(doc(context.firestore(), `communityPosts/${postId}`), {
+      authorUid,
+      body: 'A member-only community post.',
+      audience: 'community',
+      status: 'published',
+      createdAt: Timestamp.now(),
+      updatedAt: Timestamp.now(),
+      publishedAt: Timestamp.now(),
+      firstPublishedAt: Timestamp.now(),
+      audienceConsentAt: Timestamp.now(),
+      audienceConsentVersion: 'community-audience-v1',
+    });
+    await Promise.all([
+      setDoc(doc(context.firestore(), `communityPosts/${postId}/comments/${'d'.repeat(64)}`), {
+        authorUid,
+        body: 'A private interaction record.',
+        status: 'active',
+      }),
+      setDoc(doc(context.firestore(), `communityPosts/${postId}/reactions/${authorUid}`), {
+        memberUid: authorUid,
+      }),
+      setDoc(doc(context.firestore(), `communityFollows/${authorUid}/following/community-target`), {
+        followerUid: authorUid,
+        followedUid: 'community-target',
+      }),
+      setDoc(doc(context.firestore(), `communityEngagementOperations/${'e'.repeat(64)}`), {
+        actorUid: authorUid,
+      }),
+      setDoc(doc(context.firestore(), `communityFollowCounts/${authorUid}`), {
+        uid: authorUid,
+        count: 1,
+      }),
+      setDoc(doc(context.firestore(), `communityNotificationPreferences/${authorUid}`), {
+        uid: authorUid,
+        followers: true,
+        likes: true,
+        comments: true,
+      }),
+    ]);
+  });
+
+  const author = authenticatedDb(authorUid, true);
+  const other = authenticatedDb('community-rules-reader', true);
+  const unverified = authenticatedDb('community-rules-unverified');
+  const anonymous = testEnv.unauthenticatedContext().firestore();
+  for (const db of [author, other, unverified, anonymous]) {
+    await assertFails(getDoc(doc(db, `communityPosts/${postId}`)));
+    await assertFails(getDocs(query(
+      collection(db, 'communityPosts'),
+      where('status', '==', 'published'),
+      limit(10),
+    )));
+    await assertFails(setDoc(doc(db, `communityPosts/${postId}`), {
+      authorUid: db === author ? authorUid : 'forged-author',
+      body: 'Forged client write.',
+      audience: 'community',
+      status: 'published',
+    }));
+    await assertFails(updateDoc(doc(db, `communityPosts/${postId}`), {
+      authorUid: 'forged-owner',
+      status: 'deleted',
+      moderationStatus: 'approved',
+    }));
+    await assertFails(deleteDoc(doc(db, `communityPosts/${postId}`)));
+    await assertFails(getDoc(doc(db, `communityPosts/${postId}/comments/${'d'.repeat(64)}`)));
+    await assertFails(setDoc(doc(db, `communityPosts/${postId}/comments/forged`), {
+      authorUid: 'forged',
+      body: 'A forged comment.',
+      status: 'active',
+    }));
+    await assertFails(getDoc(doc(db, `communityPosts/${postId}/reactions/${authorUid}`)));
+    await assertFails(setDoc(doc(db, `communityPosts/${postId}/reactions/forged`), {
+      memberUid: 'forged',
+    }));
+    await assertFails(getDoc(doc(db, `communityFollows/${authorUid}/following/community-target`)));
+    await assertFails(setDoc(doc(db, `communityFollows/${authorUid}/following/forged`), {
+      followerUid: 'forged',
+      followedUid: 'forged',
+    }));
+    await assertFails(getDoc(doc(db, `communityEngagementOperations/${'e'.repeat(64)}`)));
+    await assertFails(getDoc(doc(db, `communityFollowCounts/${authorUid}`)));
+    await assertFails(setDoc(doc(db, `communityFollowCounts/${authorUid}`), {
+      uid: authorUid,
+      count: 0,
+    }));
+    await assertFails(getDoc(doc(db, `communityNotificationPreferences/${authorUid}`)));
+  }
 });

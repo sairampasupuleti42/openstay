@@ -479,7 +479,20 @@ update the TypeScript model, rules/Function validation, indexes, and tests.
 - **Validation/retention:** only after completion; enforce one review per
   eligible author/booking and apply moderation and retention policy.
 
-#### `posts/{postId}` and `posts/{postId}/comments/{commentId}` — V2 community
+#### Preliminary V2 community schema examples — not an approved contract
+
+The following community schema sketches predate M5.4C. They are illustrative
+proposals only; they are not implemented, approved, or the contract for a
+future build. Use the M5.4C
+[product requirements](./m5.4c-community-v2-product-requirements.md),
+[architecture specification](./m5.4c-community-v2-architecture.md),
+[privacy and threat model](./m5.4c-community-v2-privacy-threat-model.md),
+[decision register](./m5.4c-community-v2-decision-register.md), and
+[implementation roadmap](./m5.4c-community-v2-roadmap.md) as the current
+planning set. Those drafts also require explicit product, architecture, and
+where identified, legal/privacy approval before implementation.
+
+#### `posts/{postId}` and `posts/{postId}/comments/{commentId}` — V2 community (preliminary)
 
 - **Post required:** `authorUid: string`, `contentType: "post" | "story"`,
   `body: string`, `visibility:

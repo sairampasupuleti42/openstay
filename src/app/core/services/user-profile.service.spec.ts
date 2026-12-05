@@ -1,6 +1,8 @@
 import { TestBed } from '@angular/core/testing';
+import { FirebaseApp } from '@angular/fire/app';
 import { Firestore, Timestamp } from '@angular/fire/firestore';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { BrowserCacheService } from '../cache/browser-cache.service';
 import {
   buildAutomaticUsernameCandidates,
   createPrivateProfileData,
@@ -85,7 +87,9 @@ describe('UserProfileService protected fields', () => {
     await TestBed.configureTestingModule({
       providers: [
         UserProfileService,
+        { provide: FirebaseApp, useValue: {} },
         { provide: Firestore, useValue: {} },
+        { provide: BrowserCacheService, useValue: { remove: vi.fn() } },
       ],
     }).compileComponents();
     const service = TestBed.inject(UserProfileService);
@@ -101,7 +105,9 @@ describe('UserProfileService protected fields', () => {
     await TestBed.configureTestingModule({
       providers: [
         UserProfileService,
+        { provide: FirebaseApp, useValue: {} },
         { provide: Firestore, useValue: {} },
+        { provide: BrowserCacheService, useValue: { remove: vi.fn() } },
       ],
     }).compileComponents();
     const service = TestBed.inject(UserProfileService);
@@ -122,7 +128,9 @@ describe('UserProfileService protected fields', () => {
     await TestBed.configureTestingModule({
       providers: [
         UserProfileService,
+        { provide: FirebaseApp, useValue: {} },
         { provide: Firestore, useValue: {} },
+        { provide: BrowserCacheService, useValue: { remove: vi.fn() } },
       ],
     }).compileComponents();
     const service = TestBed.inject(UserProfileService);
@@ -138,7 +146,9 @@ describe('UserProfileService protected fields', () => {
     await TestBed.configureTestingModule({
       providers: [
         UserProfileService,
+        { provide: FirebaseApp, useValue: {} },
         { provide: Firestore, useValue: {} },
+        { provide: BrowserCacheService, useValue: { remove: vi.fn() } },
       ],
     }).compileComponents();
     const service = TestBed.inject(UserProfileService);

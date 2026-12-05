@@ -1,6 +1,6 @@
 {
   "projects": {
-    "default": "demo-openstay",
+    "default": "open-stay",
     "development": "open-stay"
   }
 }

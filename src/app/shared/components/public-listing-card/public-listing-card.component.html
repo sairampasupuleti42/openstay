@@ -3,8 +3,18 @@
   [routerLink]="['/listings', listing().listingId]"
   [attr.aria-label]="listing().title + ', ' + listing().city + ', ' + listing().country"
 >
-  <div class="card-art" aria-hidden="true">
-    <span class="material-symbols-outlined">cottage</span>
+  <div class="card-art" [class.card-art--fallback]="imageLoadFailed()" aria-hidden="true">
+    @if (!imageLoadFailed()) {
+      <img
+        [src]="scenicImageUrl()"
+        [alt]="listing().city + ', ' + listing().country + ' scenic landscape'"
+        referrerpolicy="no-referrer"
+        loading="lazy"
+        (error)="onImageError()"
+      />
+    } @else {
+      <span class="fallback-icon"><mat-icon aria-hidden="true">cottage</mat-icon></span>
+    }
   </div>
   <div class="card-content">
     <p class="location">
@@ -13,8 +23,21 @@
     </p>
     <h2>{{ listing().title }}</h2>
     <div class="facts">
-      <span class="type">{{ accommodationLabel(listing().accommodationType) }}</span>
-      <span class="capacity">Up to {{ listing().guestCapacity }} guests</span>
+      <span class="fact-item">
+        <mat-icon aria-hidden="true">cottage</mat-icon>
+        <span class="type">{{ accommodationLabel(listing().accommodationType) }}</span>
+      </span>
+      <span aria-hidden="true">·</span>
+      <span class="fact-item">
+        <mat-icon aria-hidden="true">group</mat-icon>
+        <span class="capacity tabular-nums">Up to {{ listing().guestCapacity }} guests</span>
+      </span>
+    </div>
+    <div class="card-footer">
+      <span class="card-cta">
+        <span>Explore stay</span>
+        <mat-icon aria-hidden="true">north_east</mat-icon>
+      </span>
     </div>
   </div>
 </a>

@@ -11,7 +11,9 @@ export type TrustReportTargetType =
   | 'listing'
   | 'hostingRequest'
   | 'conversationMessage'
-  | 'stayReview';
+  | 'stayReview'
+  | 'communityPost'
+  | 'communityComment';
 
 export interface TrustReportInput {
   targetType: TrustReportTargetType;
@@ -28,6 +30,66 @@ export interface ReporterReport {
   createdAt: string;
 }
 
+export interface MemberSupportRequestInput {
+  message: string;
+  idempotencyKey: string;
+}
+
+export type SupportCaseStatus =
+  | 'submitted'
+  | 'in_progress'
+  | 'waiting_for_member'
+  | 'resolved'
+  | 'closed';
+
+export interface MemberSupportRequest {
+  requestId: string;
+  message: string;
+  status: SupportCaseStatus;
+  createdAt: string;
+  statusUpdatedAt?: string | null;
+}
+
+export interface SupportCaseSummary {
+  caseId: string;
+  status: SupportCaseStatus;
+  assignedTo: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SupportCaseNote {
+  noteId: string;
+  actorUid: string;
+  note: string;
+  createdAt: string;
+}
+
+export interface SupportCase extends SupportCaseSummary {
+  message: string;
+  statusUpdatedAt: string | null;
+  closedAt: string | null;
+  notes: SupportCaseNote[];
+  nextNotesCursor: string | null;
+}
+
+export type SupportCaseMetrics = {
+  available: false;
+} | {
+  available: true;
+  openCases: number;
+  statusDistribution: {
+    submitted: number;
+    in_progress: number;
+    resolved: number;
+    closed: number;
+  };
+  workload: {
+    assigned: number;
+    unassigned: number;
+  };
+}
+
 export interface TrustSafetyCaseSummary {
   caseId: string;
   targetType: TrustReportTargetType;
@@ -41,6 +103,17 @@ export interface TrustSafetyCase extends TrustSafetyCaseSummary {
   targetId?: string;
   targetUid?: string;
   legalHold?: boolean;
+  communityContent?: { status: string; body: string | null } | null;
+  actions?: {
+    actionId: string;
+    action: string;
+    reason: string;
+    scope: string | null;
+    level: number | null;
+    createdAt: string | null;
+    evidenceBody?: string | null;
+  }[];
+  actionsTruncated?: boolean;
   reports?: {
     reportId: string;
     category: TrustReportCategory;
@@ -90,16 +163,24 @@ export interface ModerationAppealReviewSummary extends ModerationAppealSummary {
     scope: string | null;
     level: number | null;
   };
+  additionalEvidence?: string | null;
+  contentEvidence?: string | null;
+  targetType?: 'communityPost' | 'communityComment';
+  targetId?: string;
 }
 
 export interface AppealableDecision {
   decisionActionId: string;
-  action: 'warning_issued' | 'restriction_applied';
+  action: 'warning_issued' | 'restriction_applied' | 'community_content_removed';
   scope: string | null;
   level: number;
   reason: string;
   restrictionEndsAt: string | null;
   createdAt: string;
+  targetType?: 'communityPost' | 'communityComment';
+  targetId?: string;
+  body?: string | null;
+  appealDeadline?: string;
 }
 
 export interface DiscoverableMember {
@@ -110,9 +191,42 @@ export interface DiscoverableMember {
   bio?: string;
   city?: string;
   country?: string;
-  roles: string[];
-  languages: string[];
-  interests: string[];
+  roles?: string[];
+  languages?: string[];
+  interests?: string[];
+}
+
+export type MemberDiscoveryVisibilityField =
+  | 'photoURL'
+  | 'bio'
+  | 'city'
+  | 'country'
+  | 'roles'
+  | 'languages'
+  | 'interests';
+
+export type MemberDiscoveryVisibility = Record<MemberDiscoveryVisibilityField, boolean>;
+
+export interface DiscoverableMemberProfile {
+  displayName: string;
+  username: string;
+  photoURL?: string;
+  bio?: string;
+  city?: string;
+  country?: string;
+  roles?: string[];
+  languages?: string[];
+  interests?: string[];
+}
+
+export interface MemberCredibilitySummary {
+  reviewCount: number;
+  averageRating: number | null;
+}
+
+export interface DiscoverableMemberProfileResponse {
+  profile: DiscoverableMemberProfile;
+  credibility: MemberCredibilitySummary;
 }
 
 export interface MemberDiscoveryFilters {

@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, effect, inject, signal } from '@angular/core';
 import {
   AbstractControl,
   FormBuilder,
@@ -53,7 +53,12 @@ export class AuthPageComponent implements OnInit {
     email: ['', [Validators.required, Validators.email]],
     password: ['', [Validators.required, Validators.minLength(8)]],
     confirmPassword: ['', Validators.required],
+    rememberDevice: false,
   }, { validators: passwordMatchValidator });
+  private readonly resetRememberChoiceOnModeChange = effect(() => {
+    this.mode();
+    this.form.controls.rememberDevice.setValue(false, { emitEvent: false });
+  });
   private readonly passwordValue = toSignal(this.form.controls.password.valueChanges, {
     initialValue: this.form.controls.password.value,
   });
@@ -119,12 +124,12 @@ export class AuthPageComponent implements OnInit {
 
     this.isSubmitting.set(true);
     try {
-      const { email, password, displayName, username } = this.form.getRawValue();
+      const { email, password, displayName, username, rememberDevice } = this.form.getRawValue();
       if (this.isRegister()) {
         await this.auth.register(email.trim(), password, {
           displayName: displayName.trim(),
           username: username.trim(),
-        });
+        }, rememberDevice);
         await this.router.navigateByUrl('/auth/verify-email');
       } else if (this.isForgotPassword()) {
         try {
@@ -134,7 +139,7 @@ export class AuthPageComponent implements OnInit {
         }
         this.successMessage.set('If an account exists for that email, a password reset link is on its way.');
       } else {
-        const user = await this.auth.signIn(email.trim(), password);
+        const user = await this.auth.signIn(email.trim(), password, rememberDevice);
         await this.router.navigateByUrl(await this.destinationAfterSignIn(user));
       }
     } catch (error) {
@@ -148,7 +153,7 @@ export class AuthPageComponent implements OnInit {
     this.errorMessage.set('');
     this.isSubmitting.set(true);
     try {
-      const user = await this.auth.signInWithGoogle();
+      const user = await this.auth.signInWithGoogle(this.form.controls.rememberDevice.value);
       await this.router.navigateByUrl(await this.destinationAfterSignIn(user));
     } catch (error) {
       this.errorMessage.set(this.auth.getErrorMessage(error));

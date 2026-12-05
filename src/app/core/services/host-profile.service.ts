@@ -7,10 +7,9 @@ import {
   doc,
   getDoc,
   getDocFromServer,
-  serverTimestamp,
-  setDoc,
 } from '@angular/fire/firestore';
 import { environment } from '../../../environments/environment';
+import { OperationType, rethrowFirestoreError } from '../errors/firestore-error';
 import {
   HostProfile,
   HostProfileInput,
@@ -20,6 +19,14 @@ import {
   HOST_PARTICIPATION_TERMS_VERSION,
 } from '../models/host-profile.model';
 
+import { BrowserCacheService } from '../cache/browser-cache.service';
+import {
+  allStaySearchCachePrefix,
+  hostConsentCacheKey,
+  hostProfileCacheKey,
+  stayDetailCachePrefix,
+} from '../cache/browser-cache-logic';
+
 const LANGUAGE_CODE = /^[a-z]{2,3}(?:-[A-Z]{2})?$/;
 const PROFILE_FIELDS = [
   'displayName',
@@ -28,28 +35,65 @@ const PROFILE_FIELDS = [
   'visibility',
 ] as const;
 
+type HostProfileSaveRequest =
+  | {
+    action: 'create';
+    expectedUid: string;
+    profile: Pick<HostProfile, 'displayName' | 'introduction' | 'languages'>;
+  }
+  | {
+    action: 'update';
+    expectedUid: string;
+    updates: HostProfileUpdates;
+  };
+
 let hostingFunctions: ReturnType<typeof import('firebase/functions').getFunctions> | undefined;
 const FUNCTIONS_REGION = 'us-central1';
 
-@Injectable()
+@Injectable({ providedIn: 'root' })
 export class HostProfileService {
   private readonly auth = inject(Auth);
   private readonly firebaseApp = inject(FirebaseApp);
   private readonly firestore = inject(Firestore);
+  private readonly cache = inject(BrowserCacheService);
 
-  async getProfile(uid: string): Promise<HostProfile | null> {
-    const snapshot = await getDoc(doc(this.firestore, 'hostProfiles', uid));
+  async getProfile(uid: string, forceRefresh = false): Promise<HostProfile | null> {
+    const cacheKey = hostProfileCacheKey(uid);
+    if (!forceRefresh) {
+      const cached = this.cache.get<HostProfile>(cacheKey);
+      if (cached) return cached;
+    }
+
+    let snapshot;
+    try {
+      snapshot = await (forceRefresh ? getDocFromServer : getDoc)(doc(this.firestore, 'hostProfiles', uid));
+    } catch (error) {
+      rethrowFirestoreError(this.auth, error, OperationType.GET, `hostProfiles/${uid}`);
+    }
     if (!snapshot.exists()) return null;
-    return validateHostProfileData(snapshot.data(), snapshot.id);
+    const profile = validateHostProfileData(snapshot.data(), snapshot.id);
+    this.cache.set(cacheKey, profile);
+    return profile;
   }
 
-  async getOwnProfile(): Promise<HostProfile | null> {
-    return this.getProfile(this.requireCurrentUid());
+  async getOwnProfile(forceRefresh = false): Promise<HostProfile | null> {
+    return this.getProfile(this.requireCurrentUid(), forceRefresh);
   }
 
-  async getOwnConsentState(): Promise<HostPrivateProfile | null> {
+  async getOwnConsentState(forceRefresh = false): Promise<HostPrivateProfile | null> {
     const uid = this.requireCurrentUid();
-    const snapshot = await getDocFromServer(doc(this.firestore, 'hostPrivate', uid));
+    const cacheKey = hostConsentCacheKey(uid);
+    if (!forceRefresh) {
+      const cached = this.cache.get<HostPrivateProfile>(cacheKey);
+      if (cached) return cached;
+    }
+
+    let snapshot;
+    try {
+      snapshot = await getDocFromServer(doc(this.firestore, 'hostPrivate', uid));
+    } catch (error) {
+      rethrowFirestoreError(this.auth, error, OperationType.GET, `hostPrivate/${uid}`);
+    }
     if (!snapshot.exists()) return null;
     const data = snapshot.data();
     if (
@@ -71,7 +115,7 @@ export class HostProfileService {
     ) {
       throw new Error('The saved host consent state is invalid. Please contact support.');
     }
-    return {
+    const state: HostPrivateProfile = {
       uid,
       termsVersion: data['termsVersion'],
       termsDigest: data['termsDigest'],
@@ -79,6 +123,8 @@ export class HostProfileService {
       eventId: data['eventId'],
       updatedAt: data['updatedAt'],
     };
+    this.cache.set(cacheKey, state);
+    return state;
   }
 
   async acceptParticipation(idempotencyKey: string, expectedEventId: string | null): Promise<string> {
@@ -94,6 +140,7 @@ export class HostProfileService {
       termsVersion: HOST_PARTICIPATION_TERMS_VERSION,
       termsText: HOST_PARTICIPATION_TERMS_TEXT,
     });
+    this.cache.remove(hostConsentCacheKey(this.requireCurrentUid()));
     return result.data.eventId;
   }
 
@@ -105,19 +152,23 @@ export class HostProfileService {
       { eventId: string }
     >(functions, 'withdrawHostParticipation', { timeout: 330_000 });
     const result = await withdraw({ idempotencyKey, expectedEventId });
+    const uid = this.requireCurrentUid();
+    this.cache.remove(hostConsentCacheKey(uid));
+    this.cache.remove(hostProfileCacheKey(uid));
+    this.cache.removeByPrefix(stayDetailCachePrefix());
+    this.cache.removeByPrefix(allStaySearchCachePrefix());
     return result.data.eventId;
   }
 
   async createProfile(input: HostProfileInput): Promise<void> {
     const uid = this.requireCurrentUid();
     const profile = validateHostProfileInput(input);
-    await setDoc(doc(this.firestore, 'hostProfiles', uid), {
-      uid,
-      ...profile,
-      visibility: 'private',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+    await this.saveHostProfile({
+      action: 'create',
+      expectedUid: uid,
+      profile,
     });
+    this.cache.remove(hostProfileCacheKey(uid));
   }
 
   async updateOwnProfile(updates: HostProfileUpdates): Promise<void> {
@@ -145,11 +196,25 @@ export class HostProfileService {
       safeUpdates.visibility = updates.visibility;
     }
 
-    await setDoc(
-      doc(this.firestore, 'hostProfiles', uid),
-      { ...safeUpdates, updatedAt: serverTimestamp() },
-      { merge: true },
+    await this.saveHostProfile({
+      action: 'update',
+      expectedUid: uid,
+      updates: safeUpdates,
+    });
+    this.cache.remove(hostProfileCacheKey(uid));
+    this.cache.removeByPrefix(stayDetailCachePrefix());
+  }
+
+  private async saveHostProfile(request: HostProfileSaveRequest): Promise<void> {
+    const { sdk, functions } = await getHostingFunctions(this.firebaseApp);
+    const save = sdk.httpsCallable<HostProfileSaveRequest, { saved: true }>(
+      functions,
+      'saveOwnHostProfile',
     );
+    await save(request);
+    if (this.auth.currentUser?.uid !== request.expectedUid) {
+      throw new Error('CACHE_CONTEXT_CHANGED');
+    }
   }
 
   private requireCurrentUid(): string {

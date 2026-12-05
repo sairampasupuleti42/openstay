@@ -23,6 +23,40 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@angular/fire/firestore', () => mocks);
 
 describe('NotificationService new notifications', () => {
+  it('accepts private trust-and-safety notices without a community post destination', () => {
+    const notificationId = 'a'.repeat(64);
+    const saved = {
+      notificationId,
+      recipientUid: 'member',
+      type: 'community_appeal_submitted',
+      title: 'Appeal received',
+      message: 'Your appeal was received. Review its status in Appeals.',
+      createdAt: Timestamp.now(),
+      read: false,
+    };
+    mocks.onSnapshot.mockImplementation((_query, next) => {
+      next({
+        docs: [{ id: notificationId, data: () => saved }],
+      });
+      return () => undefined;
+    });
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: FirebaseApp, useValue: {} },
+        { provide: Firestore, useValue: {} },
+      ],
+    });
+    const next = vi.fn();
+    const error = vi.fn();
+    TestBed.inject(NotificationService).watch('member', next, error);
+    expect(next.mock.calls[0][0].items[0]).toMatchObject({
+      notificationId,
+      type: 'community_appeal_submitted',
+      recipientUid: 'member',
+    });
+    expect(error).not.toHaveBeenCalled();
+  });
+
   it('ignores the initial snapshot and emits each subsequently added notification once', () => {
     let receive: (snapshot: {
       metadata: { fromCache: boolean };

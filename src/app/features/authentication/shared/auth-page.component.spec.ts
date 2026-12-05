@@ -101,7 +101,7 @@ describe('AuthPageComponent registration', () => {
     expect(register).toHaveBeenCalledWith('traveller@example.com', 'OpenstayRoad!2026', {
       displayName: 'Traveller',
       username: 'traveller_1',
-    });
+    }, false);
     expect(navigateByUrl).toHaveBeenCalledWith('/auth/verify-email');
   });
 

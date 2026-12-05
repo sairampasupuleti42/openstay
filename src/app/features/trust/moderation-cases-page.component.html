@@ -40,6 +40,35 @@
       @if (loadingCase()) { <p role="status">Loading case details…</p> }
       @else if (selectedCase(); as item) {
         <p class="muted">Case {{ item.caseId }} · {{ item.status.replace('_', ' ') }} · {{ item.reportCount }} report(s)</p>
+        @if (item.targetType === 'communityPost' || item.targetType === 'communityComment') {
+          <section class="note" aria-labelledby="community-content-heading">
+            <h3 id="community-content-heading">Current reported content</h3>
+            <p class="muted">This is the current content, not a snapshot of what was originally reported. It may have been edited or deleted.</p>
+            @if (item.communityContent; as content) {
+              <p>Status: {{ content.status }}</p>
+              @if (content.body) {
+                <p>{{ content.body }}</p>
+              } @else {
+                <p>Content is no longer available.</p>
+              }
+            } @else {
+              <p>Content is no longer available.</p>
+            }
+            @if (access()?.canManageCases
+                && (item.status !== 'closed' || item.communityContent?.status === 'moderation_removed')
+                && ['published', 'active', 'moderation_removed'].includes(item.communityContent?.status ?? '')) {
+              <form [formGroup]="contentActionForm" (ngSubmit)="moderateCommunityContent()">
+                <mat-form-field appearance="outline">
+                  <mat-label>Reason for content action</mat-label>
+                  <textarea matInput rows="3" maxlength="2000" formControlName="reason"></textarea>
+                </mat-form-field>
+                <button class="primary" mat-flat-button type="submit" [disabled]="saving()">
+                  {{ item.communityContent?.status === 'moderation_removed' ? 'Restore content' : 'Remove content' }}
+                </button>
+              </form>
+            }
+          </section>
+        }
         @if (access()?.role === 'SUPER_ADMIN') {
           <section class="note" aria-labelledby="hold-heading">
             <h3 id="hold-heading">Legal hold: {{ item.legalHold ? 'Applied' : 'Not applied' }}</h3>
@@ -72,6 +101,18 @@
           @for (note of item.notes; track note.noteId) {
             <article class="note"><p>{{ note.note }}</p><span class="muted">{{ note.createdAt | date:'medium' }}</span></article>
           }
+        }
+        @if (item.actions?.length) {
+          <h3>Moderation history and evidence</h3>
+          @for (action of item.actions; track action.actionId) {
+            <article class="note">
+              <strong>{{ action.action.replace('_', ' ') }}{{ action.scope ? ' · ' + action.scope : '' }}{{ action.level ? ' · Level ' + action.level : '' }}</strong>
+              <p>{{ action.reason }}</p>
+              @if (action.evidenceBody) { <p>{{ action.evidenceBody }}</p> }
+              <span class="muted">{{ action.createdAt | date:'medium' }}</span>
+            </article>
+          }
+          @if (item.actionsTruncated) { <p class="muted">Additional actions are not shown.</p> }
         }
         @if (item.restrictions?.length) {
           <form [formGroup]="revokeForm">
@@ -126,7 +167,8 @@
         }
         @if (access()?.canManageCases && item.targetUid) {
           <form [formGroup]="form" (ngSubmit)="applyRestriction()">
-            <h3>Apply a moderation action</h3>
+            <h3>Apply a member-level warning or restriction</h3>
+            <p class="muted">This is separate from content moderation and affects the member's account privileges. Reporting or removing content does not automatically apply a restriction.</p>
             <mat-form-field appearance="outline">
               <mat-label>Restriction area</mat-label>
               <mat-select formControlName="scope">

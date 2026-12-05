@@ -5,6 +5,10 @@
     Assign only the access needed for a person’s duties. Role changes are authorized by the
     server, recorded in the audit history, and cannot be made by changing client data.
   </p>
+  <p class="intro">
+    The designated Super Admin is provisioned through a controlled server-side process and
+    cannot be assigned or changed here.
+  </p>
   @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
   @if (message()) { <p role="status">{{ message() }}</p> }
   <section class="panel" aria-labelledby="staff-heading">
@@ -21,7 +25,9 @@
             <strong>{{ member.role.replace('_', ' ') }}</strong>
             <p class="muted">{{ member.uid }} · {{ member.assignedAt ? (member.assignedAt | date:'mediumDate') : 'Assignment date unavailable' }}</p>
           </div>
-          <button mat-stroked-button type="button" (click)="selectStaff(member)">Manage role</button>
+          @if (member.role !== 'SUPER_ADMIN') {
+            <button mat-stroked-button type="button" (click)="selectStaff(member)">Manage role</button>
+          }
         </article>
       }
     </div>
