@@ -72,34 +72,8 @@ describe('DiscoveryPageComponent', () => {
     }, 12, null);
     expect(fixture.nativeElement.textContent).toContain('A welcoming stay near the centre');
     expect(fixture.nativeElement.textContent).toContain('Wellington, New Zealand');
-    expect(fixture.nativeElement.textContent).toContain('Country: New Zealand');
-    expect(fixture.nativeElement.textContent).toContain('City: Wellington');
-    expect(fixture.nativeElement.querySelector('[aria-haspopup="dialog"]')).toBeTruthy();
-    expect(fixture.nativeElement.querySelector('dialog[aria-labelledby="filters-heading"]')).toBeTruthy();
     expect(fixture.nativeElement.textContent).not.toContain('hostUid');
     expect(fixture.nativeElement.textContent).not.toContain('areaDescription');
-  });
-
-  it('removes an individual active filter and repeats the server search with supported filters only', async () => {
-    Object.assign(queryParams, { city: 'Wellington', country: 'New Zealand' });
-    const fixture = TestBed.createComponent(DiscoveryPageComponent);
-    fixture.detectChanges();
-    await fixture.whenStable();
-    fixture.detectChanges();
-
-    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
-    const removeCity = fixture.nativeElement.querySelector(
-      '[aria-label="Remove filter City: Wellington"]',
-    ) as HTMLButtonElement;
-    removeCity.click();
-    await fixture.whenStable();
-    fixture.detectChanges();
-
-    expect(searchPublishedListings).toHaveBeenLastCalledWith({
-      country: 'New Zealand',
-    }, 12, null);
-    expect(fixture.nativeElement.textContent).toContain('Country: New Zealand');
-    expect(fixture.nativeElement.textContent).not.toContain('City: Wellington');
   });
 
   it('submits changed filters to the server and appends cursor-paginated results', async () => {

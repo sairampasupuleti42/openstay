@@ -1,4 +1,4 @@
-import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -10,6 +10,7 @@ import { ListingService } from '../../core/services/listing.service';
 import {
   formatDisplayLabel,
   getAmenityIcon,
+  getScenicImageForListing,
 } from '../../shared/utils/stay-ui-helpers';
 
 @Component({
@@ -33,10 +34,15 @@ export class PublicListingDetailPageComponent implements OnInit {
   readonly pendingRequestId = signal<string | null>(null);
   readonly requestStatusLoading = signal(true);
   readonly requestStatusError = signal('');
+  readonly heroImageFailed = signal(false);
   private listingId = '';
   private uid = '';
   private stopWatchingAccepted?: () => void;
   private stopWatchingPending?: () => void;
+
+  readonly heroImageUrl = computed(() =>
+    getScenicImageForListing(this.listing()?.listingId ?? this.listingId),
+  );
 
   ngOnInit(): void {
     this.listingId = this.route.snapshot.paramMap.get('listingId') ?? '';
@@ -101,6 +107,7 @@ export class PublicListingDetailPageComponent implements OnInit {
     this.isLoading.set(true);
     this.errorMessage.set('');
     this.isUnavailable.set(false);
+    this.heroImageFailed.set(false);
     try {
       const listing = forceRefresh
         ? await this.service.getPublicListingDetails(this.listingId, true)
@@ -135,4 +142,7 @@ export class PublicListingDetailPageComponent implements OnInit {
     return parts.slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('');
   }
 
+  onHeroImageError(): void {
+    this.heroImageFailed.set(true);
+  }
 }

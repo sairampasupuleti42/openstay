@@ -1,153 +1,237 @@
-<section class="hero" aria-labelledby="welcome-heading">
-  <div class="hero-backdrop" [class.hero-backdrop--fallback]="heroImageFailed()">
-    @if (!heroImageFailed()) {
-      <img
-        class="hero-bg-img"
-        [src]="heroImage.url"
-        [alt]="heroImage.alt"
-        referrerpolicy="no-referrer"
-        fetchpriority="high"
-        (error)="heroImageFailed.set(true)"
-      />
-    }
-    <div class="hero-scrim" aria-hidden="true"></div>
-  </div>
+@if (isLoading()) {
+  <app-home-loading-skeleton />
+} @else {
+  <!-- Full-bleed Nature Hero with multi-field stay availability bar -->
+  <section class="hero" aria-labelledby="welcome-heading">
+    <div class="hero-backdrop" [class.hero-backdrop--fallback]="isImageFailed(heroImage.url)">
+      @if (!isImageFailed(heroImage.url)) {
+        <img
+          class="hero-bg-img"
+          [src]="heroImage.url"
+          [alt]="heroImage.alt"
+          referrerpolicy="no-referrer"
+          fetchpriority="high"
+          (error)="markImageFailed(heroImage.url)"
+        />
+      }
+      <div class="hero-scrim" aria-hidden="true"></div>
+    </div>
 
-  <div class="hero-inner os-container">
-    <div class="hero-copy">
-      <p class="eyebrow">Travel as a guest. Connect as a neighbor.</p>
-      <h1 id="welcome-heading">Meet the people who make a place feel like home.</h1>
-      <p class="lede">
-        Openstay brings travelers and local hosts together for thoughtful stays, shared perspectives,
-        and cultural exchange.
-      </p>
+    <div class="hero-inner">
+      <div class="hero-copy">
+        <p class="eyebrow">Travel better, together</p>
+        <h1 id="welcome-heading">Where shall we <span>go next?</span></h1>
+        <p class="lede">
+          Start your unforgettable journey with local hosts in serene valleys, misty fjords, and timeless coastal towns.
+        </p>
 
-      <form
-        class="destination-search"
-        [formGroup]="heroSearchForm"
-        (ngSubmit)="search()"
-        aria-label="Discover published stays"
-      >
-        <div class="search-fields">
-          <div class="search-field search-field--destination">
-            <label for="destination">City</label>
-            <div class="search-input-wrap">
-              <mat-icon class="location-mark" aria-hidden="true">location_on</mat-icon>
-              <input
-                id="destination"
-                name="destination"
-                type="search"
-                formControlName="destination"
-                placeholder="Where would you like to connect?"
-                autocomplete="off"
-              />
+        <form
+          class="destination-search"
+          [formGroup]="heroSearchForm"
+          (ngSubmit)="search()"
+          aria-label="Find a destination"
+        >
+          <div class="search-fields">
+            <div class="search-field search-field--destination">
+              <label for="destination">Destination</label>
+              <div class="search-input-wrap">
+                <mat-icon class="location-mark" aria-hidden="true">location_on</mat-icon>
+                <input
+                  id="destination"
+                  name="destination"
+                  type="search"
+                  formControlName="destination"
+                  placeholder="City, valley, or coastal town"
+                  autocomplete="off"
+                />
+              </div>
             </div>
-          </div>
 
-          <div class="search-field">
-            <label for="home-stay-style">Stay style</label>
-            <select id="home-stay-style" formControlName="accommodationType">
-              <option value="">Any type</option>
-              <option value="private_room">Private room</option>
-              <option value="shared_room">Shared room</option>
-              <option value="entire_home">Entire home</option>
-              <option value="guest_house">Guest house</option>
-              <option value="farm_stay">Farm stay</option>
-              <option value="other">Other</option>
-            </select>
-          </div>
+            <div class="search-field">
+              <label for="home-stay-style">Stay style</label>
+              <select id="home-stay-style" formControlName="accommodationType">
+                <option value="">Any style</option>
+                <option value="entire_home">Entire home</option>
+                <option value="private_room">Private room</option>
+                <option value="guest_house">Guest house</option>
+                <option value="farm_stay">Farm stay</option>
+              </select>
+            </div>
 
-          <div class="search-field">
-            <label for="home-guests">Guest capacity</label>
-            <select id="home-guests" formControlName="minimumGuests">
-              <option [ngValue]="0">Any capacity</option>
-              <option [ngValue]="1">1+ guests</option>
-              <option [ngValue]="2">2+ guests</option>
-              <option [ngValue]="4">4+ guests</option>
-              <option [ngValue]="6">6+ guests</option>
-            </select>
-          </div>
+            <div class="search-field">
+              <label for="home-guests">Guests</label>
+              <select id="home-guests" formControlName="minimumGuests">
+                <option [ngValue]="0">Any capacity</option>
+                <option [ngValue]="1">1+ guests</option>
+                <option [ngValue]="2">2+ guests</option>
+                <option [ngValue]="4">4+ guests</option>
+                <option [ngValue]="6">6+ guests</option>
+              </select>
+            </div>
 
-          <button mat-flat-button type="submit" class="search-submit-btn">
-            <span>Discover stays</span>
-            <mat-icon aria-hidden="true">arrow_forward</mat-icon>
+            <button mat-flat-button type="submit" class="search-submit-btn">
+              <span>Explore</span>
+              <mat-icon aria-hidden="true">arrow_forward</mat-icon>
+            </button>
+          </div>
+        </form>
+
+        <div class="suggestions" aria-label="Destination suggestions">
+          <span class="suggestions-label">Featured regions:</span>
+          @for (city of suggestions; track city) {
+            <button type="button" (click)="chooseDestination(city)">
+              {{ city }}
+            </button>
+          }
+        </div>
+      </div>
+
+      <aside class="hero-caption-card" aria-label="Featured location">
+        <span class="hero-caption-meta">Featured Landscape · 468 Community Hosts</span>
+        <p class="hero-caption-title">{{ heroImage.caption }}</p>
+      </aside>
+    </div>
+  </section>
+
+  <app-home-featured-sections
+    [galleryPhotos]="galleryPhotos"
+    [curatedStays]="curatedStays"
+    [failedImageUrls]="failedImageUrls()"
+    (exploreRequested)="exploreStay($event)"
+    (imageFailed)="markImageFailed($event)"
+    (photoSelected)="openLightbox($event)"
+  />
+
+  <app-home-showcase (browseRequested)="exploreStay('')" />
+
+  <!-- Community Principles -->
+  <section class="principles" aria-labelledby="principles-heading">
+    <div class="section-heading">
+      <p class="eyebrow">More than a place to stay</p>
+      <h2 id="principles-heading">Make room for connection.</h2>
+      <p>
+        Travel feels different when you experience natural landscapes with the people who call them home.
+      </p>
+    </div>
+    <div class="principle-grid">
+      <article>
+        <span class="principle-number">01</span>
+        <h3>Meet local hosts</h3>
+        <p>Get to know trails, kitchens, and quiet overlooks through the people who know them best.</p>
+      </article>
+      <article>
+        <span class="principle-number">02</span>
+        <h3>Share your world</h3>
+        <p>
+          Trade stories, perspectives, and the everyday rhythms that make each region distinct.
+        </p>
+      </article>
+      <article>
+        <span class="principle-number">03</span>
+        <h3>Travel generously</h3>
+        <p>Build a lasting community around cultural hospitality and respect for nature.</p>
+      </article>
+    </div>
+  </section>
+
+  <!-- Traveler's Experiences -->
+  <section class="section-block experiences-section" aria-labelledby="experiences-heading">
+    <div class="section-container">
+      <div class="section-header-row">
+        <div class="section-title-group">
+          <h2 id="experiences-heading" class="editorial-heading">Traveler's Experiences</h2>
+          <span class="coral-rule" aria-hidden="true"></span>
+          <p class="section-subtitle">
+            Reflections from recent guests after spending mornings with local hosts across the globe.
+          </p>
+        </div>
+
+        <div class="carousel-controls" role="group" aria-label="Traveler stories navigation">
+          <button
+            type="button"
+            class="carousel-btn carousel-btn--dark"
+            aria-label="Previous traveler experience"
+            title="Previous traveler experience"
+            (click)="stepExperiences(-1)"
+          >
+            <mat-icon aria-hidden="true">chevron_left</mat-icon>
+          </button>
+          <button
+            type="button"
+            class="carousel-btn carousel-btn--coral"
+            aria-label="Next traveler experience"
+            title="Next traveler experience"
+            (click)="stepExperiences(1)"
+          >
+            <mat-icon aria-hidden="true">chevron_right</mat-icon>
           </button>
         </div>
-      </form>
+      </div>
 
-      <a class="host-link os-button os-button--secondary" routerLink="/hosting">
-        <span>Become a host</span>
-        <mat-icon aria-hidden="true">arrow_outward</mat-icon>
-      </a>
+      <div class="experiences-grid">
+        @for (story of visibleExperiences(); track story.id) {
+          <article class="experience-card">
+            <div class="experience-avatar" aria-hidden="true">{{ story.initials }}</div>
+            <p class="experience-quote">“{{ story.quote }}”</p>
+            <div class="experience-stars" [attr.aria-label]="story.rating + ' out of 5 stars'">
+              @for (star of starList(story.rating); track star) {
+                <mat-icon aria-hidden="true">star</mat-icon>
+              }
+            </div>
+            <div class="experience-author">
+              <strong>{{ story.name }}</strong>
+              <span>{{ story.role }} · {{ story.stayLocation }}</span>
+            </div>
+          </article>
+        }
+      </div>
+    </div>
+  </section>
+}
+
+@if (activeLightboxPhoto(); as photo) {
+  <div
+    class="lightbox-backdrop"
+    role="dialog"
+    aria-modal="true"
+    [attr.aria-label]="photo.title + ' photo viewer'"
+    (click)="closeLightbox()"
+  >
+    <div class="lightbox-dialog" (click)="$event.stopPropagation()">
+      <button
+        type="button"
+        class="lightbox-close"
+        aria-label="Close photo viewer"
+        title="Close photo viewer"
+        (click)="closeLightbox()"
+      >
+        <mat-icon aria-hidden="true">close</mat-icon>
+      </button>
+      <div class="lightbox-media">
+        @if (!isImageFailed(photo.imageUrl)) {
+          <img
+            [src]="photo.imageUrl"
+            [alt]="photo.imageAlt"
+            referrerpolicy="no-referrer"
+          />
+        }
+      </div>
+      <div class="lightbox-meta">
+        <div>
+          <p class="lightbox-location">{{ photo.location }} · {{ photo.credit }}</p>
+          <h3>{{ photo.title }}</h3>
+          <p class="lightbox-caption">{{ photo.caption }}</p>
+        </div>
+        <button
+          mat-flat-button
+          type="button"
+          class="lightbox-explore"
+          (click)="closeLightbox(); exploreStay(photo.location)"
+        >
+          <span>Explore nearby stays</span>
+          <mat-icon aria-hidden="true">arrow_forward</mat-icon>
+        </button>
+      </div>
     </div>
   </div>
-</section>
-
-<app-home-featured-sections
-  [listings]="featuredListings()"
-  [isLoading]="isLoadingFeatured()"
-  [errorMessage]="featuredError()"
-  (retryRequested)="loadFeaturedListings()"
-/>
-
-<app-home-showcase (browseRequested)="searchExplore()" />
-
-<section class="benefits-section" aria-labelledby="benefits-heading">
-  <div class="os-container">
-    <header class="section-heading">
-      <p class="eyebrow">A more human way to travel</p>
-      <h2 id="benefits-heading">A good stay begins with getting to know each other.</h2>
-      <p>Make room for local knowledge, shared routines, and the kind of exchange that lasts beyond a trip.</p>
-    </header>
-
-    <div class="benefits-grid">
-      <article class="benefit-card os-card">
-        <span class="benefit-icon" aria-hidden="true">
-          <mat-icon>explore</mat-icon>
-        </span>
-        <h3>For travelers</h3>
-        <p>Find a published stay, share what brings you there, and learn about the host’s expectations before you request.</p>
-        <a routerLink="/explore">Discover stays <mat-icon aria-hidden="true">arrow_forward</mat-icon></a>
-      </article>
-      <article class="benefit-card os-card">
-        <span class="benefit-icon" aria-hidden="true">
-          <mat-icon>diversity_3</mat-icon>
-        </span>
-        <h3>For hosts</h3>
-        <p>Introduce your place and community, set clear house rules, and decide whether a stay request feels right for you.</p>
-        <a routerLink="/hosting">Learn about hosting <mat-icon aria-hidden="true">arrow_forward</mat-icon></a>
-      </article>
-    </div>
-  </div>
-</section>
-
-<section class="trust-section" aria-labelledby="trust-heading">
-  <div class="trust-content os-container">
-    <div>
-      <p class="eyebrow">Trust through clear expectations</p>
-      <h2 id="trust-heading">Thoughtful exchange starts with respect.</h2>
-      <p>
-        Read the community standards, communicate openly, and make sure a stay works for everyone
-        before sending a request.
-      </p>
-    </div>
-    <a class="os-button os-button--secondary" routerLink="/terms" fragment="conduct">
-      Read the community standards
-      <mat-icon aria-hidden="true">arrow_outward</mat-icon>
-    </a>
-  </div>
-</section>
-
-<section class="host-cta-section" aria-labelledby="host-cta-heading">
-  <div class="host-cta os-container">
-    <div>
-      <p class="eyebrow">Share your corner of the world</p>
-      <h2 id="host-cta-heading">Make space for a meaningful connection.</h2>
-      <p>Hosting is voluntary. You choose whether to welcome a traveler and when.</p>
-    </div>
-    <a class="os-button os-button--primary" routerLink="/hosting">
-      Become a host
-      <mat-icon aria-hidden="true">arrow_forward</mat-icon>
-    </a>
-  </div>
-</section>
+}

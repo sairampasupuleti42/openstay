@@ -1,6 +1,6 @@
-<main class="page os-container">
+<main class="page">
   @if (isLoading()) {
-    <section class="state-panel os-state" aria-label="Loading stay details">
+    <section class="state-panel" aria-label="Loading stay details">
       <p class="visually-hidden" role="status">Loading stay details…</p>
       <div class="skeleton skeleton-hero-banner" aria-hidden="true"></div>
       <div class="skeleton-body" aria-hidden="true">
@@ -10,50 +10,54 @@
       </div>
     </section>
   } @else if (errorMessage()) {
-    <section class="state-panel os-state os-state--error" aria-labelledby="detail-error-heading">
-      <mat-icon aria-hidden="true">error_outline</mat-icon>
-      <div>
-        <h1 id="detail-error-heading">Stay details unavailable.</h1>
-        <p role="alert">{{ errorMessage() }}</p>
-        <div class="actions">
-          <button class="primary-action" mat-flat-button type="button" (click)="loadListing()">
-            <mat-icon aria-hidden="true">refresh</mat-icon>
-            <span>Try again</span>
-          </button>
-          <a mat-stroked-button routerLink="/explore">Back to explore</a>
-        </div>
+    <section class="state-panel" aria-labelledby="detail-error-heading">
+      <h1 id="detail-error-heading">Stay details unavailable</h1>
+      <p class="error" role="alert">{{ errorMessage() }}</p>
+      <div class="actions">
+        <button class="primary-action" mat-flat-button type="button" (click)="loadListing()">
+          <mat-icon aria-hidden="true">refresh</mat-icon>
+          <span>Try again</span>
+        </button>
+        <a mat-stroked-button routerLink="/explore">Back to explore</a>
       </div>
     </section>
   } @else if (isUnavailable()) {
-    <section class="state-panel os-state" aria-labelledby="detail-unavailable-heading">
-      <mat-icon aria-hidden="true">home_work</mat-icon>
-      <div>
-        <h1 id="detail-unavailable-heading">This stay is no longer available.</h1>
-        <p>It may have been paused or removed from public discovery.</p>
-        <div class="actions">
-          <a class="primary-action" mat-flat-button routerLink="/explore">Explore other stays</a>
-        </div>
+    <section class="state-panel" aria-labelledby="detail-unavailable-heading">
+      <h1 id="detail-unavailable-heading">This stay is no longer available</h1>
+      <p class="muted">It may have been paused or removed from public discovery.</p>
+      <div class="actions">
+        <a class="primary-action" mat-flat-button routerLink="/explore">Explore other stays</a>
       </div>
     </section>
   } @else if (listing(); as stay) {
-    <article class="detail-shell os-card" aria-labelledby="listing-title">
+    <article class="detail-shell" aria-labelledby="listing-title">
       <header class="detail-hero">
-        <div class="gallery-placeholder" role="img" aria-label="Listing photos are not included in public listing details">
-          <div class="placeholder-art" aria-hidden="true">
-            <mat-icon>cottage</mat-icon>
+        <div class="hero-media" [class.hero-media--fallback]="heroImageFailed()">
+          @if (!heroImageFailed()) {
+            <img
+              [src]="heroImageUrl()"
+              [alt]="stay.city + ', ' + stay.country + ' nature backdrop'"
+              referrerpolicy="no-referrer"
+              (error)="onHeroImageError()"
+            />
+          } @else {
+            <div class="fallback-content">
+              <mat-icon aria-hidden="true">cottage</mat-icon>
+              <span>{{ stay.city }}, {{ stay.country }}</span>
+            </div>
+          }
+          <div class="hero-scrim" aria-hidden="true"></div>
+          <div class="hero-overlay">
+            <p class="eyebrow">Openstay stay</p>
+            <h1 id="listing-title">{{ stay.title }}</h1>
+            <p class="location">
+              <mat-icon aria-hidden="true">location_on</mat-icon>
+              <span>
+                {{ stay.city }}, {{ stay.country }}
+                @if (stay.region) { · {{ stay.region }} }
+              </span>
+            </p>
           </div>
-          <p>Listing photos aren't available here yet</p>
-        </div>
-        <div class="listing-heading">
-          <p class="eyebrow">A place shared by the community</p>
-          <h1 id="listing-title">{{ stay.title }}</h1>
-          <p class="location">
-            <mat-icon aria-hidden="true">location_on</mat-icon>
-            <span>
-              {{ stay.city }}, {{ stay.country }}
-              @if (stay.region) { · {{ stay.region }} }
-            </span>
-          </p>
         </div>
       </header>
 
@@ -99,8 +103,7 @@
 
           @if (stay.houseRules.length > 0) {
             <section class="detail-section" aria-labelledby="rules-heading">
-              <h2 id="rules-heading">Hosting expectations &amp; house rules</h2>
-              <p class="section-intro">Please review these details before you request a stay.</p>
+              <h2 id="rules-heading">House rules</h2>
               <ul class="rules">
                 @for (rule of stay.houseRules; track $index) {
                   <li>{{ rule }}</li>
@@ -111,7 +114,7 @@
 
           @if (stay.host; as host) {
             <section class="detail-section" aria-labelledby="host-heading">
-              <h2 id="host-heading">About your host</h2>
+              <h2 id="host-heading">Your host</h2>
               <div class="host">
                 <div class="host-avatar" aria-hidden="true">{{ hostInitials(host.displayName) }}</div>
                 <div class="host-copy">
@@ -130,19 +133,19 @@
 
         <aside class="summary-rail" aria-label="Stay request summary">
           <div class="summary-card">
-            <p class="summary-kicker">Before you request</p>
-            <h2>{{ stay.title }}</h2>
+            <p class="summary-kicker">Hosting summary</p>
+            <h3>{{ stay.title }}</h3>
             <p class="summary-meta">
               {{ stay.city }}, {{ stay.country }} · Up to {{ stay.guestCapacity }} guests
             </p>
             <ul class="summary-highlights">
               <li>
-                <mat-icon aria-hidden="true">fact_check</mat-icon>
-                <span>The host reviews each stay request before it is accepted.</span>
+                <mat-icon aria-hidden="true">schedule</mat-icon>
+                <span>Direct host confirmation before stay dates are locked</span>
               </li>
               <li>
                 <mat-icon aria-hidden="true">forum</mat-icon>
-                <span>An accepted request opens a stay conversation.</span>
+                <span>Stay conversation opens automatically upon acceptance</span>
               </li>
             </ul>
 

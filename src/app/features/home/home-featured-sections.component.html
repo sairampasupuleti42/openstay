@@ -1,56 +1,131 @@
-<section class="featured-section" aria-labelledby="featured-heading">
-  <div class="os-container">
-    <header class="section-header">
-      <div>
-        <p class="eyebrow">Places shared by the community</p>
-        <h2 id="featured-heading">Discover a stay, meet a host.</h2>
-        <p>Explore published spaces and learn what each host has chosen to share.</p>
+<section class="section-block gallery-section" aria-labelledby="gallery-heading">
+  <div class="section-container">
+    <div class="section-header-row">
+      <div class="section-title-group">
+        <h2 id="gallery-heading" class="editorial-heading">Destination Gallery</h2>
+        <span class="coral-rule" aria-hidden="true"></span>
+        <p class="section-subtitle">
+          Authentic nature scenes and quiet pathways captured by travelers and hosts around the world.
+        </p>
       </div>
-      <a class="os-button os-button--secondary" routerLink="/explore">
-        Explore all stays
-        <mat-icon aria-hidden="true">arrow_forward</mat-icon>
-      </a>
-    </header>
 
-    @if (isLoading()) {
-      <div class="listings-grid" aria-label="Loading published stays" aria-busy="true">
-        @for (item of [1, 2, 3]; track item) {
-          <div class="listing-skeleton os-card" aria-hidden="true">
-            <div class="skeleton-image"></div>
-            <div class="skeleton-body">
-              <span></span>
-              <span></span>
-              <span></span>
+      <div class="carousel-controls" role="group" aria-label="Gallery navigation">
+        <button
+          type="button"
+          class="carousel-btn carousel-btn--dark"
+          aria-label="Previous gallery photos"
+          title="Previous gallery photos"
+          (click)="stepGallery(-1)"
+        >
+          <mat-icon aria-hidden="true">chevron_left</mat-icon>
+        </button>
+        <button
+          type="button"
+          class="carousel-btn carousel-btn--coral"
+          aria-label="Next gallery photos"
+          title="Next gallery photos"
+          (click)="stepGallery(1)"
+        >
+          <mat-icon aria-hidden="true">chevron_right</mat-icon>
+        </button>
+      </div>
+    </div>
+
+    <div class="gallery-grid" data-testid="destination-gallery-grid">
+      @for (photo of visibleGalleryPhotos(); track photo.id) {
+        <button
+          type="button"
+          class="gallery-card"
+          [attr.aria-label]="'Inspect ' + photo.title + ' in ' + photo.location"
+          (click)="photoSelected.emit(photo)"
+        >
+          <div class="gallery-media" [class.media-fallback]="isImageFailed(photo.imageUrl)">
+            @if (!isImageFailed(photo.imageUrl)) {
+              <img
+                [src]="photo.imageUrl"
+                [alt]="photo.imageAlt"
+                referrerpolicy="no-referrer"
+                loading="lazy"
+                (error)="imageFailed.emit(photo.imageUrl)"
+              />
+            } @else {
+              <div class="fallback-content">
+                <mat-icon aria-hidden="true">landscape</mat-icon>
+                <span>{{ photo.location }}</span>
+              </div>
+            }
+            <div class="gallery-scrim" aria-hidden="true"></div>
+            <div class="gallery-overlay-text">
+              <span class="gallery-location">{{ photo.location }}</span>
+              <h3>{{ photo.title }}</h3>
             </div>
           </div>
-        }
+        </button>
+      }
+    </div>
+  </div>
+</section>
+
+<section class="section-block stays-section" aria-labelledby="stays-heading">
+  <div class="section-container">
+    <div class="section-header-row">
+      <div class="section-title-group">
+        <h2 id="stays-heading" class="editorial-heading">Curated Nature Stays</h2>
+        <span class="coral-rule" aria-hidden="true"></span>
+        <p class="section-subtitle">
+          Thoughtfully matched local homes surrounded by mountains, cedar groves, waterfalls, and coastlines.
+        </p>
       </div>
-    } @else if (errorMessage()) {
-      <div class="state-card os-state os-state--error" role="alert">
-        <mat-icon aria-hidden="true">error_outline</mat-icon>
-        <div>
-          <h3>Published stays aren’t available right now.</h3>
-          <p>{{ errorMessage() }}</p>
-          <button class="os-button os-button--secondary" type="button" (click)="retryRequested.emit()">
-            Try again
-          </button>
-        </div>
-      </div>
-    } @else if (listings().length > 0) {
-      <div class="listings-grid">
-        @for (listing of listings(); track listing.listingId) {
-          <app-public-listing-card [listing]="listing" />
-        }
-      </div>
-    } @else {
-      <div class="state-card os-state">
-        <mat-icon aria-hidden="true">explore</mat-icon>
-        <div>
-          <h3>New places are being shared.</h3>
-          <p>Check back soon, or explore the community to find a stay that fits your plans.</p>
-          <a class="os-button os-button--secondary" routerLink="/explore">Explore stays</a>
-        </div>
-      </div>
-    }
+      <button type="button" class="view-all-btn" (click)="exploreRequested.emit('')">
+        <span>View all stays</span>
+        <mat-icon aria-hidden="true">arrow_forward</mat-icon>
+      </button>
+    </div>
+
+    <div class="stays-grid">
+      @for (stay of curatedStays(); track stay.id) {
+        <article class="stay-card">
+          <div class="stay-media" [class.media-fallback]="isImageFailed(stay.imageUrl)">
+            @if (!isImageFailed(stay.imageUrl)) {
+              <img
+                [src]="stay.imageUrl"
+                [alt]="stay.imageAlt"
+                referrerpolicy="no-referrer"
+                loading="lazy"
+                (error)="imageFailed.emit(stay.imageUrl)"
+              />
+            } @else {
+              <div class="fallback-content">
+                <mat-icon aria-hidden="true">forest</mat-icon>
+                <span>{{ stay.destination }}</span>
+              </div>
+            }
+          </div>
+          <div class="stay-body">
+            <div class="stay-meta-row">
+              <span>{{ stay.category }}</span>
+              <span aria-hidden="true">·</span>
+              <span>{{ stay.durationLabel }}</span>
+            </div>
+            <h3>{{ stay.title }}</h3>
+            <p class="stay-summary">{{ stay.hostSummary }}</p>
+            <div class="stay-footer">
+              <span class="stay-rating" [attr.aria-label]="'Rated ' + stay.rating + ' out of 5'">
+                <mat-icon aria-hidden="true">star</mat-icon>
+                <span class="tabular-nums">{{ stay.rating }}</span>
+              </span>
+              <button
+                type="button"
+                class="stay-cta"
+                (click)="exploreRequested.emit(stay.destination)"
+              >
+                <span>Explore {{ stay.destination }}</span>
+                <mat-icon aria-hidden="true">north_east</mat-icon>
+              </button>
+            </div>
+          </div>
+        </article>
+      }
+    </div>
   </div>
 </section>

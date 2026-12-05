@@ -1,65 +1,92 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
-import { vi } from 'vitest';
-import { PublicListingPage } from '../../core/models/listing.model';
-import { ListingService } from '../../core/services/listing.service';
+import { afterEach, vi } from 'vitest';
 import { HomePageComponent } from './home-page.component';
 
-const publishedPage: PublicListingPage = {
-  items: [{
-    listingId: 'published-listing-1',
-    title: 'A welcoming stay near the centre',
-    country: 'New Zealand',
-    city: 'Wellington',
-    accommodationType: 'private_room',
-    guestCapacity: 2,
-  }],
-  nextCursor: null,
-  hasMore: false,
-};
-
 describe('HomePageComponent', () => {
-  const searchPublishedListings = vi.fn();
-  const getErrorMessage = vi.fn((error: unknown) =>
-    error instanceof Error ? error.message : 'Something went wrong.',
-  );
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
-  beforeEach(async () => {
-    vi.clearAllMocks();
-    searchPublishedListings.mockResolvedValue(publishedPage);
+  it('renders skeleton loading state initially and loads nature hero and gallery after timeout', async () => {
+    vi.useFakeTimers();
     await TestBed.configureTestingModule({
       imports: [HomePageComponent],
-      providers: [
-        provideRouter([]),
-        {
-          provide: ListingService,
-          useValue: { searchPublishedListings, getErrorMessage },
-        },
-      ],
+      providers: [provideRouter([])],
     }).compileComponents();
-  });
 
-  it('loads published stays and uses the shared listing card without fabricated ratings or photos', async () => {
     const fixture = TestBed.createComponent(HomePageComponent);
     fixture.detectChanges();
-    await fixture.whenStable();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('.skeleton-hero')).toBeTruthy();
+    expect(compiled.querySelector('.hero:not(.skeleton-hero)')).toBeNull();
+
+    vi.advanceTimersByTime(300);
     fixture.detectChanges();
 
-    expect(searchPublishedListings).toHaveBeenCalledWith({}, 6);
-    expect(fixture.nativeElement.textContent).toContain('A welcoming stay near the centre');
-    expect(fixture.nativeElement.textContent).toContain('Wellington, New Zealand');
-    expect(fixture.nativeElement.textContent).toContain("Listing photos aren't available here yet");
-    expect(fixture.nativeElement.querySelector('.stay-rating')).toBeNull();
-    expect(fixture.nativeElement.textContent).not.toContain('Rated');
+    expect(compiled.querySelector('.skeleton-hero')).toBeNull();
+    expect(compiled.querySelector('.hero h1')?.textContent).toContain(
+      'Where shall we go next?',
+    );
+    expect(compiled.querySelector('.hero-bg-img')?.getAttribute('src')).toContain(
+      '/assets/images/hero_alpine_lake_',
+    );
+    expect(compiled.querySelectorAll('.gallery-card').length).toBe(4);
+    expect(compiled.querySelectorAll('.stay-card').length).toBe(4);
+    expect(compiled.querySelector('.principles h2')?.textContent).toContain(
+      'Make room for connection.',
+    );
   });
 
-  it('submits supported hero filters through Explore', async () => {
+  it('searches a suggested destination through Explore', async () => {
+    vi.useFakeTimers();
+    await TestBed.configureTestingModule({
+      imports: [HomePageComponent],
+      providers: [provideRouter([])],
+    }).compileComponents();
+
     const fixture = TestBed.createComponent(HomePageComponent);
     fixture.detectChanges();
-    await fixture.whenStable();
+    vi.advanceTimersByTime(300);
+    fixture.detectChanges();
 
     const router = TestBed.inject(Router);
     const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+    const suggestion = fixture.nativeElement.querySelector(
+      '.suggestions button',
+    ) as HTMLButtonElement;
+    suggestion.click();
+    fixture.detectChanges();
+
+    expect(
+      (fixture.nativeElement.querySelector('#destination') as HTMLInputElement)
+        .value,
+    ).toBe('Lisbon');
+
+    fixture.componentInstance.search();
+
+    expect(navigate).toHaveBeenCalledWith(['/explore'], {
+      queryParams: { destination: 'Lisbon' },
+    });
+  });
+
+  it('submits multi-field hero search criteria through DOM submit event', async () => {
+    vi.useFakeTimers();
+    await TestBed.configureTestingModule({
+      imports: [HomePageComponent],
+      providers: [provideRouter([])],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(HomePageComponent);
+    fixture.detectChanges();
+    vi.advanceTimersByTime(300);
+    fixture.detectChanges();
+
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
     fixture.componentInstance.destinationControl.setValue('Kyoto');
     fixture.componentInstance.accommodationControl.setValue('entire_home');
     fixture.componentInstance.guestsControl.setValue(2);
@@ -77,41 +104,67 @@ describe('HomePageComponent', () => {
     });
   });
 
-  it('shows a real empty state when no published stays are returned', async () => {
-    searchPublishedListings.mockResolvedValueOnce({
-      items: [],
-      nextCursor: null,
-      hasMore: false,
-    });
+  it('routes curated stay actions through Explore', async () => {
+    vi.useFakeTimers();
+    await TestBed.configureTestingModule({
+      imports: [HomePageComponent],
+      providers: [provideRouter([])],
+    }).compileComponents();
+
     const fixture = TestBed.createComponent(HomePageComponent);
     fixture.detectChanges();
-    await fixture.whenStable();
+    vi.advanceTimersByTime(300);
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.textContent).toContain('New places are being shared.');
-    expect(fixture.nativeElement.textContent).not.toContain('Guest favorite');
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    const compiled = fixture.nativeElement as HTMLElement;
+    const stayButton = compiled.querySelector('.stay-cta') as HTMLButtonElement;
+    const destination = stayButton.querySelector('span')?.textContent?.trim().replace(/^Explore\s*/, '');
+
+    stayButton.click();
+    expect(navigate).toHaveBeenLastCalledWith(['/explore'], {
+      queryParams: { destination },
+    });
+
+    (compiled.querySelector('.view-all-btn') as HTMLButtonElement).click();
+    expect(navigate).toHaveBeenLastCalledWith(['/explore'], {
+      queryParams: {},
+    });
   });
 
-  it('shows a retryable error when the published-stay query fails', async () => {
-    searchPublishedListings
-      .mockRejectedValueOnce(new Error('The stays are temporarily unavailable.'))
-      .mockResolvedValueOnce(publishedPage);
+  it('cycles destination gallery and opens lightbox viewer on photo click', async () => {
+    vi.useFakeTimers();
+    await TestBed.configureTestingModule({
+      imports: [HomePageComponent],
+      providers: [provideRouter([])],
+    }).compileComponents();
+
     const fixture = TestBed.createComponent(HomePageComponent);
     fixture.detectChanges();
-    await fixture.whenStable();
+    vi.advanceTimersByTime(300);
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent)
-      .toContain('The stays are temporarily unavailable.');
     const compiled = fixture.nativeElement as HTMLElement;
-    const retryButton = Array.from(compiled.querySelectorAll('button'))
-      .find((button) => button.textContent?.includes('Try again'));
-    expect(retryButton).toBeTruthy();
-    retryButton?.click();
-    await fixture.whenStable();
+    const initialFirstTitle = compiled.querySelector('.gallery-card h3')?.textContent;
+
+    const nextBtn = compiled.querySelector(
+      'button[aria-label="Next gallery photos"]',
+    ) as HTMLButtonElement;
+    nextBtn.click();
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.textContent).toContain('A welcoming stay near the centre');
-    expect(searchPublishedListings).toHaveBeenCalledTimes(2);
+    const updatedFirstTitle = compiled.querySelector('.gallery-card h3')?.textContent;
+    expect(updatedFirstTitle).not.toBe(initialFirstTitle);
+
+    const firstCard = compiled.querySelector('.gallery-card') as HTMLButtonElement;
+    firstCard.click();
+    fixture.detectChanges();
+
+    expect(compiled.querySelector('.lightbox-dialog')).toBeTruthy();
+    const closeBtn = compiled.querySelector('.lightbox-close') as HTMLButtonElement;
+    closeBtn.click();
+    fixture.detectChanges();
+    expect(compiled.querySelector('.lightbox-dialog')).toBeNull();
   });
 });

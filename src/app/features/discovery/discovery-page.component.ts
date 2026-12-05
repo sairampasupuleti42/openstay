@@ -1,4 +1,4 @@
-import { Component, ElementRef, OnInit, ViewChild, inject, signal } from '@angular/core';
+import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -47,8 +47,6 @@ const QUICK_FILTER_TABS: readonly { value: '' | AccommodationType; label: string
   styleUrl: './discovery-page.component.scss',
 })
 export class DiscoveryPageComponent implements OnInit {
-  @ViewChild('filtersDialog') private filtersDialog?: ElementRef<HTMLDialogElement>;
-  @ViewChild('filterToggle') private filterToggle?: ElementRef<HTMLButtonElement>;
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly service = inject(ListingService);
@@ -107,51 +105,8 @@ export class DiscoveryPageComponent implements OnInit {
     } catch (error) {
       navigationError = this.service.getErrorMessage(error);
     }
-    this.closeMobileFilters();
     await this.searchListings(false);
     if (navigationError) this.errorMessage.set(navigationError);
-  }
-
-  openMobileFilters(): void {
-    const dialog = this.filtersDialog?.nativeElement;
-    if (dialog && !dialog.open) dialog.showModal();
-  }
-
-  closeMobileFilters(): void {
-    const dialog = this.filtersDialog?.nativeElement;
-    if (dialog?.open) dialog.close();
-  }
-
-  onFiltersDialogClick(event: MouseEvent): void {
-    if (event.target === event.currentTarget && window.innerWidth <= 700) {
-      this.closeMobileFilters();
-    }
-  }
-
-  restoreFilterFocus(): void {
-    this.filterToggle?.nativeElement.focus();
-  }
-
-  activeFilterEntries(): { key: keyof PublicListingFilters; label: string }[] {
-    const filters = this.currentFilters;
-    return [
-      ...(filters.country ? [{ key: 'country' as const, label: `Country: ${filters.country}` }] : []),
-      ...(filters.city ? [{ key: 'city' as const, label: `City: ${filters.city}` }] : []),
-      ...(filters.accommodationType
-        ? [{ key: 'accommodationType' as const, label: this.accommodationLabel(filters.accommodationType) }]
-        : []),
-      ...(filters.minimumGuests
-        ? [{ key: 'minimumGuests' as const, label: `${filters.minimumGuests}+ guests` }]
-        : []),
-    ];
-  }
-
-  removeFilter(key: keyof PublicListingFilters): void {
-    if (key === 'country') this.form.controls.country.setValue('');
-    if (key === 'city') this.form.controls.city.setValue('');
-    if (key === 'accommodationType') this.form.controls.accommodationType.setValue('');
-    if (key === 'minimumGuests') this.form.controls.minimumGuests.setValue(0);
-    void this.search();
   }
 
   selectQuickType(value: '' | AccommodationType): void {

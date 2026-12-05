@@ -1,109 +1,69 @@
-<main class="page os-container">
+<main class="page">
   <header class="intro">
-    <p class="eyebrow">Travel with a local perspective</p>
-    <h1>Find a place to belong.</h1>
-    <p>Explore published stays by location, accommodation type, and guest capacity.</p>
+    <p class="eyebrow">Traveller discovery</p>
+    <h1>Find a place to belong</h1>
+    <p>Explore published stays by location, accommodation type, and the number of guests.</p>
   </header>
 
-  <div class="filter-toggle-row">
-    <button
-      #filterToggle
-      class="filter-toggle os-button os-button--secondary"
-      type="button"
-      aria-haspopup="dialog"
-      aria-controls="discovery-filters"
-      (click)="openMobileFilters()"
-    >
-      <mat-icon aria-hidden="true">tune</mat-icon>
-      <span>Search &amp; filters</span>
-      @if (activeFilterEntries().length > 0) {
-        <span class="filter-count">{{ activeFilterEntries().length }}</span>
-      }
-    </button>
-  </div>
-
-  <dialog
-    #filtersDialog
-    id="discovery-filters"
-    class="filters-dialog"
-    aria-labelledby="filters-heading"
-    (click)="onFiltersDialogClick($event)"
-    (close)="restoreFilterFocus()"
-  >
-    <form class="search-panel" [formGroup]="form" (ngSubmit)="search()" aria-label="Search stays">
-      <header class="filters-heading">
-        <h2 id="filters-heading">Search &amp; filters</h2>
-        <button
-          class="filter-close"
-          type="button"
-          aria-label="Close filters"
-          (click)="closeMobileFilters()"
-        >
-          <mat-icon aria-hidden="true">close</mat-icon>
-        </button>
-      </header>
-      <mat-form-field appearance="outline">
-        <mat-label>Country</mat-label>
-        <input matInput formControlName="country" autocomplete="country-name" />
-        <mat-hint>Match a country</mat-hint>
-      </mat-form-field>
-      <mat-form-field appearance="outline">
-        <mat-label>City</mat-label>
-        <input matInput formControlName="city" autocomplete="address-level2" />
-        <mat-hint>Match a city</mat-hint>
-      </mat-form-field>
-      <mat-form-field appearance="outline">
-        <mat-label>Accommodation type</mat-label>
-        <mat-select formControlName="accommodationType">
-          <mat-option value="">Any type</mat-option>
-          @for (option of accommodationOptions; track option.value) {
-            <mat-option [value]="option.value">{{ option.label }}</mat-option>
-          }
-        </mat-select>
-      </mat-form-field>
-      <mat-form-field appearance="outline">
-        <mat-label>Minimum guest capacity</mat-label>
-        <mat-select formControlName="minimumGuests">
-          <mat-option [value]="0">Any capacity</mat-option>
-          @for (guests of guestOptions; track guests) {
-            <mat-option [value]="guests">{{ guests }}+ guests</mat-option>
-          }
-        </mat-select>
-      </mat-form-field>
-      <div class="search-actions">
-        <button class="primary-action os-button os-button--primary" mat-flat-button type="submit">
-          <mat-icon aria-hidden="true">search</mat-icon>
-          <span>Show stays</span>
-        </button>
-        <button class="secondary-action os-button os-button--secondary" type="button" (click)="clearFilters()">
-          <mat-icon aria-hidden="true">restart_alt</mat-icon>
-          <span>Clear filters</span>
-        </button>
-      </div>
-    </form>
-  </dialog>
+  <form class="search-panel" [formGroup]="form" (ngSubmit)="search()" aria-label="Search stays">
+    <mat-form-field appearance="outline">
+      <mat-label>Country</mat-label>
+      <input matInput formControlName="country" autocomplete="country-name" />
+      <mat-hint>Exact country match</mat-hint>
+    </mat-form-field>
+    <mat-form-field appearance="outline">
+      <mat-label>City</mat-label>
+      <input matInput formControlName="city" autocomplete="address-level2" />
+      <mat-hint>Exact city match</mat-hint>
+    </mat-form-field>
+    <mat-form-field appearance="outline">
+      <mat-label>Accommodation type</mat-label>
+      <mat-select formControlName="accommodationType">
+        <mat-option value="">Any type</mat-option>
+        @for (option of accommodationOptions; track option.value) {
+          <mat-option [value]="option.value">{{ option.label }}</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+    <mat-form-field appearance="outline">
+      <mat-label>Minimum guests</mat-label>
+      <mat-select formControlName="minimumGuests">
+        <mat-option [value]="0">Any capacity</mat-option>
+        @for (guests of guestOptions; track guests) {
+          <mat-option [value]="guests">{{ guests }}+ guests</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+    <div class="search-actions">
+      <button class="primary-action" mat-flat-button type="submit">
+        <mat-icon aria-hidden="true">search</mat-icon>
+        <span>Search stays</span>
+      </button>
+      <button class="secondary-action" mat-stroked-button type="button" (click)="clearFilters()">
+        <mat-icon aria-hidden="true">restart_alt</mat-icon>
+        <span>Clear filters</span>
+      </button>
+    </div>
+  </form>
 
   <section aria-labelledby="results-heading">
     <div class="results-toolbar">
       <header class="results-header">
         <div>
-          <p class="eyebrow">Community stays</p>
           <h2 id="results-heading">Published stays</h2>
+          <span class="coral-rule" aria-hidden="true"></span>
         </div>
         @if (listings().length > 0) {
-          <p class="results-count">
-            {{ listings().length }} {{ listings().length === 1 ? 'stay' : 'stays' }} shown
-          </p>
+          <p class="tabular-nums">{{ listings().length }} {{ listings().length === 1 ? 'stay' : 'stays' }} shown</p>
         }
       </header>
 
-      <div class="segmented-filters" role="group" aria-label="Quick accommodation type filter">
+      <div class="segmented-filters" role="group" aria-label="Quick stay style filter">
         @for (tab of quickFilterTabs; track tab.label) {
           <button
             type="button"
             class="segment-btn"
             [class.segment-btn--active]="form.controls.accommodationType.value === tab.value"
-            [attr.aria-pressed]="form.controls.accommodationType.value === tab.value"
             (click)="selectQuickType(tab.value)"
           >
             {{ tab.label }}
@@ -112,29 +72,11 @@
       </div>
     </div>
 
-    @if (activeFilterEntries().length > 0) {
-      <div class="active-filters" aria-label="Active search filters">
-        <span class="active-filters-label">Filters:</span>
-        @for (filter of activeFilterEntries(); track filter.key) {
-          <button
-            type="button"
-            class="filter-chip"
-            [attr.aria-label]="'Remove filter ' + filter.label"
-            (click)="removeFilter(filter.key)"
-          >
-            <span>{{ filter.label }}</span>
-            <mat-icon aria-hidden="true">close</mat-icon>
-          </button>
-        }
-        <button type="button" class="clear-filters-link" (click)="clearFilters()">Clear all</button>
-      </div>
-    }
-
     @if (isLoading() && listings().length === 0) {
       <p class="visually-hidden" role="status">Loading published stays…</p>
-      <div class="listing-grid" aria-hidden="true" aria-busy="true">
+      <div class="listing-grid" aria-hidden="true">
         @for (slot of skeletonSlots; track slot) {
-          <div class="skeleton-card os-card">
+          <div class="skeleton-card">
             <div class="skeleton skeleton-card-media"></div>
             <div class="skeleton-card-body">
               <div class="skeleton skeleton-line-sm"></div>
@@ -144,51 +86,34 @@
           </div>
         }
       </div>
-    } @else if (errorMessage() && listings().length === 0) {
-      <section class="state-panel os-state os-state--error" aria-labelledby="search-error-heading">
-        <mat-icon aria-hidden="true">error_outline</mat-icon>
-        <div>
-          <h2 id="search-error-heading">We couldn’t load stays.</h2>
-          <p role="alert">{{ errorMessage() }}</p>
-          <button class="secondary-action os-button os-button--secondary" type="button" (click)="retry()">
-            <mat-icon aria-hidden="true">refresh</mat-icon>
-            <span>Try again</span>
-          </button>
-        </div>
+    } @else if (errorMessage()) {
+      <section class="state-panel" aria-labelledby="search-error-heading">
+        <h2 id="search-error-heading">We couldn’t load stays</h2>
+        <p class="error" role="alert">{{ errorMessage() }}</p>
+        <button class="secondary-action" mat-stroked-button type="button" (click)="retry()">
+          <mat-icon aria-hidden="true">refresh</mat-icon>
+          <span>Try again</span>
+        </button>
       </section>
     } @else if (listings().length === 0) {
-      <section class="state-panel os-state" aria-labelledby="empty-search-heading">
-        <mat-icon aria-hidden="true">travel_explore</mat-icon>
-        <div>
-          <h2 id="empty-search-heading">
-            {{ searchSubmitted() ? 'No stays match those filters yet.' : 'No published stays yet.' }}
-          </h2>
-          <p>
-            @if (searchSubmitted()) {
-              Try a different city, country, accommodation type, or guest capacity.
-            } @else {
-              Check back soon to discover places shared by Openstay hosts.
-            }
-          </p>
+      <section class="state-panel" aria-labelledby="empty-search-heading">
+        <h2 id="empty-search-heading">
+          {{ searchSubmitted() ? 'No stays match those filters yet' : 'No published stays yet' }}
+        </h2>
+        <p>
           @if (searchSubmitted()) {
-            <button class="secondary-action os-button os-button--secondary" type="button" (click)="clearFilters()">
-              Clear filters
-            </button>
+            Try a different city, country, accommodation type, or guest capacity.
+          } @else {
+            Check back soon to discover places shared by Openstay hosts.
           }
-        </div>
+        </p>
+        @if (searchSubmitted()) {
+          <button class="secondary-action" mat-stroked-button type="button" (click)="clearFilters()">
+            Clear filters
+          </button>
+        }
       </section>
     } @else {
-      @if (errorMessage()) {
-        <section class="inline-error os-state os-state--error" aria-label="Could not load additional stays">
-          <mat-icon aria-hidden="true">error_outline</mat-icon>
-          <div>
-            <p role="alert">{{ errorMessage() }}</p>
-            <button class="secondary-action os-button os-button--secondary" type="button" (click)="retry()">
-              Try again
-            </button>
-          </div>
-        </section>
-      }
       <div class="listing-grid" aria-label="Published stays">
         @for (listing of listings(); track listing.listingId) {
           <app-public-listing-card [listing]="listing" />
@@ -197,20 +122,21 @@
     }
 
     @if (isLoading() && listings().length > 0) {
-      <p class="state-message" role="status">Refreshing stays…</p>
+      <p class="state-panel" role="status">Refreshing stays…</p>
     }
     @if (isLoadingMore()) {
-      <p class="state-message" role="status">Loading more stays…</p>
+      <p class="state-panel" role="status">Loading more stays…</p>
     }
     @if (hasMore() && !errorMessage()) {
       <div class="load-more">
         <button
-          class="secondary-action os-button os-button--secondary"
+          class="secondary-action"
+          mat-stroked-button
           type="button"
           [disabled]="isLoadingMore()"
           (click)="loadMore()"
         >
-          @if (isLoadingMore()) { Loading more… } @else { Load more stays }
+          Load more stays
         </button>
       </div>
     }
