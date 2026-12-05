@@ -24,6 +24,7 @@ import { provideStorage, connectStorageEmulator, getStorage } from '@angular/fir
 import { AppCheck, provideAppCheck } from '@angular/fire/app-check';
 import { initializeApp } from 'firebase/app';
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
+import { assertAppCheckSiteKeyConfigured } from './app-check-config';
 import { environment } from '../environments/environment';
 import { HttpBackend, provideHttpClient } from '@angular/common/http';
 import { provideTranslateLoader, provideTranslateService } from '@ngx-translate/core';
@@ -102,6 +103,10 @@ export const appConfig: ApplicationConfig = {
       if (!isPlatformBrowser(inject(PLATFORM_ID)) || environment.useEmulators) {
         return;
       }
+      assertAppCheckSiteKeyConfigured(
+        environment.useEmulators,
+        environment.appCheckSiteKey,
+      );
       void testConnection(inject(Firestore));
     }),
     ...(environment.useEmulators || !environment.appCheckSiteKey.trim()
