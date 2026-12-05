@@ -32,7 +32,7 @@ describe('DashboardPageComponent trust and safety', () => {
     expect(links).toEqual(expect.arrayContaining([
       '/explore', '/hosting', '/requests/mine', '/requests/incoming',
       '/messages', '/notifications', '/account/blocked-users',
-      '/account/appeals', '/account/trust/report', '/community',
+      '/account/appeals', '/account/trust/report', '/account/support', '/community',
     ]));
     fixture.destroy();
   });

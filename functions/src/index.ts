@@ -4,6 +4,10 @@ initializeApp();
 
 export { getMyDataExportPage } from './account/data-export.js';
 export {
+  listMyMemberSupportRequests,
+  submitMemberSupportRequest,
+} from './support/member-support.js';
+export {
   cancelMyAccountDeletion,
   deactivateMyAccount,
   getMyAccountLifecycle,

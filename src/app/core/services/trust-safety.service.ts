@@ -5,6 +5,8 @@ import { backendErrorMessage } from '../errors/backend-error-message';
 import {
   MemberDiscoveryFilters,
   MemberDiscoveryPage,
+  MemberSupportRequest,
+  MemberSupportRequestInput,
   AppealableDecision,
   DiscoverableMemberProfileResponse,
   MemberDiscoveryVisibility,
@@ -27,6 +29,17 @@ export class TrustSafetyService {
 
   submitReport(input: TrustReportInput): Promise<{ reportId: string; caseId: string; status: string }> {
     return this.call('submitTrustReport', input);
+  }
+
+  submitSupportRequest(input: MemberSupportRequestInput): Promise<{ requestId: string; status: string }> {
+    return this.call('submitMemberSupportRequest', input);
+  }
+
+  listSupportRequests(cursor: string | null): Promise<{
+    items: MemberSupportRequest[];
+    nextCursor: string | null;
+  }> {
+    return this.call('listMyMemberSupportRequests', { cursor });
   }
 
   listReports(cursor: string | null): Promise<{ items: ReporterReport[]; nextCursor: string | null }> {

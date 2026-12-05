@@ -75,6 +75,14 @@ export const routes: Routes = [
       ),
   },
   {
+    path: 'account/support',
+    canActivate: [authenticatedGuard],
+    loadComponent: () =>
+      import('./features/support/member-support-page.component').then(
+        (module) => module.MemberSupportPageComponent,
+      ),
+  },
+  {
     path: 'account/appeals',
     canActivate: [appealsAccessGuard],
     loadComponent: () =>

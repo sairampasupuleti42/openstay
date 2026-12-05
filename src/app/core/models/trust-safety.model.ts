@@ -30,6 +30,18 @@ export interface ReporterReport {
   createdAt: string;
 }
 
+export interface MemberSupportRequestInput {
+  message: string;
+  idempotencyKey: string;
+}
+
+export interface MemberSupportRequest {
+  requestId: string;
+  message: string;
+  status: string;
+  createdAt: string;
+}
+
 export interface TrustSafetyCaseSummary {
   caseId: string;
   targetType: TrustReportTargetType;

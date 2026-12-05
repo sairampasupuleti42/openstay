@@ -723,6 +723,10 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    match /memberSupportRequests/{requestId} {
+      allow read, write: if false;
+    }
+
     match /reportRateLimits/{uidDigest} {
       allow read, write: if false;
     }

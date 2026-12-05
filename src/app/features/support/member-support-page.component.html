@@ -1,0 +1,62 @@
+<main class="page">
+  <section class="panel" aria-labelledby="support-heading">
+    <p class="eyebrow">Member support</p>
+    <h1 id="support-heading">How can we help?</h1>
+    <p class="intro">
+      Share the issue you need help with. Do not include passwords, payment-card details,
+      or other credentials.
+    </p>
+    <form [formGroup]="form" (ngSubmit)="submit()">
+      <mat-form-field appearance="outline">
+        <mat-label>Describe your request</mat-label>
+        <textarea matInput rows="6" maxlength="4000" formControlName="message"></textarea>
+        <mat-hint align="end">{{ form.controls.message.value.length }}/4000</mat-hint>
+        @if (form.controls.message.touched && form.controls.message.hasError('required')) {
+          <mat-error>Enter a message.</mat-error>
+        } @else if (form.controls.message.touched && form.controls.message.hasError('maxlength')) {
+          <mat-error>Use no more than 4000 characters.</mat-error>
+        }
+      </mat-form-field>
+      @if (submitError()) { <p class="error" role="alert">{{ submitError() }}</p> }
+      @if (success()) { <p role="status">{{ success() }}</p> }
+      <div class="actions">
+        <button class="primary" mat-flat-button type="submit" [disabled]="submitting()">
+          {{ submitting() ? 'Submitting…' : 'Submit request' }}
+        </button>
+        <a mat-stroked-button routerLink="/dashboard">Back to dashboard</a>
+      </div>
+    </form>
+  </section>
+
+  <section class="panel requests-panel" aria-labelledby="requests-heading">
+    <h2 id="requests-heading">Your support requests</h2>
+    @if (loading()) {
+      <p class="state" role="status">
+        {{ requests().length ? 'Refreshing your requests…' : 'Loading your requests…' }}
+      </p>
+    } @else if (error()) {
+      <p class="error" role="alert">Your request history could not be loaded: {{ error() }}</p>
+      <button mat-stroked-button type="button" [disabled]="loading()" (click)="load()">
+        {{ loading() ? 'Retrying…' : 'Try again' }}
+      </button>
+    } @else if (requests().length === 0) {
+      <p class="state">You have not submitted a support request.</p>
+    }
+    <div class="list">
+      @for (request of requests(); track request.requestId) {
+        <article class="request">
+          <strong>Status: {{ request.status.replace('_', ' ') }}</strong>
+          @if (request.createdAt) {
+            <p class="muted">{{ request.createdAt | date:'medium' }}</p>
+          }
+          <p class="message">{{ request.message }}</p>
+        </article>
+      }
+    </div>
+    @if (nextCursor() && !error()) {
+      <button mat-stroked-button type="button" [disabled]="loading()" (click)="load(true)">
+        {{ loading() ? 'Loading…' : 'Load more requests' }}
+      </button>
+    }
+  </section>
+</main>
