@@ -65,8 +65,10 @@ sensitive content.
 
 ### Callable contracts and concurrency
 
-The callables run in `us-central1`; App Check enforcement is temporarily
-disabled as described in the [README](../README.md). Inputs are objects;
+The callables run in `us-central1`; they enforce App Check outside the Functions
+emulator as of M5.6. Provider readiness, authorized domains, and Firebase
+console-side enforcement are not verified; see the
+[M5.6 readiness report](./m5.6-release-readiness.md). Inputs are objects;
 unexpected fields are rejected.
 
 | Callable | Input | Output |
@@ -466,7 +468,8 @@ caller is a stored host or traveller, and derives the target UID on the server
 so request and conversation screens do not expose participant UIDs solely for
 blocking controls. `listBlockedUsers` returns the caller's bounded,
 document-ID-ordered pages of blocked UID and screened display-name pairs.
-These callables currently do not enforce App Check.
+These callables enforce App Check outside the Functions emulator as of M5.6;
+provider and console-side readiness remain unverified.
 
 Either direction of a block makes the relationship ineligible for new
 interactions. Functions transactions recheck both deterministic block
@@ -539,7 +542,8 @@ listing document directly.
 ## Public discovery and privacy boundary
 
 `searchPublishedListings` and `getPublicListingDetails` are public callable
-Functions that currently do not enforce App Check. They use
+Functions that enforce App Check outside the Functions emulator as of M5.6.
+They use
 the Admin SDK to select only `published` listings and verify the host account
 is active and current participation consent is accepted. Search is server
 filtered, page size is capped at 20, and each request scans at most 100 listing
@@ -587,7 +591,8 @@ existing confirmed stays; it prevents new acceptance while the listing is
 unpublished.
 
 The `publishListing`, `pauseListing`, `resumeListing`, and `archiveListing`
-callables run in `us-central1` without App Check enforcement. They accept
+callables run in `us-central1` and enforce App Check outside the Functions
+emulator as of M5.6. They accept
 `listingId` and `idempotencyKey`; publish and
 resume additionally require `publicContentReviewed: true`. This server-checked
 acknowledgment is a workflow guard, not proof that a person read the content:

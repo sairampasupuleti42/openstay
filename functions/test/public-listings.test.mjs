@@ -498,7 +498,7 @@ test('date ranges remain publishable and visible without exposing areaDescriptio
   assert.equal('areaDescription' in details, false);
 });
 
-test('public callable wrappers accept requests without App Check and declare the hosting region', async () => {
+test('public callable wrappers enforce App Check and declare the hosting region', async () => {
   const { execFileSync } = await import('node:child_process');
   const script = `
     delete process.env.FUNCTIONS_EMULATOR;
@@ -555,8 +555,8 @@ test('public callable wrappers accept requests without App Check and declare the
   }).at(-1);
   assert.deepEqual(result, [
     Array.from({ length: 2 }, () => [
-      [400, 'INVALID_ARGUMENT'],
-      [400, 'INVALID_ARGUMENT'],
+      [401, 'UNAUTHENTICATED'],
+      [401, 'UNAUTHENTICATED'],
       [400, 'INVALID_ARGUMENT'],
     ]),
     [['us-central1'], ['us-central1']],

@@ -12,12 +12,13 @@ import {
   toGeminiHistory,
   validateChatRequestBody,
 } from './app/core/chat/chat-logic';
+import { getAllowedSsrHosts } from './server-hosts';
 
 const browserDistFolder = join(import.meta.dirname, '../browser');
 
 const app = express();
 const angularApp = new AngularNodeAppEngine({
-  allowedHosts: ['*'],
+  allowedHosts: getAllowedSsrHosts(),
   trustProxyHeaders: true,
 });
 

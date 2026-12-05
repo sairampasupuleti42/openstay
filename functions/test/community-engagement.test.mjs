@@ -11,6 +11,7 @@ import {
   readComments as listComments,
   listFeed,
   readNotificationPreferences,
+  readPostEngagement,
   updateFollow,
   updateReaction,
   updateNotificationPreferences,
@@ -356,6 +357,15 @@ test('comments are safe, flat, owner-controlled, paginated and reportable privat
   const manyComments = await listComments(call(other, { postId: postIds[1], cursor: null }), db);
   assert.equal(manyComments.items.length, 1);
   await db.doc(`moderationCases/${report.caseId}`).update({ legalHold: true });
+  await assert.rejects(editComment(call(commenter, {
+    postId: postIds[0],
+    commentId: commentCalls[0].commentId,
+    body: 'This edit must not replace held content.',
+    idempotencyKey: key('comment-edit-held'),
+  }), db), { code: 'failed-precondition' });
+  assert.equal((await db.doc(
+    `communityPosts/${postIds[0]}/comments/${commentCalls[0].commentId}`,
+  ).get()).data().body, 'An edited safe comment.');
   const deleteResult = await removeComment(call(commenter, {
     postId: postIds[0],
     commentId: commentCalls[0].commentId,
@@ -513,17 +523,29 @@ test('following feed merges 50 authors and paginates chronologically without dup
   });
 });
 
-test('blocked comment authors are absent from discussion pages and feed previews', async () => {
+test('blocked or ineligible comment authors are absent from all previews', async () => {
   const author = uid('comment-block-post-author');
   const commenter = uid('comment-block-writer');
+  const suspendedCommenter = uid('comment-suspended-writer');
   const reader = uid('comment-block-reader');
-  await Promise.all([seedMember(author), seedMember(commenter), seedMember(reader)]);
+  await Promise.all([
+    seedMember(author),
+    seedMember(commenter),
+    seedMember(suspendedCommenter),
+    seedMember(reader),
+  ]);
   const postId = await seedPost(author, 'comment-block');
   const comment = await createComment(call(commenter, {
     postId,
     body: 'A previously visible comment.',
     idempotencyKey: key('comment-block'),
   }), db);
+  await createComment(call(suspendedCommenter, {
+    postId,
+    body: 'A comment from a suspended member.',
+    idempotencyKey: key('comment-suspended'),
+  }), db);
+  await db.doc(`users/${suspendedCommenter}`).update({ accountStatus: 'suspended' });
   await db.doc(`communityFollows/${reader}/following/${author}`).set({
     followerUid: reader,
     followedUid: author,
@@ -537,8 +559,10 @@ test('blocked comment authors are absent from discussion pages and feed previews
 
   const comments = await listComments(call(reader, { postId, cursor: null }), db);
   const feed = await listFeed(call(reader, { feed: 'following', cursor: null }), db);
+  const engagement = await readPostEngagement(call(reader, { postId }), db);
   assert.deepEqual(comments.items, []);
   assert.deepEqual(feed.items[0].comments, []);
+  assert.deepEqual(engagement.commentPreview, []);
   assert.ok(comment.commentId);
 });
 

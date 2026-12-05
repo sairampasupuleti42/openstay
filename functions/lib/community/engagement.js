@@ -438,21 +438,30 @@ async function readPostEngagement(request, db) {
                 .orderBy(firestore_1.FieldPath.documentId(), 'desc')
                 .limit(commentPreviewSize)),
         ]);
+        const commentPreview = [];
+        for (const item of comments.docs) {
+            const data = item.data();
+            const commenterUid = data?.['authorUid'];
+            if (data?.['status'] !== 'active' || typeof data['body'] !== 'string'
+                || !(0, public_listings_js_1.isSafePublicText)(data['body']) || !(data['createdAt'] instanceof firestore_1.Timestamp)
+                || typeof commenterUid !== 'string' || !uidPattern.test(commenterUid)) {
+                continue;
+            }
+            if (!(await readEligibleMember(transaction, db, commenterUid, false))
+                || (await (0, blocking_js_1.readBlockRelationship)(transaction, db, uid, commenterUid)).blocked) {
+                continue;
+            }
+            commentPreview.push({
+                commentId: item.id,
+                body: data['body'],
+                createdAt: data['createdAt'].toDate().toISOString(),
+            });
+        }
         return {
             reactionCount: post.reactionCount,
             commentCount: post.commentCount,
             likedByMe: reaction.exists,
-            commentPreview: comments.docs.flatMap((item) => {
-                const data = item.data();
-                return data?.['status'] === 'active' && typeof data['body'] === 'string'
-                    && (0, public_listings_js_1.isSafePublicText)(data['body']) && data['createdAt'] instanceof firestore_1.Timestamp
-                    ? [{
-                            commentId: item.id,
-                            body: data['body'],
-                            createdAt: data['createdAt'].toDate().toISOString(),
-                        }]
-                    : [];
-            }),
+            commentPreview,
         };
     });
 }
@@ -800,6 +809,8 @@ async function editComment(request, db) {
     }
     const operationRef = db.doc(`communityEngagementOperations/${digest(`comment-edit\0${uid}\0${idempotencyKey}`)}`);
     const commentRef = db.doc(`communityPosts/${postId}/comments/${commentId}`);
+    const caseId = digest(`case\0communityComment\0${postId}/${commentId}`);
+    const caseRef = db.doc(`moderationCases/${caseId}`);
     return db.runTransaction(async (transaction) => {
         await (0, policy_js_1.assertEligible)(transaction, db, uid, 'FULL_ACCOUNT');
         const operation = await transaction.get(operationRef);
@@ -812,11 +823,17 @@ async function editComment(request, db) {
             return { commentId, postId, body };
         }
         await validatePublishedParent(transaction, db, postId, uid);
-        const commentSnapshot = await transaction.get(commentRef);
+        const [commentSnapshot, moderationCase] = await Promise.all([
+            transaction.get(commentRef),
+            transaction.get(caseRef),
+        ]);
         const comment = commentSnapshot.data();
         if (!commentSnapshot.exists || comment?.['authorUid'] !== uid
             || comment?.['status'] !== 'active') {
             throw new https_1.HttpsError('not-found', 'This comment is unavailable.');
+        }
+        if (moderationCase.data()?.['legalHold'] === true) {
+            throw new https_1.HttpsError('failed-precondition', 'This comment cannot be edited while a legal hold is active.');
         }
         const now = firestore_1.Timestamp.now();
         transaction.update(commentRef, { body, updatedAt: now });

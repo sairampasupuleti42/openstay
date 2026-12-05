@@ -79,7 +79,7 @@ test('requires authentication, active account and the exact displayed terms', as
     { code: 'failed-precondition' });
 });
 
-test('both callable wrappers accept requests without App Check and declare the same region', async () => {
+test('both callable wrappers enforce App Check and declare the same region', async () => {
   const script = `
     delete process.env.FUNCTIONS_EMULATOR;
     const [{ default: express }, { initializeApp }, { getAuth }, { getAppCheck },
@@ -148,8 +148,8 @@ test('both callable wrappers accept requests without App Check and declare the s
   }).at(-1);
   assert.deepEqual(result, [
     [
-      [[400, 'INVALID_ARGUMENT'], [400, 'INVALID_ARGUMENT'], [400, 'INVALID_ARGUMENT']],
-      [[400, 'INVALID_ARGUMENT'], [400, 'INVALID_ARGUMENT'], [400, 'INVALID_ARGUMENT']],
+      [[401, 'UNAUTHENTICATED'], [401, 'UNAUTHENTICATED'], [400, 'INVALID_ARGUMENT']],
+      [[401, 'UNAUTHENTICATED'], [401, 'UNAUTHENTICATED'], [400, 'INVALID_ARGUMENT']],
     ],
     [401, 'UNAUTHENTICATED'],
     ['us-central1'],

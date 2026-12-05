@@ -502,21 +502,30 @@ export async function readPostEngagement(
         .orderBy(FieldPath.documentId(), 'desc')
         .limit(commentPreviewSize)),
     ]);
+    const commentPreview: Array<{ commentId: string; body: string; createdAt: string }> = [];
+    for (const item of comments.docs) {
+      const data = item.data();
+      const commenterUid = data?.['authorUid'];
+      if (data?.['status'] !== 'active' || typeof data['body'] !== 'string'
+          || !isSafePublicText(data['body']) || !(data['createdAt'] instanceof Timestamp)
+          || typeof commenterUid !== 'string' || !uidPattern.test(commenterUid)) {
+        continue;
+      }
+      if (!(await readEligibleMember(transaction, db, commenterUid, false))
+          || (await readBlockRelationship(transaction, db, uid, commenterUid)).blocked) {
+        continue;
+      }
+      commentPreview.push({
+        commentId: item.id,
+        body: data['body'],
+        createdAt: data['createdAt'].toDate().toISOString(),
+      });
+    }
     return {
       reactionCount: post.reactionCount,
       commentCount: post.commentCount,
       likedByMe: reaction.exists,
-      commentPreview: comments.docs.flatMap((item) => {
-        const data = item.data();
-        return data?.['status'] === 'active' && typeof data['body'] === 'string'
-          && isSafePublicText(data['body']) && data['createdAt'] instanceof Timestamp
-          ? [{
-            commentId: item.id,
-            body: data['body'],
-            createdAt: data['createdAt'].toDate().toISOString(),
-          }]
-          : [];
-      }),
+      commentPreview,
     };
   });
 }
@@ -890,6 +899,8 @@ export async function editComment(request: CallableRequest<unknown>, db: Firebas
   }
   const operationRef = db.doc(`communityEngagementOperations/${digest(`comment-edit\0${uid}\0${idempotencyKey}`)}`);
   const commentRef = db.doc(`communityPosts/${postId}/comments/${commentId}`);
+  const caseId = digest(`case\0communityComment\0${postId}/${commentId}`);
+  const caseRef = db.doc(`moderationCases/${caseId}`);
   return db.runTransaction(async (transaction) => {
     await assertEligible(transaction, db, uid, 'FULL_ACCOUNT');
     const operation = await transaction.get(operationRef);
@@ -902,11 +913,17 @@ export async function editComment(request: CallableRequest<unknown>, db: Firebas
       return { commentId, postId, body };
     }
     await validatePublishedParent(transaction, db, postId, uid);
-    const commentSnapshot = await transaction.get(commentRef);
+    const [commentSnapshot, moderationCase] = await Promise.all([
+      transaction.get(commentRef),
+      transaction.get(caseRef),
+    ]);
     const comment = commentSnapshot.data();
     if (!commentSnapshot.exists || comment?.['authorUid'] !== uid
         || comment?.['status'] !== 'active') {
       throw new HttpsError('not-found', 'This comment is unavailable.');
+    }
+    if (moderationCase.data()?.['legalHold'] === true) {
+      throw new HttpsError('failed-precondition', 'This comment cannot be edited while a legal hold is active.');
     }
     const now = Timestamp.now();
     transaction.update(commentRef, { body, updatedAt: now });

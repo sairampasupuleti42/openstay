@@ -28,6 +28,7 @@ import { environment } from '../environments/environment';
 import { HttpBackend, provideHttpClient } from '@angular/common/http';
 import { provideTranslateLoader, provideTranslateService } from '@ngx-translate/core';
 import { MultiTranslateHttpLoader } from 'ngx-translate-multi-http-loader';
+import { assertAppCheckSiteKeyConfigured } from './app-check-config';
 
 function initializeConfiguredFirebase() {
   if (!environment.useEmulators) {
@@ -39,9 +40,10 @@ function initializeConfiguredFirebase() {
         `Firebase configuration is incomplete. Set: ${missingOptions.join(', ')}.`,
       );
     }
-    if (!environment.appCheckSiteKey.trim()) {
-      console.warn(
-        'Firebase App Check is not configured. Set appCheckSiteKey before deploying to production.',
+    if (isPlatformBrowser(inject(PLATFORM_ID))) {
+      assertAppCheckSiteKeyConfigured(
+        environment.useEmulators,
+        environment.appCheckSiteKey,
       );
     }
   }
