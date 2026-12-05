@@ -47,7 +47,9 @@ const postFields = new Set([
   'moderationDecisionId',
 ]);
 const requiredPostFields = new Set([...postFields].filter((field) =>
-  field !== 'reactionCount' && field !== 'commentCount'));
+  field !== 'reactionCount'
+  && field !== 'commentCount'
+  && field !== 'moderationDecisionId'));
 
 export const createCommunityPostDraft = onCall(callableOptions, (request) =>
   createPostDraft(request, getTargetFirestore()));

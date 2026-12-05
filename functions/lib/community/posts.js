@@ -45,7 +45,9 @@ const postFields = new Set([
     'commentCount',
     'moderationDecisionId',
 ]);
-const requiredPostFields = new Set([...postFields].filter((field) => field !== 'reactionCount' && field !== 'commentCount'));
+const requiredPostFields = new Set([...postFields].filter((field) => field !== 'reactionCount'
+    && field !== 'commentCount'
+    && field !== 'moderationDecisionId'));
 exports.createCommunityPostDraft = (0, https_1.onCall)(callableOptions, (request) => createPostDraft(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.updateCommunityPostDraft = (0, https_1.onCall)(callableOptions, (request) => updatePostDraft(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.publishCommunityPost = (0, https_1.onCall)(callableOptions, (request) => publishPost(request, (0, firestore_db_js_1.getTargetFirestore)()));
