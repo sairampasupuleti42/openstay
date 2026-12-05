@@ -4,6 +4,7 @@ exports.syncMemberDiscoverySettings = exports.syncMemberDiscoveryRestrictions = 
 exports.updateDiscoveryConsent = updateDiscoveryConsent;
 exports.readDiscoveryConsent = readDiscoveryConsent;
 exports.updateDiscoveryVisibility = updateDiscoveryVisibility;
+exports.createPublicProjection = createPublicProjection;
 exports.syncProjection = syncProjection;
 exports.searchMembers = searchMembers;
 exports.readDiscoverableMemberProfile = readDiscoverableMemberProfile;
@@ -205,7 +206,8 @@ function createPublicProjection(uid, profile, now, visibility = defaultVisibilit
         || typeof profile['displayName'] !== 'string'
         || !(0, public_listings_js_1.isSafePublicText)(profile['displayName'])
         || typeof profile['username'] !== 'string'
-        || !/^[a-z0-9_]{3,20}$/.test(profile['username'])) {
+        || !/^[a-z0-9_]{3,20}$/.test(profile['username'])
+        || !(0, public_listings_js_1.isSafePublicText)(profile['username'])) {
         return null;
     }
     const rolesValue = profile['roles'];

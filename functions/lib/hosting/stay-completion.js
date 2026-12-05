@@ -482,10 +482,11 @@ function normalizeReviewText(value) {
         throw new https_1.HttpsError('invalid-argument', 'Review text must be a string.');
     }
     const text = value.normalize('NFKC').replace(/\r\n?/g, '\n').trim();
-    if (text.length > maxReviewTextLength || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(text)
-        || (text.length > 0 && !(0, public_listings_js_1.isSafePublicText)(text))) {
-        throw new https_1.HttpsError('invalid-argument', 'Review text must be up to 1,000 characters and exclude contact details or exact addresses.');
+    if (text.length > maxReviewTextLength || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(text)) {
+        throw new https_1.HttpsError('invalid-argument', 'Review text must be up to 1,000 characters.');
     }
+    if (text.length > 0)
+        (0, public_listings_js_1.assertPublicTextAllowed)(text);
     return text || undefined;
 }
 function reviewId(requestId, authorUid) {

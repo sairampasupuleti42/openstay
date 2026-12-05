@@ -276,7 +276,14 @@ async function assertStaffPermission(transaction, db, uid, permission) {
     const rolePermissions = {
         SUPER_ADMIN: exports.SUPER_ADMIN_GLOBAL_PERMISSIONS,
         MODERATOR: ['moderation.case.read', 'moderation.case', 'moderation.restrict'],
-        SUPPORT: ['moderation.case.read'],
+        SUPPORT: [
+            'moderation.case.read',
+            'support.case.read',
+            'support.case.assign',
+            'support.case.status',
+            'support.case.note',
+            'support.case.metrics',
+        ],
         APPEALS_REVIEWER: ['appeals.review'],
     };
     if (!rolePermissions[staffRole].includes(permission)) {

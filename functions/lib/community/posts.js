@@ -29,7 +29,6 @@ const mutationWindowMs = 24 * 60 * 60 * 1000;
 const maxMutationsPerWindow = 6;
 const maxPublishesPerWindow = 3;
 const audienceConsentVersion = 'community-audience-v1';
-const unsafePublicTextMessage = 'Remove contact details, exact addresses, and coordinates before publishing.';
 const postFields = new Set([
     'authorUid',
     'body',
@@ -318,8 +317,8 @@ async function updatePostDraft(request, db) {
         if (!current || ['deleted', 'moderation_removed'].includes(current.status)) {
             throw new https_1.HttpsError('not-found', 'This community post is unavailable.');
         }
-        if (current.status === 'published' && !(0, public_listings_js_1.isSafePublicText)(body)) {
-            throw new https_1.HttpsError('invalid-argument', unsafePublicTextMessage);
+        if (current.status === 'published') {
+            (0, public_listings_js_1.assertPublicTextAllowed)(body);
         }
         if (current.body === body)
             return { data: current };
@@ -342,9 +341,7 @@ async function publishPost(request, db) {
         if (!current || ['deleted', 'moderation_removed'].includes(current.status)) {
             throw new https_1.HttpsError('not-found', 'This community draft is unavailable.');
         }
-        if (!(0, public_listings_js_1.isSafePublicText)(current.body)) {
-            throw new https_1.HttpsError('invalid-argument', unsafePublicTextMessage);
-        }
+        (0, public_listings_js_1.assertPublicTextAllowed)(current.body);
         if (current.status === 'published' && current.audience === 'community') {
             return { data: current };
         }

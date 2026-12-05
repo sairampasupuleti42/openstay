@@ -63,9 +63,9 @@ export function publicTextScreeningMessage(
   result: Exclude<PublicTextScreeningResult, 'safe'>,
 ): string {
   if (result === 'clear-sensitive-information') {
-    return 'Remove contact details, exact addresses, or coordinates before submitting. Screening is imperfect and cannot guarantee privacy.';
+    return 'Remove contact details, exact addresses, or coordinates before submitting. Screening helps reduce exposure risk but cannot guarantee privacy.';
   }
-  return 'This text may contain contact or exact-location information. Review it and remove anything private, then resubmit. Screening is imperfect and cannot guarantee privacy.';
+  return 'This text may contain contact or exact-location information. Review it and remove anything private, then resubmit. Screening helps reduce exposure risk but cannot guarantee privacy.';
 }
 
 export function screenPublicText(value: string): PublicTextScreeningResult {

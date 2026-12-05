@@ -174,18 +174,6 @@ service cloud.firestore {
           || !existsAfter(reservationPath);
       }
 
-      function validNewProfile() {
-        return validPublicProfile(request.resource.data)
-          && request.resource.data.createdAt == request.time
-          && request.resource.data.updatedAt == request.time
-          && request.resource.data.roles == ['traveller']
-          && request.resource.data.accountStatus == 'active'
-          && request.resource.data.verificationStatus == 'unverified'
-          && request.resource.data.languages == []
-          && request.resource.data.interests == []
-          && usernameReservationMatches(request.resource.data);
-      }
-
       function validProfileUpdate() {
         return validPublicProfile(request.resource.data)
           && request.resource.data.uid == resource.data.uid
@@ -195,14 +183,7 @@ service cloud.firestore {
           && request.resource.data.verificationStatus == resource.data.verificationStatus
           && request.resource.data.updatedAt == request.time
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'displayName',
-            'username',
             'photoURL',
-            'bio',
-            'country',
-            'city',
-            'languages',
-            'interests',
             'updatedAt'
           ])
           && usernameReservationMatches(request.resource.data)
@@ -214,7 +195,7 @@ service cloud.firestore {
       }
 
       allow read: if isOwner();
-      allow create: if isOwner() && validNewProfile();
+      allow create: if false;
       allow update: if isOwner()
         && isVerified()
         && resource.data.accountStatus == 'active'

@@ -1,4 +1,5 @@
 import { Injectable, inject } from '@angular/core';
+import { FirebaseApp } from '@angular/fire/app';
 import {
   Firestore,
   Timestamp,
@@ -12,6 +13,7 @@ import { Auth, User } from '@angular/fire/auth';
 import { OperationType, rethrowFirestoreError } from '../errors/firestore-error';
 import { UserPrivateProfile, UserProfile } from '../models/user.model';
 import { BrowserCacheService } from '../cache/browser-cache.service';
+import { environment } from '../../../environments/environment';
 import {
   userProfileCacheKey,
   userPrivateProfileCacheKey,
@@ -33,11 +35,39 @@ export type UserPrivateProfileUpdates = Partial<
   Pick<UserPrivateProfile, 'phoneNumber' | 'privatePreferences'>
 >;
 
+type MemberProfileRequest =
+  | {
+    action: 'initialize';
+    expectedUid: string;
+    displayName: string;
+    username: string;
+    photoURL?: string;
+  }
+  | {
+    action: 'ensure';
+    expectedUid: string;
+    displayName: string;
+    usernameCandidates: string[];
+    photoURL?: string;
+  }
+  | {
+    action: 'update';
+    expectedUid: string;
+    updates: Record<string, unknown>;
+  }
+  | {
+    action: 'change-username';
+    expectedUid: string;
+    username: string;
+  };
+
 @Injectable({ providedIn: 'root' })
 export class UserProfileService {
   private readonly auth = inject(Auth, { optional: true });
+  private readonly firebaseApp = inject(FirebaseApp);
   private readonly firestore = inject(Firestore);
   private readonly cache = inject(BrowserCacheService);
+  private functions?: ReturnType<typeof import('firebase/functions').getFunctions>;
 
   async getProfile(uid: string, forceRefresh = false): Promise<UserProfile | null> {
     const cacheKey = userProfileCacheKey(uid);
@@ -113,263 +143,38 @@ export class UserProfileService {
     const displayName = profile.displayName.trim();
     if (!displayName) throw new Error('A display name is required.');
     const username = normalizeUsername(profile.username);
-
-    await runTransaction(this.firestore, async (transaction) => {
-      const publicRef = doc(this.firestore, 'users', user.uid);
-      const privateRef = doc(this.firestore, 'userPrivate', user.uid);
-      const usernameRef = doc(this.firestore, 'usernames', username);
-      const [publicSnapshot, privateSnapshot, reservationSnapshot] = await Promise.all([
-        transaction.get(publicRef),
-        transaction.get(privateRef),
-        transaction.get(usernameRef),
-      ]);
-
-      if (
-        reservationSnapshot.exists()
-        && reservationSnapshot.data()['uid'] !== user.uid
-      ) {
-        throw new Error('USERNAME_TAKEN');
-      }
-
-      if (publicSnapshot.exists()) {
-        const existingUsername = publicSnapshot.data()['username'];
-        if (
-          typeof existingUsername === 'string'
-          && existingUsername !== username
-        ) {
-          throw new Error('USERNAME_CONFLICT');
-        }
-      }
-
-      if (!publicSnapshot.exists()) {
-        transaction.set(publicRef, {
-          uid: user.uid,
-          displayName,
-          username,
-          ...(user.photoURL ? { photoURL: user.photoURL } : {}),
-          languages: [],
-          interests: [],
-          roles: ['traveller'],
-          accountStatus: 'active',
-          verificationStatus: 'unverified',
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
-
-      if (!privateSnapshot.exists()) {
-        transaction.set(
-          privateRef,
-          createPrivateProfileData(user.uid, serverTimestamp()),
-        );
-      } else {
-        transaction.set(privateRef, {
-          uid: user.uid,
-          updatedAt: serverTimestamp(),
-        }, { merge: true });
-      }
-
-      if (!reservationSnapshot.exists()) {
-        transaction.set(usernameRef, {
-          uid: user.uid,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
+    await this.saveMemberProfile({
+      action: 'initialize',
+      expectedUid: user.uid,
+      displayName,
+      username,
+      ...(user.photoURL ? { photoURL: user.photoURL } : {}),
     });
     this.cache.remove(userProfileCacheKey(user.uid));
     this.cache.remove(userPrivateProfileCacheKey(user.uid));
   }
 
   async createProfile(uid: string, displayName: string, email?: string): Promise<void> {
-    await runTransaction(this.firestore, async (transaction) => {
-      const publicRef = doc(this.firestore, 'users', uid);
-      const privateRef = doc(this.firestore, 'userPrivate', uid);
-      const [publicSnapshot, privateSnapshot] = await Promise.all([
-        transaction.get(publicRef),
-        transaction.get(privateRef),
-      ]);
-
-      let username: string;
-      let selectedReservationExists = false;
-      if (publicSnapshot.exists()) {
-        const existingUsername = publicSnapshot.data()['username'];
-        if (
-          typeof existingUsername !== 'string'
-          || !/^[a-z0-9_]{3,20}$/.test(existingUsername)
-        ) {
-          throw new Error('INVALID_SAVED_USERNAME');
-        }
-        username = existingUsername;
-        const usernameRef = doc(this.firestore, 'usernames', username);
-        const selectedReservationSnapshot = await transaction.get(usernameRef);
-        if (
-          selectedReservationSnapshot.exists()
-          && selectedReservationSnapshot.data()['uid'] !== uid
-        ) {
-          throw new Error('USERNAME_CONFLICT');
-        }
-        selectedReservationExists = selectedReservationSnapshot.exists();
-      } else {
-        const emailName = email?.split('@')[0] ?? '';
-        const candidates = buildAutomaticUsernameCandidates(emailName, uid);
-        const reservationRefs = candidates.map((candidate) =>
-          doc(this.firestore, 'usernames', candidate),
-        );
-        const reservationSnapshots = await Promise.all(
-          reservationRefs.map((reservationRef) => transaction.get(reservationRef)),
-        );
-        const availableIndex = reservationSnapshots.findIndex(
-          (snapshot) =>
-            !snapshot.exists()
-            || snapshot.data()['uid'] === uid,
-        );
-        if (availableIndex === -1) throw new Error('USERNAME_TAKEN');
-        username = candidates[availableIndex];
-        selectedReservationExists = reservationSnapshots[availableIndex].exists();
-
-        transaction.set(publicRef, {
-          uid,
-          displayName: displayName.trim() || username,
-          username,
-          languages: [],
-          interests: [],
-          roles: ['traveller'],
-          accountStatus: 'active',
-          verificationStatus: 'unverified',
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
-
-      if (!privateSnapshot.exists()) {
-        transaction.set(privateRef, createPrivateProfileData(uid, serverTimestamp()));
-      } else {
-        transaction.set(privateRef, {
-          uid,
-          updatedAt: serverTimestamp(),
-        }, { merge: true });
-      }
-
-      const usernameRef = doc(this.firestore, 'usernames', username);
-      if (!selectedReservationExists) {
-        transaction.set(usernameRef, {
-          uid,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
+    await this.saveMemberProfile({
+      action: 'ensure',
+      expectedUid: uid,
+      displayName: displayName.trim() || 'Openstay member',
+      usernameCandidates: buildAutomaticUsernameCandidates(email?.split('@')[0] ?? '', uid),
     });
     this.cache.remove(userProfileCacheKey(uid));
     this.cache.remove(userPrivateProfileCacheKey(uid));
   }
 
   async ensureProfile(user: User): Promise<UserProfile> {
-    await runTransaction(this.firestore, async (transaction) => {
-      const publicRef = doc(this.firestore, 'users', user.uid);
-      const privateRef = doc(this.firestore, 'userPrivate', user.uid);
-      const [publicSnapshot, privateSnapshot] = await Promise.all([
-        transaction.get(publicRef),
-        transaction.get(privateRef),
-      ]);
-
-      let username: string;
-      let publicData: Record<string, unknown>;
-
-      if (publicSnapshot.exists()) {
-        const data = publicSnapshot.data();
-        if (
-          typeof data['username'] !== 'string'
-          || !/^[a-z0-9_]{3,20}$/.test(data['username'])
-        ) {
-          throw new Error('INVALID_SAVED_USERNAME');
-        }
-        username = data['username'];
-        publicData = { ...data };
-      } else {
-        const emailName = user.email?.split('@')[0] ?? '';
-        const displayName = user.displayName?.trim() || emailName;
-        username = '';
-        publicData = {
-          uid: user.uid,
-          displayName: displayName.trim() || `traveller_${user.uid.slice(0, 8)}`,
-          username: '',
-          ...(user.photoURL ? { photoURL: user.photoURL } : {}),
-          languages: [],
-          interests: [],
-          roles: ['traveller'],
-          accountStatus: 'active',
-          verificationStatus: 'unverified',
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        };
-      }
-
-      const candidates = publicSnapshot.exists()
-        ? [username]
-        : buildAutomaticUsernameCandidates(
-            user.email?.split('@')[0] ?? '',
-            user.uid,
-          );
-      const reservationRefs = candidates.map((candidate) =>
-        doc(this.firestore, 'usernames', candidate),
-      );
-      const reservationSnapshots = await Promise.all(
-        reservationRefs.map((reservationRef) => transaction.get(reservationRef)),
-      );
-
-      if (publicSnapshot.exists()) {
-        const reservationSnapshot = reservationSnapshots[0];
-        if (
-          reservationSnapshot.exists()
-          && reservationSnapshot.data()['uid'] !== user.uid
-        ) {
-          throw new Error('USERNAME_CONFLICT');
-        }
-      } else {
-        const availableIndex = reservationSnapshots.findIndex(
-          (reservationSnapshot) =>
-            !reservationSnapshot.exists()
-            || reservationSnapshot.data()['uid'] === user.uid,
-        );
-        if (availableIndex === -1) throw new Error('USERNAME_TAKEN');
-        username = candidates[availableIndex];
-        publicData['username'] = username;
-      }
-
-      if (!privateSnapshot.exists()) {
-        transaction.set(
-          privateRef,
-          createPrivateProfileData(user.uid, serverTimestamp()),
-        );
-      } else {
-        transaction.set(privateRef, {
-          uid: user.uid,
-          updatedAt: serverTimestamp(),
-        }, { merge: true });
-      }
-
-      if (!publicSnapshot.exists()) {
-        transaction.set(publicRef, {
-          ...publicData,
-          uid: user.uid,
-          updatedAt: serverTimestamp(),
-        });
-      }
-
-      const selectedReservationRef = doc(this.firestore, 'usernames', username);
-      const selectedReservationSnapshot = reservationSnapshots[
-        candidates.indexOf(username)
-      ];
-      if (!selectedReservationSnapshot?.exists()) {
-        transaction.set(selectedReservationRef, {
-          uid: user.uid,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
+    const emailName = user.email?.split('@')[0] ?? '';
+    const displayName = user.displayName?.trim() || 'Openstay member';
+    await this.saveMemberProfile({
+      action: 'ensure',
+      expectedUid: user.uid,
+      displayName,
+      ...(user.photoURL ? { photoURL: user.photoURL } : {}),
+      usernameCandidates: buildAutomaticUsernameCandidates(emailName, user.uid),
     });
-
     this.cache.remove(userProfileCacheKey(user.uid));
     this.cache.remove(userPrivateProfileCacheKey(user.uid));
 
@@ -380,16 +185,12 @@ export class UserProfileService {
 
   async updateProfile(uid: string, updates: UserProfileUpdates): Promise<void> {
     this.assertNoProtectedPublicFields(updates);
-    try {
-      await setDoc(
-        doc(this.firestore, 'users', uid),
-        { ...updates, updatedAt: serverTimestamp() },
-        { merge: true },
-      );
-      this.cache.remove(userProfileCacheKey(uid));
-    } catch (error) {
-      rethrowFirestoreError(this.auth, error, OperationType.UPDATE, `users/${uid}`);
-    }
+    await this.saveMemberProfile({
+      action: 'update',
+      expectedUid: uid,
+      updates: updates as Record<string, unknown>,
+    });
+    this.cache.remove(userProfileCacheKey(uid));
   }
 
   async updatePrivateProfile(
@@ -441,56 +242,30 @@ export class UserProfileService {
 
   async changeUsername(uid: string, username: string): Promise<void> {
     const normalized = normalizeUsername(username);
-    await runTransaction(this.firestore, async (transaction) => {
-      const publicRef = doc(this.firestore, 'users', uid);
-      const [publicSnapshot] = await Promise.all([
-        transaction.get(publicRef),
-      ]);
-      if (!publicSnapshot.exists()) throw new Error('PROFILE_NOT_FOUND');
-
-      const currentUsername = String(publicSnapshot.data()['username'] ?? '');
-      if (currentUsername === normalized) return;
-
-      const newReservationRef = doc(this.firestore, 'usernames', normalized);
-      const oldReservationRef = currentUsername
-        ? doc(this.firestore, 'usernames', currentUsername)
-        : null;
-      const [newReservationSnapshot, oldReservationSnapshot] = await Promise.all([
-        transaction.get(newReservationRef),
-        oldReservationRef
-          ? transaction.get(oldReservationRef)
-          : Promise.resolve(null),
-      ]);
-      if (
-        newReservationSnapshot.exists()
-        && newReservationSnapshot.data()['uid'] !== uid
-      ) {
-        throw new Error('USERNAME_TAKEN');
-      }
-      if (
-        oldReservationSnapshot?.exists()
-        && oldReservationSnapshot.data()['uid'] !== uid
-      ) {
-        throw new Error('USERNAME_OWNERSHIP_MISMATCH');
-      }
-
-      transaction.set(newReservationRef, {
-        uid,
-        createdAt: newReservationSnapshot.exists()
-          ? newReservationSnapshot.data()['createdAt'] ?? serverTimestamp()
-          : serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      transaction.set(publicRef, {
-        username: normalized,
-        updatedAt: serverTimestamp(),
-      }, { merge: true });
-
-      if (oldReservationSnapshot?.exists()) {
-        transaction.delete(oldReservationRef!);
-      }
+    await this.saveMemberProfile({
+      action: 'change-username',
+      expectedUid: uid,
+      username: normalized,
     });
     this.cache.remove(userProfileCacheKey(uid));
+  }
+
+  private async saveMemberProfile(input: MemberProfileRequest): Promise<void> {
+    if (this.auth?.currentUser?.uid !== input.expectedUid) {
+      throw new Error('CACHE_CONTEXT_CHANGED');
+    }
+    const sdk = await import('firebase/functions');
+    if (!this.functions) {
+      this.functions = sdk.getFunctions(this.firebaseApp, 'us-central1');
+      if (environment.useEmulators) sdk.connectFunctionsEmulator(this.functions, '127.0.0.1', 5001);
+    }
+    await sdk.httpsCallable<MemberProfileRequest, { saved: true }>(
+      this.functions,
+      'saveOwnMemberProfile',
+    )(input);
+    if (this.auth?.currentUser?.uid !== input.expectedUid) {
+      throw new Error('CACHE_CONTEXT_CHANGED');
+    }
   }
 
   private optionalString(value: unknown): boolean {

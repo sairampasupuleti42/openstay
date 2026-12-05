@@ -517,19 +517,25 @@ async function createAccount(db, uid, username, {
   });
 }
 
-test('creates an initial public, private, and username profile atomically', async () => {
+async function seedAccount(uid, username, options) {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await createAccount(context.firestore(), uid, username, options);
+  });
+}
+
+test('direct client profile creation is denied; server creation owns the atomic write', async () => {
   const uid = 'initial-profile-owner';
   const db = authenticatedDb(uid);
 
-  await assertSucceeds(createAccount(db, uid, 'traveller_1'));
-  await assertSucceeds(getDoc(doc(db, `users/${uid}`)));
-  await assertSucceeds(getDoc(doc(db, `userPrivate/${uid}`)));
-  await assertSucceeds(getDoc(doc(db, 'usernames/traveller_1')));
+  await assertFails(createAccount(db, uid, 'traveller_1'));
+  assert.equal((await assertSucceeds(getDoc(doc(db, `users/${uid}`)))).exists(), false);
+  assert.equal((await assertSucceeds(getDoc(doc(db, `userPrivate/${uid}`)))).exists(), false);
+  assert.equal((await assertSucceeds(getDoc(doc(db, 'usernames/traveller_1')))).exists(), false);
 });
 
 test('account profiles, including legacy verification state, are owner-readable only', async (t) => {
   const uid = 'public-profile-owner';
-  await assertSucceeds(createAccount(authenticatedDb(uid), uid, 'public_user'));
+  await seedAccount(uid, 'public_user');
 
   await t.test('owners retain access while anonymous and unrelated users cannot read', async () => {
     const db = testEnv.unauthenticatedContext().firestore();
@@ -693,7 +699,7 @@ test('rejects public and private profile writes containing email fields', async 
   await t.test('public profile update with email or emailVerified', async () => {
     const ownerUid = 'email-update-owner';
     const ownerDb = authenticatedDb(ownerUid, true);
-    await createAccount(ownerDb, ownerUid, 'email_update');
+    await seedAccount(ownerUid, 'email_update');
     const publicRef = doc(ownerDb, `users/${ownerUid}`);
     await assertFails(updateDoc(publicRef, {
       email: 'email@example.com',
@@ -732,11 +738,15 @@ test('rejects public and private profile writes containing email fields', async 
   });
 });
 
-test('only the approved default profile state and roles can be created', async (t) => {
+test('direct clients cannot create public member profiles with any profile state', async (t) => {
   const uid = 'role-create-owner';
   const db = authenticatedDb(uid);
 
-  await t.test('verified status is rejected', async () => {
+  await t.test('even an otherwise valid profile must use the screening callable', async () => {
+    await assertFails(createAccount(db, uid, 'role_user'));
+  });
+
+  await t.test('privileged verification status remains rejected', async () => {
     await assertFails(createAccount(db, uid, 'role_user', {
       publicOverrides: { verificationStatus: 'verified' },
     }));
@@ -755,10 +765,10 @@ test('only the approved default profile state and roles can be created', async (
   });
 });
 
-test('profile updates cannot alter protected fields or add unexpected fields', async (t) => {
+test('profile updates cannot alter protected fields, write public text directly, or add unexpected fields', async (t) => {
   const uid = 'protected-profile-owner';
   const db = authenticatedDb(uid, true);
-  await assertSucceeds(createAccount(db, uid, 'protected_user'));
+  await seedAccount(uid, 'protected_user');
   const profileRef = doc(db, `users/${uid}`);
 
   await t.test('account status', async () => {
@@ -796,10 +806,48 @@ test('profile updates cannot alter protected fields or add unexpected fields', a
     }));
   });
 
-  await t.test('valid profile changes', async () => {
+  await t.test('all public profile text is callable-only', async () => {
+    for (const update of [
+      { displayName: 'Updated Traveller' },
+      { bio: 'A short public bio' },
+      { country: 'New Zealand' },
+      { city: 'Wellington' },
+      { languages: ['en'] },
+      { interests: ['walking'] },
+      { username: 'new_username' },
+    ]) {
+      await assertFails(updateDoc(profileRef, { ...update, updatedAt: serverTimestamp() }));
+    }
+  });
+
+  await t.test('photo URL updates remain owner-only and schema-validated', async () => {
     await assertSucceeds(updateDoc(profileRef, {
+      photoURL: 'https://storage.example.test/member-photo',
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  await t.test('malformed and oversized photo URLs are rejected', async () => {
+    for (const photoURL of [null, 42, 'x'.repeat(2049)]) {
+      await assertFails(updateDoc(profileRef, {
+        photoURL,
+        updatedAt: serverTimestamp(),
+      }));
+    }
+  });
+
+  await t.test('updatedAt-only owner updates remain allowed', async () => {
+    await assertSucceeds(updateDoc(profileRef, {
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  await t.test('allowed photo URL cannot accompany public-text changes', async () => {
+    await assertFails(updateDoc(profileRef, {
+      photoURL: 'https://storage.example.test/member-photo',
       displayName: 'Updated Traveller',
       bio: 'A short public bio',
+      city: 'Wellington',
       updatedAt: serverTimestamp(),
     }));
   });
@@ -808,9 +856,9 @@ test('profile updates cannot alter protected fields or add unexpected fields', a
 test('preserves the email-verification and suspended-account update guards', async () => {
   const uid = 'unverified-update-owner';
   const unverifiedDb = authenticatedDb(uid);
-  await assertSucceeds(createAccount(unverifiedDb, uid, 'unverified_user'));
+  await seedAccount(uid, 'unverified_user');
   await assertFails(updateDoc(doc(unverifiedDb, `users/${uid}`), {
-    bio: 'Not verified',
+    photoURL: 'https://storage.example.test/unverified',
     updatedAt: serverTimestamp(),
   }));
 
@@ -823,7 +871,7 @@ test('preserves the email-verification and suspended-account update guards', asy
   });
   const suspendedDb = authenticatedDb(suspendedUid, true);
   await assertFails(updateDoc(doc(suspendedDb, `users/${suspendedUid}`), {
-    bio: 'Suspended accounts cannot update',
+    photoURL: 'https://storage.example.test/suspended',
     updatedAt: serverTimestamp(),
   }));
 });
@@ -916,9 +964,9 @@ test('username reservations stay owner-bound and consistent with public profiles
     }));
   });
 
-  await t.test('a username change atomically replaces the old reservation', async () => {
+  await t.test('a username change cannot be written directly by a client', async () => {
     const nextUsername = 'next_username';
-    await assertSucceeds(runTransaction(ownerDb, async (transaction) => {
+    await assertFails(runTransaction(ownerDb, async (transaction) => {
       await transaction.get(profileRef);
       const oldReservationRef = doc(ownerDb, `usernames/${username}`);
       const newReservationRef = doc(ownerDb, `usernames/${nextUsername}`);
@@ -1175,7 +1223,7 @@ test('no client can change trusted account status', async () => {
   const owner = authenticatedDb(uid, true);
   const other = authenticatedDb('trusted-status-other', true);
   const anonymous = testEnv.unauthenticatedContext().firestore();
-  await assertSucceeds(createAccount(owner, uid, 'trusted_status'));
+  await seedAccount(uid, 'trusted_status');
   for (const db of [owner, other, anonymous]) {
     await assertFails(updateDoc(doc(db, `users/${uid}`), {
       accountStatus: 'suspended', updatedAt: serverTimestamp(),
@@ -1201,7 +1249,7 @@ test('no client can change trusted account status', async () => {
 test('deactivated and deletion-pending owners cannot self-manage lifecycle state', async () => {
   const uid = 'lifecycle-rule-owner';
   const owner = authenticatedDb(uid, true);
-  await assertSucceeds(createAccount(owner, uid, 'lifecycle_owner'));
+  await seedAccount(uid, 'lifecycle_owner');
   for (const accountStatus of ['deactivated', 'deletion_pending']) {
     await testEnv.withSecurityRulesDisabled(async (context) => {
       await updateDoc(doc(context.firestore(), `users/${uid}`), { accountStatus });

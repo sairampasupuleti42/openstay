@@ -153,10 +153,8 @@ async function transitionListing(request, action, db = (0, firestore_db_js_1.get
                         : 'archived';
             throw failedPrecondition('invalid-transition', `A listing cannot be ${verb} from its current status.`);
         }
-        if ((action === 'publish' || action === 'resume')
-            && !hasSafePublicContent(listing)) {
-            throw failedPrecondition('private-content-not-allowed', 'Remove contact details, exact addresses, or coordinates before publishing this listing.');
-        }
+        if (action === 'publish' || action === 'resume')
+            assertSafePublicContent(listing);
         const lifecycleFields = {
             status: nextStatus,
             updatedAt: firestore_1.FieldValue.serverTimestamp(),
@@ -308,7 +306,7 @@ function isValidListing(listing, listingId) {
     }
     return true;
 }
-function hasSafePublicContent(listing) {
+function assertSafePublicContent(listing) {
     const values = [
         listing['title'],
         listing['description'],
@@ -318,7 +316,10 @@ function hasSafePublicContent(listing) {
         listing['areaDescription'],
         ...(Array.isArray(listing['houseRules']) ? listing['houseRules'] : []),
     ];
-    return values.every((value) => value === undefined || (typeof value === 'string' && (0, public_listings_js_1.isSafePublicText)(value)));
+    for (const value of values) {
+        if (typeof value === 'string')
+            (0, public_listings_js_1.assertPublicTextAllowed)(value);
+    }
 }
 function isBoundedString(value, min, max) {
     if (typeof value !== 'string')

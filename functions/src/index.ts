@@ -3,10 +3,19 @@ import { initializeApp } from 'firebase-admin/app';
 initializeApp();
 
 export { getMyDataExportPage } from './account/data-export.js';
+export { saveOwnMemberProfile } from './account/member-profile.js';
 export {
   listMyMemberSupportRequests,
   submitMemberSupportRequest,
+  addSupportCaseNote,
+  assignSupportCase,
+  getSupportCase,
+  getSupportCaseMetrics,
+  listSupportCaseNotes,
+  listSupportCases,
+  updateSupportCaseStatus,
 } from './support/member-support.js';
+export { purgeExpiredSupportCases } from './support/retention.js';
 export {
   cancelMyAccountDeletion,
   deactivateMyAccount,

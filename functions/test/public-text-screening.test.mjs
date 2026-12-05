@@ -26,6 +26,7 @@ test('uncertain phone-number matches are distinguishable from clear detections',
   const warning = publicTextScreeningMessage('uncertain-match');
   assert.match(warning, /may contain contact or exact-location information/i);
   assert.match(warning, /review it and remove anything private, then resubmit/i);
+  assert.match(warning, /helps reduce exposure risk/i);
   assert.match(warning, /cannot guarantee privacy/i);
   assert.equal(warning.includes(result), false);
   assert.equal(

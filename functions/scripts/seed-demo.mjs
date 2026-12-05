@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { deleteApp, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { saveMemberProfile } from '../lib/account/member-profile.js';
 import {
   HOST_PARTICIPATION_TERMS_VERSION,
   recordParticipationEvent,
@@ -59,16 +60,28 @@ try {
       displayName: sample.name,
       emailVerified: true,
     });
-    const batch = db.batch();
-    batch.create(db.doc(`users/${uid}`), {
-      uid, displayName: sample.name, username, city: sample.city, country: sample.country,
-      bio: 'I enjoy meeting people, sharing local recommendations and exploring new places.',
-      languages: [...new Set(['en', sample.language])], interests: ['food', 'walking'],
-      roles: ['traveller', 'host'], accountStatus: 'active', verificationStatus: 'unverified',
-      createdAt: now, updatedAt: now,
+    await saveMemberProfile(call(uid, {
+      action: 'initialize',
+      expectedUid: uid,
+      displayName: sample.name,
+      username,
+    }), db);
+    await saveMemberProfile(call(uid, {
+      action: 'update',
+      expectedUid: uid,
+      updates: {
+        city: sample.city,
+        country: sample.country,
+        bio: 'I enjoy meeting people, sharing local recommendations and exploring new places.',
+        languages: [...new Set(['en', sample.language])],
+        interests: ['food', 'walking'],
+      },
+    }), db);
+    await db.doc(`users/${uid}`).update({
+      roles: ['traveller', 'host'],
+      updatedAt: Timestamp.now(),
     });
-    batch.create(db.doc(`userPrivate/${uid}`), { uid, privatePreferences: {}, updatedAt: now });
-    batch.create(db.doc(`usernames/${username}`), { uid, createdAt: now, updatedAt: now });
+    const batch = db.batch();
     batch.create(db.doc(`hostProfiles/${uid}`), {
       uid, displayName: sample.name, introduction: 'I enjoy sharing local walks and favourite neighbourhood spots.',
       languages: [...new Set(['en', sample.language])], visibility: 'public', createdAt: now, updatedAt: now,

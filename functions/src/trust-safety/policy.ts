@@ -343,7 +343,14 @@ export async function assertStaffPermission(
   const rolePermissions: Record<StaffRole, readonly string[]> = {
     SUPER_ADMIN: SUPER_ADMIN_GLOBAL_PERMISSIONS,
     MODERATOR: ['moderation.case.read', 'moderation.case', 'moderation.restrict'],
-    SUPPORT: ['moderation.case.read'],
+    SUPPORT: [
+      'moderation.case.read',
+      'support.case.read',
+      'support.case.assign',
+      'support.case.status',
+      'support.case.note',
+      'support.case.metrics',
+    ],
     APPEALS_REVIEWER: ['appeals.review'],
   };
   if (!rolePermissions[staffRole].includes(permission)) {

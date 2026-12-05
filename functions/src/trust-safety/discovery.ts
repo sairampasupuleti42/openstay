@@ -234,7 +234,7 @@ export async function updateDiscoveryVisibility(
   });
 }
 
-function createPublicProjection(
+export function createPublicProjection(
   uid: string,
   profile: FirebaseFirestore.DocumentData,
   now: Timestamp,
@@ -244,7 +244,8 @@ function createPublicProjection(
       || typeof profile['displayName'] !== 'string'
       || !isSafePublicText(profile['displayName'])
       || typeof profile['username'] !== 'string'
-      || !/^[a-z0-9_]{3,20}$/.test(profile['username'])) {
+      || !/^[a-z0-9_]{3,20}$/.test(profile['username'])
+      || !isSafePublicText(profile['username'])) {
     return null;
   }
   const rolesValue = profile['roles'];
