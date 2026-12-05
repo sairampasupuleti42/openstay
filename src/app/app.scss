@@ -14,51 +14,91 @@
   position: sticky;
   top: 0;
   z-index: 10;
-  min-height: 76px;
-  padding: 0 clamp(20px, 5vw, 72px);
-  background: color-mix(in srgb, var(--openstay-warm-white) 88%, transparent);
+  min-height: 80px;
+  padding: 0 clamp(20px, 4vw, 64px);
+  background: color-mix(in srgb, var(--openstay-warm-white) 94%, transparent);
   color: var(--openstay-charcoal);
   border-bottom: 1px solid var(--openstay-border);
-  backdrop-filter: blur(16px);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(12px);
 }
 .brand {
   display: inline-flex;
   align-items: center;
+  flex: 0 0 auto;
   text-decoration: none;
 }
 .brand-logo {
   display: block;
-  height: 48px;
+  height: 44px;
   width: auto;
 }
 .main-nav {
   display: flex;
-  gap: 6px;
+  gap: 4px;
   margin-left: auto;
   align-items: center;
 }
-.mobile-menu-toggle {
-  display: none;
-}
-.mobile-nav-header {
-  display: none;
-}
-.nav-backdrop {
-  display: none;
-}
-.bottom-nav { display: none; }
 .main-nav a,
-.main-nav .signout-link {
-  height: 42px;
-  border-radius: 999px;
+.main-nav .signout-link,
+.main-nav .account-menu > summary {
+  min-height: 44px;
+  border-radius: var(--openstay-radius-pill);
   color: var(--openstay-charcoal);
-  font-weight: 700;
+  font-weight: 600;
 }
-.main-nav a.active {
+.main-nav a.active,
+.main-nav .account-menu-panel a.active {
   background: var(--openstay-sage);
   color: var(--openstay-forest-dark);
 }
+.main-nav a:hover,
+.main-nav .account-menu > summary:hover {
+  background: var(--openstay-cream);
+}
+.home-link { display: none !important; }
+.main-nav .account-menu {
+  position: relative;
+}
+.main-nav .account-menu > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+.main-nav .account-menu > summary::-webkit-details-marker { display: none; }
+.main-nav .account-menu > summary .material-symbols-outlined { font-size: 21px; }
+.main-nav .account-chevron { font-size: 18px !important; }
+.main-nav .account-menu[open] > summary { background: var(--openstay-cream); }
+.account-menu-panel {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 24;
+  display: flex;
+  width: 248px;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--openstay-border);
+  border-radius: var(--openstay-radius-panel);
+  background: var(--openstay-surface);
+  box-shadow: var(--openstay-shadow-raised);
+}
+.account-menu-panel a,
+.account-menu-panel .signout-link {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  border-radius: var(--openstay-radius-control);
+  text-align: left;
+}
+.account-menu-panel .material-symbols-outlined { font-size: 20px; }
 .nav-unread-badge {
   display: inline-flex;
   align-items: center;
@@ -81,7 +121,6 @@
   margin-left: 4px;
   background: var(--openstay-forest);
   color: #fff;
-  box-shadow: 0 8px 20px rgba(36, 92, 69, 0.16);
 }
 .join-label-short {
   display: none;
@@ -152,14 +191,18 @@
   font-weight: 700;
 }
 .app-main { min-height: calc(100vh - 76px); }
+.mobile-menu-toggle,
+.mobile-nav-header,
+.nav-backdrop,
+.bottom-nav { display: none; }
 @media (max-width: 1024px) {
   .app-main {
     min-height: calc(100vh - 68px);
     padding-bottom: 96px;
   }
-  .app-toolbar { min-height: 68px; padding-inline: 12px; }
+  .app-toolbar { min-height: 68px; padding-inline: 16px; }
   .app-toolbar.mobile-menu-open { z-index: 20; }
-  .brand-logo { height: 36px; }
+  .brand-logo { height: 38px; }
   .mobile-menu-toggle { display: inline-flex; flex: 0 0 auto; margin-left: auto; }
   .main-nav {
     position: fixed;
@@ -175,12 +218,12 @@
     padding: max(18px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom));
     border-right: 1px solid var(--openstay-border);
     background: var(--openstay-warm-white);
-    box-shadow: 8px 0 32px rgba(28, 42, 35, 0.14);
+    box-shadow: 8px 0 32px rgba(28, 42, 35, 0.1);
     transform: translateX(-105%);
     visibility: hidden;
     transition:
-      transform 220ms ease,
-      visibility 220ms ease;
+      transform 180ms ease,
+      visibility 180ms ease;
   }
   .main-nav.mobile-open {
     transform: translateX(0);
@@ -202,6 +245,7 @@
     text-decoration: none;
   }
   .drawer-close { flex: 0 0 auto; }
+  .home-link { display: inline-flex !important; }
   .nav-backdrop {
     position: fixed;
     z-index: 15;
@@ -213,6 +257,9 @@
     background: rgba(17, 29, 22, 0.42);
   }
   .main-nav a,
+  .main-nav .account-menu > summary,
+  .account-menu-panel a,
+  .account-menu-panel .signout-link,
   .main-nav .signout-link,
   .main-nav .install-link {
     display: inline-flex;
@@ -222,8 +269,29 @@
     height: 56px;
     margin: 0;
     padding-inline: 16px;
-    border-radius: 12px;
+    border-radius: var(--openstay-radius-control);
     font-size: 17px;
+  }
+  .main-nav .account-menu {
+    width: 100%;
+  }
+  .main-nav .account-menu > summary {
+    padding-inline: 16px;
+  }
+  .account-menu-panel {
+    position: static;
+    width: 100%;
+    gap: 2px;
+    padding: 4px 0 4px 16px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .account-menu-panel a,
+  .account-menu-panel .signout-link {
+    min-height: 50px;
+    font-size: 16px;
   }
   .main-nav a.active { background: var(--openstay-sage); }
   .main-nav .join-link {
@@ -247,7 +315,7 @@
     padding: 5px 8px calc(5px + env(safe-area-inset-bottom));
     border-top: 1px solid var(--openstay-border);
     background: var(--openstay-warm-white);
-    box-shadow: 0 -4px 20px rgba(28, 42, 35, 0.06);
+    box-shadow: 0 -4px 16px rgba(28, 42, 35, 0.05);
   }
   .bottom-nav a {
     display: flex;
