@@ -67,4 +67,24 @@ describe('BrowserCacheService', () => {
     expect(service.get('openstay:v1:test:b')).toBeNull();
     expect(service.get('openstay:v1:other:c')).toBe('value-c');
   });
+
+  it('clears only the selected identity cache and prevents pending fetches from repopulating it', async () => {
+    const previousKey = userProfileCacheKey('user-a');
+    const otherKey = userProfileCacheKey('user-ab');
+    service.set(previousKey, { uid: 'user-a' });
+    service.set(otherKey, { uid: 'user-ab' });
+    service.set('unrelated_key', 'preserve');
+    let finishFetch!: (value: { uid: string }) => void;
+    const pending = service.getOrFetch(previousKey, () => new Promise((resolve) => {
+      finishFetch = resolve;
+    }), { forceRefresh: true });
+
+    service.clearForIdentity('user-a');
+    finishFetch({ uid: 'user-a' });
+
+    await expect(pending).rejects.toThrow('CACHE_CONTEXT_CHANGED');
+    expect(service.get(previousKey)).toBeNull();
+    expect(service.get(otherKey)).toEqual({ uid: 'user-ab' });
+    expect(service.get('unrelated_key')).toBe('preserve');
+  });
 });

@@ -14,6 +14,7 @@ import {
 @Injectable({ providedIn: 'root' })
 export class BrowserCacheService {
   private readonly adapter: CacheStorageAdapter;
+  private cacheGeneration = 0;
 
   constructor() {
     this.adapter = this.resolveStorageAdapter();
@@ -41,7 +42,21 @@ export class BrowserCacheService {
   }
 
   clear(): void {
+    this.cacheGeneration += 1;
     clearCache(this.adapter);
+  }
+
+  clearForIdentity(uid: string): void {
+    this.cacheGeneration += 1;
+    for (const key of [
+      `openstay:v1:user-profile:${uid}`,
+      `openstay:v1:user-private:${uid}`,
+      `openstay:v1:host-profile:${uid}`,
+      `openstay:v1:host-consent:${uid}`,
+    ]) {
+      removeCache(this.adapter, key);
+    }
+    removeCacheByPrefix(this.adapter, `openstay:v1:stay-request:${uid}:`);
   }
 
   async getOrFetch<T>(
@@ -51,6 +66,7 @@ export class BrowserCacheService {
   ): Promise<T> {
     const forceRefresh = options?.forceRefresh ?? false;
     const ttlMs = options?.ttlMs ?? TWO_DAYS_MS;
+    const generation = this.cacheGeneration;
 
     if (!forceRefresh) {
       const cached = this.get<T>(key);
@@ -60,6 +76,7 @@ export class BrowserCacheService {
     }
 
     const fresh = await fetcher();
+    if (generation !== this.cacheGeneration) throw new Error('CACHE_CONTEXT_CHANGED');
     if (fresh !== null && fresh !== undefined) {
       this.set(key, fresh, ttlMs);
     }

@@ -147,6 +147,15 @@
             </mat-form-field>
           }
         }
+        @if (!isForgotPassword()) {
+          <label class="remember-device">
+            <input type="checkbox" formControlName="rememberDevice" />
+            <span>Remember this device</span>
+          </label>
+          <p class="remember-device-note">
+            Unchecked uses browser-session sign-in with an 8-hour maximum. Checked allows sign-in on this device for up to 30 days.
+          </p>
+        }
         @if (errorMessage()) {
           <p class="form-message error" role="alert">{{ errorMessage() }}</p>
         }
