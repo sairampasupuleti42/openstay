@@ -127,7 +127,7 @@ export async function submitAppeal(
       }
       return { appealId, status: 'submitted' as const };
     }
-    if (user.data()?.['accountStatus'] === 'deleted') {
+    if (['deleted', 'deletion_pending'].includes(user.data()?.['accountStatus'])) {
       throw new HttpsError('permission-denied', 'This account cannot submit an appeal.');
     }
     const decision = action.data();

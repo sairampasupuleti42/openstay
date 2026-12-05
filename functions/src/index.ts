@@ -3,6 +3,15 @@ import { initializeApp } from 'firebase-admin/app';
 initializeApp();
 
 export {
+  cancelMyAccountDeletion,
+  deactivateMyAccount,
+  getMyAccountLifecycle,
+  processAccountDeletionRequest,
+  reactivateMyAccount,
+  requestMyAccountDeletion,
+  resumeAccountDeletions,
+} from './account/account-lifecycle.js';
+export {
   acceptHostParticipation,
   withdrawHostParticipation,
 } from './hosting/host-participation.js';

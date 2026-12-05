@@ -148,7 +148,7 @@ service cloud.firestore {
           && profile.roles.size() >= 1
           && profile.roles.size() <= 2
           && profile.roles.hasOnly(['traveller', 'host'])
-          && profile.accountStatus in ['active', 'suspended', 'deleted']
+          && profile.accountStatus in ['active', 'suspended', 'deactivated', 'deletion_pending', 'deleted']
           && profile.verificationStatus in ['unverified', 'pending', 'verified']
           && (!('photoURL' in profile) ||
             (profile.photoURL is string && profile.photoURL.size() <= 2048))
@@ -771,6 +771,10 @@ service cloud.firestore {
     }
 
     match /auditLogs/{auditId} {
+      allow read, write: if false;
+    }
+
+    match /accountLifecycle/{uid} {
       allow read, write: if false;
     }
 

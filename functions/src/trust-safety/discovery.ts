@@ -128,7 +128,7 @@ export async function updateDiscoveryConsent(
       }
       return { enabled };
     }
-    if (!user.exists || user.data()?.['accountStatus'] === 'deleted') {
+    if (!user.exists || ['deleted', 'deletion_pending'].includes(user.data()?.['accountStatus'])) {
       throw new HttpsError('failed-precondition', 'This account cannot manage discovery consent.');
     }
     if (enabled) await assertEligible(transaction, db, uid, 'DISCOVERY');
@@ -207,7 +207,7 @@ export async function updateDiscoveryVisibility(
       transaction.get(settingsRef),
       transaction.get(restrictionRef),
     ]);
-    if (!user.exists || user.data()?.['accountStatus'] === 'deleted') {
+    if (!user.exists || ['deleted', 'deletion_pending'].includes(user.data()?.['accountStatus'])) {
       throw new HttpsError('failed-precondition', 'This account cannot manage discovery settings.');
     }
     const visibility = {

@@ -1294,6 +1294,27 @@ test('no client can change trusted account status', async () => {
   }
 });
 
+test('deactivated and deletion-pending owners cannot self-manage lifecycle state', async () => {
+  const uid = 'lifecycle-rule-owner';
+  const owner = authenticatedDb(uid, true);
+  await assertSucceeds(createAccount(owner, uid, 'lifecycle_owner'));
+  for (const accountStatus of ['deactivated', 'deletion_pending']) {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await updateDoc(doc(context.firestore(), `users/${uid}`), { accountStatus });
+    });
+    await assertSucceeds(getDoc(doc(owner, `users/${uid}`)));
+    await assertFails(updateDoc(doc(owner, `users/${uid}`), {
+      accountStatus: 'active', updatedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(doc(owner, `users/${uid}`), {
+      bio: 'Still editing', updatedAt: serverTimestamp(),
+    }));
+  }
+  await assertFails(getDoc(doc(owner, `accountLifecycle/${uid}`)));
+  await assertFails(setDoc(doc(owner, `accountLifecycle/${uid}`), { deletionStatus: 'complete' }));
+  await assertFails(deleteDoc(doc(owner, `users/${uid}`)));
+});
+
 // Listing tests
 function listing(hostUid, overrides = {}) {
   return {
