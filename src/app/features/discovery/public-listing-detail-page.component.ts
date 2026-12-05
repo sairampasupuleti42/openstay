@@ -2,6 +2,7 @@ import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angula
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { createAsyncGenerationTracker } from '../../core/hosting/host-traveler-workflow-logic';
 import { PublicListingDetails } from '../../core/models/listing.model';
 import { AuthService } from '../../core/auth/auth.service';
 import { HostingRequestService } from '../../core/services/hosting-request.service';
@@ -24,17 +25,20 @@ export class PublicListingDetailPageComponent implements OnInit {
   private readonly auth = inject(AuthService);
   private readonly requests = inject(HostingRequestService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly loadTracker = createAsyncGenerationTracker();
   readonly listing = signal<PublicListingDetails | null>(null);
   readonly isLoading = signal(true);
   readonly errorMessage = signal('');
   readonly isUnavailable = signal(false);
   readonly acceptedRequestId = signal<string | null>(null);
+  readonly pendingRequestId = signal<string | null>(null);
   readonly requestStatusLoading = signal(true);
   readonly requestStatusError = signal('');
   readonly heroImageFailed = signal(false);
   private listingId = '';
   private uid = '';
-  private stopWatching?: () => void;
+  private stopWatchingAccepted?: () => void;
+  private stopWatchingPending?: () => void;
 
   readonly heroImageUrl = computed(() =>
     getScenicImageForListing(this.listing()?.listingId ?? this.listingId),
@@ -53,19 +57,23 @@ export class PublicListingDetailPageComponent implements OnInit {
     });
     this.destroyRef.onDestroy(() => {
       subscription.unsubscribe();
-      this.stopWatching?.();
+      this.stopWatchingAccepted?.();
+      this.stopWatchingPending?.();
     });
     void this.loadListing();
   }
 
   watchRequestStatus(): void {
-    this.stopWatching?.();
-    this.stopWatching = undefined;
+    this.stopWatchingAccepted?.();
+    this.stopWatchingPending?.();
+    this.stopWatchingAccepted = undefined;
+    this.stopWatchingPending = undefined;
     this.acceptedRequestId.set(null);
+    this.pendingRequestId.set(null);
     this.requestStatusError.set('');
     this.requestStatusLoading.set(!!this.uid);
     if (!this.uid) return;
-    this.stopWatching = this.requests.watchAcceptedForListing(
+    this.stopWatchingAccepted = this.requests.watchAcceptedForListing(
       this.uid,
       this.listingId,
       (requestId) => {
@@ -77,24 +85,43 @@ export class PublicListingDetailPageComponent implements OnInit {
         this.requestStatusLoading.set(false);
       },
     );
+    if (typeof this.requests.watchPendingForListing === 'function') {
+      this.stopWatchingPending = this.requests.watchPendingForListing(
+        this.uid,
+        this.listingId,
+        (requestId) => {
+          this.pendingRequestId.set(requestId);
+        },
+        () => {
+          // Keep accepted lookup authoritative if secondary pending listener errors
+        },
+      );
+    }
   }
 
-  async loadListing(): Promise<void> {
+  async loadListing(forceRefresh = false): Promise<void> {
+    const token = this.loadTracker.next();
     this.isLoading.set(true);
     this.errorMessage.set('');
     this.isUnavailable.set(false);
     this.heroImageFailed.set(false);
     try {
-      const listing = await this.service.getPublicListingDetails(this.listingId);
+      const listing = forceRefresh
+        ? await this.service.getPublicListingDetails(this.listingId, true)
+        : await this.service.getPublicListingDetails(this.listingId);
+      if (!this.loadTracker.isLatest(token)) return;
       if (listing) this.listing.set(listing);
       else {
         this.listing.set(null);
         this.isUnavailable.set(true);
       }
     } catch (error) {
+      if (!this.loadTracker.isLatest(token)) return;
       this.errorMessage.set(this.service.getErrorMessage(error));
     } finally {
-      this.isLoading.set(false);
+      if (this.loadTracker.isLatest(token)) {
+        this.isLoading.set(false);
+      }
     }
   }
 

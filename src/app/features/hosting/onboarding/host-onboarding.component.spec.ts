@@ -18,6 +18,7 @@ describe('HostOnboardingComponent', () => {
   const acceptParticipation = vi.fn();
   const withdrawParticipation = vi.fn();
   const createProfile = vi.fn();
+  const updateOwnProfile = vi.fn();
   const getOwnProfile = vi.fn().mockResolvedValue(null);
   const getOwnConsentState = vi.fn().mockResolvedValue(null);
   const getErrorMessage = vi.fn((error: unknown) =>
@@ -31,6 +32,7 @@ describe('HostOnboardingComponent', () => {
     acceptParticipation.mockResolvedValue('a'.repeat(64));
     withdrawParticipation.mockResolvedValue('b'.repeat(64));
     createProfile.mockResolvedValue(undefined);
+    updateOwnProfile.mockResolvedValue(undefined);
     getErrorMessage.mockImplementation((error: unknown) =>
       error instanceof Error ? error.message : 'Something went wrong.',
     );
@@ -59,6 +61,7 @@ describe('HostOnboardingComponent', () => {
             acceptParticipation,
             withdrawParticipation,
             createProfile,
+            updateOwnProfile,
             getOwnProfile,
             getOwnConsentState,
           },
@@ -208,5 +211,86 @@ describe('HostOnboardingComponent', () => {
     expect(text).toContain('email addresses');
     expect(text).toContain('exact residential addresses');
     expect(text).toContain('other sensitive personal information');
+  });
+
+  it('pre-fills existing host profile fields, saves edits, and preserves errors on failure', async () => {
+    getOwnProfile.mockResolvedValue({
+      uid: 'auth-uid',
+      displayName: 'Mina',
+      introduction: 'Warm tea and local tips.',
+      languages: ['en', 'mi'],
+      visibility: 'private',
+    });
+    getOwnConsentState.mockResolvedValue({
+      consentState: 'accepted',
+      eventId: 'a'.repeat(64),
+      termsVersion: 'host-participation-v1',
+      termsDigest: '0cbe5ba16e71fe24803c9080c62e7f3eb413c8d3ae079289d51538d2a325a96b',
+    });
+
+    const fixture = TestBed.createComponent(HostOnboardingComponent);
+    fixture.detectChanges();
+    await fixture.componentInstance.ngOnInit();
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    expect(component.form.controls.displayName.value).toBe('Mina');
+    expect(component.form.controls.introduction.value).toBe('Warm tea and local tips.');
+    expect(component.form.controls.languages.value).toBe('en, mi');
+    expect(fixture.nativeElement.textContent).toContain('Private host profile');
+
+    updateOwnProfile.mockRejectedValueOnce(new Error('Update failed'));
+    component.form.controls.displayName.setValue('Mina Updated');
+    await component.saveProfileEdits();
+    fixture.detectChanges();
+    expect(component.profileErrorMessage()).toBe('Update failed');
+    expect(component.profileSuccessMessage()).toBe('');
+
+    updateOwnProfile.mockResolvedValueOnce(undefined);
+    component.form.controls.languages.setValue('en, ja');
+    await component.saveProfileEdits();
+    fixture.detectChanges();
+    expect(updateOwnProfile).toHaveBeenLastCalledWith({
+      displayName: 'Mina Updated',
+      introduction: 'Warm tea and local tips.',
+      languages: ['en', 'ja'],
+    });
+    expect(component.profileSuccessMessage()).toContain('saved');
+    expect(component.existingProfile()?.displayName).toBe('Mina Updated');
+  });
+
+  it('requires explicit confirmation to make a host profile public and blocks public visibility when withdrawn', async () => {
+    getOwnProfile.mockResolvedValue({
+      uid: 'auth-uid',
+      displayName: 'Mina',
+      introduction: 'Quiet neighborhood garden room.',
+      languages: ['en'],
+      visibility: 'private',
+    });
+    getOwnConsentState.mockResolvedValue({
+      consentState: 'accepted',
+      eventId: 'a'.repeat(64),
+      termsVersion: 'host-participation-v1',
+      termsDigest: '0cbe5ba16e71fe24803c9080c62e7f3eb413c8d3ae079289d51538d2a325a96b',
+    });
+
+    const fixture = TestBed.createComponent(HostOnboardingComponent);
+    fixture.detectChanges();
+    await fixture.componentInstance.ngOnInit();
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    component.requestPublicVisibility();
+    expect(component.confirmingPublicVisibility()).toBe(true);
+    await component.setVisibility('public');
+    fixture.detectChanges();
+
+    expect(updateOwnProfile).toHaveBeenCalledWith({ visibility: 'public' });
+    expect(component.existingProfile()?.visibility).toBe('public');
+    expect(fixture.nativeElement.textContent).toContain('Public host profile');
+
+    await component.withdrawConsent();
+    await component.setVisibility('public');
+    expect(component.profileErrorMessage()).toContain('Agree to the current host participation terms');
   });
 });

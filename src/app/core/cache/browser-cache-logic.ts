@@ -330,8 +330,12 @@ export function hostConsentCacheKey(uid: string): string {
   return `${CACHE_PREFIX}host-consent:${uid}`;
 }
 
+export function stayDetailCachePrefix(): string {
+  return `${CACHE_PREFIX}stay-detail:`;
+}
+
 export function stayDetailCacheKey(listingId: string): string {
-  return `${CACHE_PREFIX}stay-detail:${listingId}`;
+  return `${stayDetailCachePrefix()}${listingId}`;
 }
 
 export function stayOwnListingCacheKey(listingId: string): string {

@@ -6,6 +6,10 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import {
+  createAsyncGenerationTracker,
+  todayCalendarDate,
+} from '../../core/hosting/host-traveler-workflow-logic';
 import { PublicListingDetails } from '../../core/models/listing.model';
 import { HostingRequestService } from '../../core/services/hosting-request.service';
 import { ListingService } from '../../core/services/listing.service';
@@ -28,6 +32,8 @@ export class RequestFormPageComponent implements OnInit {
   private readonly listings = inject(ListingService);
   private readonly requests = inject(HostingRequestService);
   private readonly fb = inject(FormBuilder).nonNullable;
+  private readonly loadTracker = createAsyncGenerationTracker();
+  readonly minArrivalDate = todayCalendarDate();
   readonly listing = signal<PublicListingDetails | null>(null);
   readonly loading = signal(true);
   readonly submitting = signal(false);
@@ -89,17 +95,22 @@ export class RequestFormPageComponent implements OnInit {
   }
 
   async load(): Promise<void> {
+    const token = this.loadTracker.next();
     this.loading.set(true);
     this.error.set('');
     this.thumbnailFailed.set(false);
     try {
       const listing = await this.listings.getPublicListingDetails(this.listingId);
+      if (!this.loadTracker.isLatest(token)) return;
       this.listing.set(listing);
       if (!listing) this.error.set('This listing is no longer available.');
     } catch (error) {
+      if (!this.loadTracker.isLatest(token)) return;
       this.error.set(this.listings.getErrorMessage(error));
     } finally {
-      this.loading.set(false);
+      if (this.loadTracker.isLatest(token)) {
+        this.loading.set(false);
+      }
     }
   }
 
@@ -108,10 +119,15 @@ export class RequestFormPageComponent implements OnInit {
     if (this.submitting() || this.requestId() || !listing) return;
     this.form.markAllAsTouched();
     const values = this.form.getRawValue();
+    const today = todayCalendarDate();
     if (this.form.invalid || values.endDate <= values.startDate
       || !Number.isInteger(values.guestCount) || values.guestCount > listing.guestCapacity
       || !values.introductoryMessage.trim()) {
       this.error.set('Enter valid dates (checkout after arrival), a guest count within the capacity, and a message.');
+      return;
+    }
+    if (values.startDate < today) {
+      this.error.set('Choose an arrival date of today or later.');
       return;
     }
     this.error.set('');

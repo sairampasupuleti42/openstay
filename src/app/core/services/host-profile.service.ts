@@ -23,8 +23,10 @@ import {
 
 import { BrowserCacheService } from '../cache/browser-cache.service';
 import {
+  allStaySearchCachePrefix,
   hostConsentCacheKey,
   hostProfileCacheKey,
+  stayDetailCachePrefix,
 } from '../cache/browser-cache-logic';
 
 const LANGUAGE_CODE = /^[a-z]{2,3}(?:-[A-Z]{2})?$/;
@@ -143,6 +145,8 @@ export class HostProfileService {
     const uid = this.requireCurrentUid();
     this.cache.remove(hostConsentCacheKey(uid));
     this.cache.remove(hostProfileCacheKey(uid));
+    this.cache.removeByPrefix(stayDetailCachePrefix());
+    this.cache.removeByPrefix(allStaySearchCachePrefix());
     return result.data.eventId;
   }
 
@@ -195,6 +199,7 @@ export class HostProfileService {
         { merge: true },
       );
       this.cache.remove(hostProfileCacheKey(uid));
+      this.cache.removeByPrefix(stayDetailCachePrefix());
     } catch (error) {
       rethrowFirestoreError(this.auth, error, OperationType.UPDATE, `hostProfiles/${uid}`);
     }

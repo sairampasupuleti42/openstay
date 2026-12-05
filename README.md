@@ -48,8 +48,12 @@ that mutual confirmation.
 
 See [listing and request architecture](docs/listings-and-hosting-requests-architecture.md)
 for the implemented behavior, callable contracts, privacy boundaries, and
-limitations. Photo uploads and the authorized staff moderation, investigation,
-appeal, and report-resolution workflows remain unimplemented.
+limitations, and [M5.10 host–traveler experience integration](docs/m5.10-host-traveler-experience-integration.md)
+for host profile editing and visibility controls, listing lifecycle UI integration,
+authoritative dashboard summaries, unread notification indicators, cache bypass
+for request detail reloads, and stale-async concurrency protections. Photo uploads
+and the authorized staff moderation, investigation, appeal, and report-resolution
+workflows remain unimplemented.
 
 ### Prerequisites
 

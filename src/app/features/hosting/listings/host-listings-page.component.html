@@ -7,9 +7,13 @@
         Create and manage your hosting offers. You control when each listing is published.
       </p>
     </div>
-    <a class="primary-action" mat-flat-button routerLink="/hosting/listings/new">
-      Create a listing
-    </a>
+    <div class="header-links">
+      <a class="primary-action" mat-flat-button routerLink="/hosting/listings/new">
+        Create a listing
+      </a>
+      <a mat-stroked-button routerLink="/hosting">Host profile</a>
+      <a mat-stroked-button routerLink="/requests/incoming">Incoming requests</a>
+    </div>
   </header>
 
   @if (successMessage()) {
@@ -107,6 +111,9 @@
                 {{ actionLabel(listing, 'archive') }}
               </button>
             } @else if (listing.status === 'published') {
+              <a class="text-action" mat-button [routerLink]="['/listings', listing.listingId]">
+                View public stay
+              </a>
               <button
                 class="text-action"
                 mat-button

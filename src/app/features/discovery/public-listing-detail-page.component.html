@@ -157,7 +157,13 @@
                 <button mat-stroked-button type="button" (click)="watchRequestStatus()">Try again</button>
               } @else if (acceptedRequestId(); as requestId) {
                 <a class="primary-action" mat-flat-button [routerLink]="['/requests', requestId]">View accepted stay</a>
+                @if (pendingRequestId(); as pendingId) {
+                  <a class="secondary-action" mat-stroked-button [routerLink]="['/requests', pendingId]">View pending request</a>
+                }
                 <a class="secondary-action" mat-stroked-button [routerLink]="['/requests/new', stay.listingId]">Request another stay</a>
+              } @else if (pendingRequestId(); as pendingId) {
+                <a class="primary-action" mat-flat-button [routerLink]="['/requests', pendingId]">View pending request</a>
+                <a class="secondary-action" mat-stroked-button [routerLink]="['/requests/new', stay.listingId]">Request a stay</a>
               } @else {
                 <a class="primary-action" mat-flat-button [routerLink]="['/requests/new', stay.listingId]">Request a stay</a>
               }

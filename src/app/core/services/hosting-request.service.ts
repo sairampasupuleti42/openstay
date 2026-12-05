@@ -56,6 +56,36 @@ export class HostingRequestService {
     );
   }
 
+  watchPendingForListing(
+    uid: string,
+    listingId: string,
+    next: (requestId: string | null) => void,
+    error: (error: unknown) => void,
+  ): () => void {
+    const pending = query(
+      collection(this.firestore, 'hostingRequests'),
+      where('travellerUid', '==', uid),
+      where('listingId', '==', listingId),
+      where('status', '==', 'pending'),
+      limit(1),
+    );
+    return onSnapshot(
+      pending,
+      (snapshot) => next(snapshot.docs[0]?.id ?? null),
+      (snapshotError) => {
+        if (isFirestorePermissionError(snapshotError)) {
+          try {
+            handleFirestoreError(this.auth, snapshotError, OperationType.LIST, 'hostingRequests');
+          } catch (formattedError) {
+            error(formattedError);
+          }
+          return;
+        }
+        error(snapshotError);
+      },
+    );
+  }
+
   async create(input: HostingRequestInput): Promise<{ requestId: string }> {
     const { sdk, functions } = await this.getFunctions();
     return (await sdk.httpsCallable<HostingRequestInput, { requestId: string }>(functions, 'createHostingRequest')(input)).data;

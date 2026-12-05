@@ -68,11 +68,14 @@
           mat-button
           routerLink="/notifications"
           routerLinkActive="active"
-          [attr.aria-label]="'NAV.NOTIFICATIONS' | translate"
+          [attr.aria-label]="unreadNotificationCount() > 0 ? ('NAV.NOTIFICATIONS' | translate) + ' (' + unreadNotificationCount() + ' unread)' : ('NAV.NOTIFICATIONS' | translate)"
           [attr.title]="'NAV.NOTIFICATIONS' | translate"
           (click)="closeMobileNav()"
         >
           {{ 'NAV.NOTIFICATIONS' | translate }}
+          @if (unreadNotificationCount() > 0) {
+            <span class="nav-unread-badge" aria-hidden="true">{{ unreadNotificationCount() > 99 ? '99+' : unreadNotificationCount() }}</span>
+          }
         </a>
         <a
           mat-button

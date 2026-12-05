@@ -21,7 +21,10 @@
         <p>No available conversations on this page. Load older conversations to continue browsing.</p>
       </section>
     } @else {
-      <p class="state">No conversations yet. Messaging becomes available when a host accepts a request.</p>
+      <div class="state">
+        <p>No conversations yet. Messaging becomes available when a host accepts a request.</p>
+        <a mat-stroked-button routerLink="/requests/mine">View my requests and stays</a>
+      </div>
     }
   }
   @if (items().length > 0) {
@@ -49,10 +52,15 @@
       }
     </div>
   }
-  @if (cursor() && !loading() && !error()) {
+  @if (!error()) {
     <div class="actions">
-      <button mat-stroked-button type="button" [disabled]="loadingMore()" (click)="load(true)">
-        {{ loadingMore() ? 'Loading…' : 'Load older conversations' }}
+      @if (cursor() && !loading()) {
+        <button mat-stroked-button type="button" [disabled]="loadingMore()" (click)="load(true)">
+          {{ loadingMore() ? 'Loading…' : 'Load older conversations' }}
+        </button>
+      }
+      <button mat-stroked-button type="button" [disabled]="loading()" (click)="load(false)">
+        {{ loading() ? 'Refreshing…' : 'Refresh' }}
       </button>
     </div>
   }

@@ -3,11 +3,166 @@
     @if (isLoadingProfile()) {
       <p class="intro" role="status">{{ 'LOADING_PROFILE' | translate }}</p>
     } @else if (isComplete()) {
-      <p class="eyebrow">{{ 'ALL_SET' | translate }}</p>
+      @let evalState = profileEvaluation();
+      <div class="status-header">
+        <p class="eyebrow">{{ 'ALL_SET' | translate }}</p>
+        <span class="visibility-badge" [class.visibility-badge--public]="evalState.participationStatus === 'active_public'">
+          @switch (evalState.participationStatus) {
+            @case ('active_public') { {{ 'HOST_STATUS_ACTIVE_PUBLIC' | translate }} }
+            @case ('consent_withdrawn') { {{ 'HOST_STATUS_WITHDRAWN' | translate }} }
+            @case ('terms_outdated') { {{ 'HOST_STATUS_OUTDATED' | translate }} }
+            @default { {{ 'HOST_STATUS_ACTIVE_PRIVATE' | translate }} }
+          }
+        </span>
+      </div>
       <h1>{{ 'WELCOME' | translate }}</h1>
       <p class="intro" role="status">
         {{ 'PROFILE_CREATED' | translate }}
       </p>
+
+      @if (existingProfile(); as hostProfile) {
+        <section class="management-card" aria-labelledby="visibility-heading">
+          <h2 id="visibility-heading">{{ 'HOST_VISIBILITY_HEADING' | translate }}</h2>
+          <p class="visibility-copy">
+            {{ hostProfile.visibility === 'public'
+              ? ('HOST_VISIBILITY_PUBLIC_DESC' | translate)
+              : ('HOST_VISIBILITY_PRIVATE_DESC' | translate) }}
+          </p>
+          @if (isWithdrawn()) {
+            <p class="muted-note">{{ 'HOST_VISIBILITY_CONSENT_REQUIRED' | translate }}</p>
+          }
+          @if (confirmingPublicVisibility()) {
+            <div class="public-review-box" role="region" aria-label="Confirm public host profile">
+              <p>{{ 'CONFIRM_MAKE_PUBLIC' | translate }}</p>
+              <div class="inline-actions">
+                <button
+                  mat-flat-button
+                  class="submit-button"
+                  type="button"
+                  [disabled]="isUpdatingVisibility() || isWithdrawn()"
+                  (click)="setVisibility('public')"
+                >
+                  {{ isUpdatingVisibility() ? ('SAVING_CHANGES' | translate) : ('CONFIRM_PUBLIC_BUTTON' | translate) }}
+                </button>
+                <button
+                  mat-stroked-button
+                  type="button"
+                  [disabled]="isUpdatingVisibility()"
+                  (click)="cancelPublicVisibility()"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          } @else {
+            <div class="inline-actions">
+              @if (hostProfile.visibility === 'private') {
+                <button
+                  mat-stroked-button
+                  type="button"
+                  [disabled]="isUpdatingVisibility() || isWithdrawn()"
+                  (click)="requestPublicVisibility()"
+                >
+                  {{ 'MAKE_PROFILE_PUBLIC' | translate }}
+                </button>
+              } @else {
+                <button
+                  mat-stroked-button
+                  type="button"
+                  [disabled]="isUpdatingVisibility()"
+                  (click)="setVisibility('private')"
+                >
+                  {{ isUpdatingVisibility() ? ('SAVING_CHANGES' | translate) : ('MAKE_PROFILE_PRIVATE' | translate) }}
+                </button>
+              }
+            </div>
+          }
+        </section>
+
+        <section class="management-card" aria-labelledby="edit-profile-heading">
+          <h2 id="edit-profile-heading">{{ 'HOST_PROFILE_EDIT_HEADING' | translate }}</h2>
+          <p class="edit-intro">{{ 'HOST_PROFILE_EDIT_INTRO' | translate }}</p>
+          <form [formGroup]="form" (ngSubmit)="saveProfileEdits()" novalidate>
+            <mat-form-field appearance="outline">
+              <mat-label>{{ 'PUBLIC_HOST_NAME' | translate }}</mat-label>
+              <input
+                matInput
+                formControlName="displayName"
+                autocomplete="name"
+                maxlength="100"
+                required
+                aria-describedby="edit-display-name-error"
+              />
+              @if (form.controls.displayName.touched && form.controls.displayName.invalid) {
+                <mat-error id="edit-display-name-error">{{ 'PUBLIC_HOST_NAME_ERROR' | translate }}</mat-error>
+              }
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>{{ 'INTRODUCTION' | translate }}</mat-label>
+              <textarea
+                matInput
+                formControlName="introduction"
+                rows="4"
+                maxlength="500"
+                aria-describedby="edit-introduction-count edit-introduction-error"
+                [placeholder]="'INTRODUCTION_PLACEHOLDER' | translate"
+              ></textarea>
+              <mat-hint id="edit-introduction-count" align="end">
+                {{ form.controls.introduction.value.length }}/500
+              </mat-hint>
+              @if (form.controls.introduction.touched && form.controls.introduction.invalid) {
+                <mat-error id="edit-introduction-error">{{ 'INTRODUCTION_ERROR' | translate }}</mat-error>
+              }
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>{{ 'LANGUAGES_YOU_SPEAK' | translate }}</mat-label>
+              <input
+                matInput
+                formControlName="languages"
+                autocomplete="off"
+                aria-describedby="edit-languages-help edit-languages-error"
+                [placeholder]="'LANGUAGES_PLACEHOLDER' | translate"
+              />
+              <mat-hint id="edit-languages-help">{{ 'LANGUAGES_HELP' | translate }}</mat-hint>
+              @if (form.controls.languages.touched && form.controls.languages.invalid) {
+                <mat-error id="edit-languages-error">{{ 'LANGUAGES_ERROR' | translate }}</mat-error>
+              }
+            </mat-form-field>
+
+            <div class="preview-card" aria-labelledby="public-preview-heading">
+              <h3 id="public-preview-heading">{{ 'PUBLIC_PREVIEW_HEADING' | translate }}</h3>
+              <div class="preview-host-row">
+                <div class="preview-avatar" aria-hidden="true">
+                  {{ hostInitials(form.controls.displayName.value || hostProfile.displayName || '') }}
+                </div>
+                <div>
+                  <p class="preview-name">{{ form.controls.displayName.value.trim() || hostProfile.displayName || 'Openstay host' }}</p>
+                  @if (form.controls.introduction.value.trim()) {
+                    <p class="preview-bio">{{ form.controls.introduction.value.trim() }}</p>
+                  }
+                  @if (previewLanguages().length > 0) {
+                    <p class="preview-langs">Languages: {{ previewLanguages().join(', ') }}</p>
+                  }
+                </div>
+              </div>
+            </div>
+
+            @if (profileSuccessMessage()) {
+              <p class="success-message" role="status">{{ profileSuccessMessage() }}</p>
+            }
+            @if (profileErrorMessage()) {
+              <p class="form-error" role="alert">{{ profileErrorMessage() }}</p>
+            }
+
+            <button mat-flat-button class="submit-button" type="submit" [disabled]="isSavingProfile()">
+              {{ isSavingProfile() ? ('SAVING_CHANGES' | translate) : ('SAVE_PROFILE_CHANGES' | translate) }}
+            </button>
+          </form>
+        </section>
+      }
+
       @if (isWithdrawn()) {
         <section class="consent" aria-labelledby="resume-heading">
           <h2 id="resume-heading">{{ 'RESUME_HOSTING' | translate }}</h2>
@@ -44,12 +199,17 @@
       @if (errorMessage()) {
         <p class="form-error" role="alert">{{ errorMessage() }}</p>
       }
-      <a mat-stroked-button routerLink="/hosting/listings">
-        {{ 'MANAGE_LISTINGS' | translate }}
-      </a>
-      <a mat-flat-button class="submit-button" routerLink="/dashboard">
-        {{ 'BACK_TO_TRAVELLER' | translate }}
-      </a>
+      <div class="host-nav-actions">
+        <a mat-stroked-button routerLink="/hosting/listings">
+          {{ 'MANAGE_LISTINGS' | translate }}
+        </a>
+        <a mat-stroked-button routerLink="/requests/incoming">
+          {{ 'INCOMING_REQUESTS_LINK' | translate }}
+        </a>
+        <a mat-flat-button class="submit-button" routerLink="/dashboard">
+          {{ 'BACK_TO_TRAVELLER' | translate }}
+        </a>
+      </div>
     } @else {
       <p class="eyebrow">{{ 'DIFFERENT_WAY' | translate }}</p>
       <h1>{{ 'MAKE_ROOM' | translate }}</h1>

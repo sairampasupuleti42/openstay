@@ -188,6 +188,11 @@
           >
             {{ isSaving() ? 'Saving…' : 'Save draft' }}
           </button>
+          @if (listingId(); as currentListingId) {
+            <a class="secondary-action" mat-stroked-button [routerLink]="['/hosting/listings', currentListingId]">
+              Preview listing
+            </a>
+          }
           <a class="secondary-action" mat-stroked-button routerLink="/hosting/listings">
             Cancel
           </a>

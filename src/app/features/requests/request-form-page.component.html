@@ -42,7 +42,7 @@
             <div class="date-row">
               <mat-form-field appearance="outline">
                 <mat-label>Arrival</mat-label>
-                <input matInput type="date" formControlName="startDate" required />
+                <input matInput type="date" [min]="minArrivalDate" formControlName="startDate" required />
               </mat-form-field>
               <mat-form-field appearance="outline">
                 <mat-label>Checkout</mat-label>
@@ -107,6 +107,12 @@
                   <dt>Travellers</dt>
                   <dd class="tabular-nums">{{ guestCountSummary() }} (max {{ stay.guestCapacity }})</dd>
                 </div>
+                @if (stay.host?.displayName; as hostName) {
+                  <div>
+                    <dt>Host</dt>
+                    <dd>{{ hostName }}</dd>
+                  </div>
+                }
               </dl>
 
               <p class="summary-note">
