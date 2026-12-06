@@ -654,6 +654,43 @@ test('trust and safety records are client-immutable and expose only a reporter s
   }
 });
 
+test('support, audit, legal-hold and retention checkpoint records deny direct client access', async () => {
+  const caseId = 'a'.repeat(64);
+  const paths = [
+    `memberSupportRequests/${caseId}`,
+    `memberSupportRequests/${caseId}/notes/note`,
+    'retentionWorkerState/supportConflictDenials',
+    'auditLogs/support-denial',
+    `moderationCases/${caseId}`,
+    `moderationCases/${caseId}/legalHoldEvents/event`,
+  ];
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await Promise.all(paths.map((path) => setDoc(doc(db, path), { marker: 'private' })));
+    await setDoc(doc(db, 'staffRoles/rules-support'), { role: 'SUPPORT', status: 'active' });
+  });
+  const clients = [
+    testEnv.unauthenticatedContext().firestore(),
+    authenticatedDb('rules-member', true),
+    authenticatedDb('rules-support', true),
+  ];
+  for (const db of clients) {
+    for (const path of paths) {
+      await assertFails(getDoc(doc(db, path)));
+      await assertFails(setDoc(doc(db, path), { marker: 'forged' }));
+      await assertFails(updateDoc(doc(db, path), { marker: 'forged' }));
+      await assertFails(deleteDoc(doc(db, path)));
+    }
+    for (const path of [
+      'memberSupportRequests',
+      `memberSupportRequests/${caseId}/notes`,
+      'retentionWorkerState',
+      'auditLogs',
+      `moderationCases/${caseId}/legalHoldEvents`,
+    ]) await assertFails(getDocs(collection(db, path)));
+  }
+});
+
 test('private profiles are readable and writable only by their owner', async (t) => {
   const uid = 'private-profile-owner';
   const ownerDb = authenticatedDb(uid);

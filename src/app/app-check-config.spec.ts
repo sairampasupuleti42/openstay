@@ -1,15 +1,48 @@
-import { describe, expect, it } from 'vitest';
-import { assertAppCheckSiteKeyConfigured } from './app-check-config';
+import { describe, expect, it, vi } from 'vitest';
+import { assertAppCheckSiteKeyConfigured, initializeBrowserAppCheck } from './app-check-config';
+
+const validKey = 'aB3_-'.repeat(8);
 
 describe('assertAppCheckSiteKeyConfigured', () => {
-  it('rejects a missing site key when callable App Check enforcement is active', () => {
-    expect(() => assertAppCheckSiteKeyConfigured(false, '  ')).toThrow(
-      'Firebase App Check is required for callable Functions outside the emulator',
-    );
+  it('rejects missing, placeholder and structurally invalid keys outside the emulator', () => {
+    for (const key of ['', '  ', 'recaptcha-site-key', 'X'.repeat(40),
+      `your_${'a'.repeat(35)}`, `${validKey} `, `${validKey.slice(0, 39)}!`]) {
+      expect(() => assertAppCheckSiteKeyConfigured(false, key)).toThrow(
+        'Firebase App Check is required outside the emulator',
+      );
+    }
   });
 
-  it('allows configured site keys and emulator use without a site key', () => {
-    expect(() => assertAppCheckSiteKeyConfigured(false, 'recaptcha-site-key')).not.toThrow();
+  it('allows structurally valid keys and emulator use without a key', () => {
+    expect(() => assertAppCheckSiteKeyConfigured(false, validKey)).not.toThrow();
     expect(() => assertAppCheckSiteKeyConfigured(true, '')).not.toThrow();
+  });
+});
+
+describe('initializeBrowserAppCheck', () => {
+  it('initializes App Check before starting the Firestore connection check', () => {
+    const calls: string[] = [];
+    initializeBrowserAppCheck(true, false, validKey,
+      () => calls.push('app-check'), () => calls.push('firestore'));
+    expect(calls).toEqual(['app-check', 'firestore']);
+  });
+
+  it('does not start the connection check when validation or initialization fails', () => {
+    const check = vi.fn();
+    const initialize = vi.fn(() => { throw new Error('initialization failed'); });
+    expect(() => initializeBrowserAppCheck(true, false, '', initialize, check)).toThrow();
+    expect(initialize).not.toHaveBeenCalled();
+    expect(() => initializeBrowserAppCheck(true, false, validKey, initialize, check))
+      .toThrow('initialization failed');
+    expect(check).not.toHaveBeenCalled();
+  });
+
+  it('does not initialize App Check or probe Firestore on the server or in emulator mode', () => {
+    const initialize = vi.fn();
+    const check = vi.fn();
+    initializeBrowserAppCheck(false, false, '', initialize, check);
+    initializeBrowserAppCheck(true, true, '', initialize, check);
+    expect(initialize).not.toHaveBeenCalled();
+    expect(check).not.toHaveBeenCalled();
   });
 });

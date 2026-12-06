@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { Timestamp } from 'firebase-admin/firestore';
+import { FieldPath, Timestamp } from 'firebase-admin/firestore';
+import { warn as logWarning } from 'firebase-functions/logger';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
@@ -13,6 +14,25 @@ const retentionCallableOptions = {
 const idPattern = /^[a-f0-9]{64}$/;
 const idempotencyPattern = /^[A-Za-z0-9_-]{16,128}$/;
 const purgeLimit = 50;
+const conflictDenialActions = [
+  'support_case_view_denied',
+  'support_case_notes_view_denied',
+  'support_case_assignment_denied',
+  'support_case_status_denied',
+  'support_case_note_denied',
+] as const;
+type ConflictDenialAction = typeof conflictDenialActions[number];
+type ConflictDenialCursors = Record<ConflictDenialAction, string | null>;
+const auditRetentionSeconds = TRUST_SAFETY_POLICY.securityAuditRetentionDays * 86_400;
+
+function isConflictDenialCursors(data: FirebaseFirestore.DocumentData | undefined): data is ConflictDenialCursors {
+  return !!data && Object.keys(data).length === conflictDenialActions.length
+    && conflictDenialActions.every((key) => {
+      const value = data[key];
+      return value === null || (typeof value === 'string' && value.length > 0
+        && !value.includes('/') && Buffer.byteLength(value, 'utf8') <= 1500);
+    });
+}
 const retainedCollections = [
   'reports',
   'appeals',
@@ -212,7 +232,79 @@ export async function purgeExpiredRecords(
     }
     caseCursor = expiredCases.docs[expiredCases.docs.length - 1];
   }
+  deletedCount += (await purgeExpiredSupportConflictDenials(db)).deletedCount;
   return { deletedCount };
+}
+
+export async function purgeExpiredSupportConflictDenials(
+  db: FirebaseFirestore.Firestore,
+): Promise<{
+  deletedCount: number;
+  actions: { action: ConflictDenialAction; mayHaveMoreAfterCursor: boolean }[];
+}> {
+  const stateRef = db.doc('retentionWorkerState/supportConflictDenials');
+  let deletedCount = 0;
+  const actions: { action: ConflictDenialAction; mayHaveMoreAfterCursor: boolean }[] = [];
+  for (const action of conflictDenialActions) {
+    const result = await db.runTransaction(async (transaction) => {
+      const stateSnapshot = await transaction.get(stateRef);
+      const initialCursors: ConflictDenialCursors = {
+        support_case_view_denied: null,
+        support_case_notes_view_denied: null,
+        support_case_assignment_denied: null,
+        support_case_status_denied: null,
+        support_case_note_denied: null,
+      };
+      const data = stateSnapshot.data();
+      if (stateSnapshot.exists && !isConflictDenialCursors(data)) {
+        throw new Error('Support conflict-denial retention state requires attention.');
+      }
+      const cursors = isConflictDenialCursors(data) ? { ...data } : initialCursors;
+      let query = db.collection('auditLogs')
+        .where('action', '==', action)
+        .orderBy(FieldPath.documentId())
+        .limit(purgeLimit);
+      if (cursors[action] !== null) query = query.startAfter(cursors[action]);
+      const page = await transaction.get(query);
+      let deleted = 0;
+      let malformed = 0;
+      for (const document of page.docs) {
+        const record = document.data();
+        if (Object.keys(record).length !== 3 || record['action'] !== action
+            || record['outcome'] !== 'denied' || typeof record['actorUid'] !== 'string'
+            || !/^[^/]{1,128}$/.test(record['actorUid'])
+            || !(document.createTime instanceof Timestamp)
+            || !(document.readTime instanceof Timestamp)) {
+          malformed++;
+          continue;
+        }
+        const expirySeconds = document.createTime.seconds + auditRetentionSeconds;
+        if (expirySeconds < document.readTime.seconds
+            || (expirySeconds === document.readTime.seconds
+              && document.createTime.nanoseconds <= document.readTime.nanoseconds)) {
+          transaction.delete(document.ref);
+          deleted++;
+        }
+      }
+      const mayHaveMoreAfterCursor = page.size === purgeLimit;
+      cursors[action] = mayHaveMoreAfterCursor ? page.docs[page.size - 1].id : null;
+      transaction.set(stateRef, cursors);
+      return { deleted, malformed, mayHaveMoreAfterCursor };
+    });
+    deletedCount += result.deleted;
+    actions.push({ action, mayHaveMoreAfterCursor: result.mayHaveMoreAfterCursor });
+    if (result.malformed) {
+      logWarning('Support conflict-denial retention skipped malformed records.', {
+        action, count: result.malformed,
+      });
+    }
+    if (result.mayHaveMoreAfterCursor) {
+      logWarning('Support conflict-denial retention page is full; additional records may follow.', {
+        action,
+      });
+    }
+  }
+  return { deletedCount, actions };
 }
 
 async function purgeRetainedDocument(
@@ -223,6 +315,8 @@ async function purgeRetainedDocument(
   return db.runTransaction(async (transaction) => {
     const snapshot = await transaction.get(documentRef);
     const data = snapshot.data();
+    if (documentRef.parent.id === 'auditLogs'
+        && conflictDenialActions.some((action) => action === data?.['action'])) return false;
     if (!data || !(data['retentionAt'] instanceof Timestamp)
         || data['retentionAt'].toMillis() > now.toMillis()
         || (data['legalHold'] !== undefined && data['legalHold'] !== false)) return false;

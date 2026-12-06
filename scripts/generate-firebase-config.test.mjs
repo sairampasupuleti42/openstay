@@ -50,3 +50,19 @@ test('fails explicitly when required Firebase configuration is missing', (t) => 
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Missing Firebase configuration: APP_CHECK_SITE_KEY/);
 });
+
+test('does not include App Check debug configuration in generated client config', (t) => {
+  const dir = workspace(t);
+  const result = spawnSync(process.execPath, [script], {
+    cwd: dir,
+    env: { ...values, FIREBASE_APPCHECK_DEBUG_TOKEN: 'true', APP_CHECK_DEBUG_TOKEN: 'true' },
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const output = readFileSync(join(dir, 'src/environments/firebase-config.generated.ts'), 'utf8');
+  const config = JSON.parse(output.slice('export default '.length, -2));
+  assert.deepEqual(Object.keys(config).sort(), [
+    'apiKey', 'appId', 'authDomain', 'firestoreDatabaseId', 'measurementId',
+    'messagingSenderId', 'projectId', 'recaptchaSiteKey', 'storageBucket',
+  ].sort());
+});

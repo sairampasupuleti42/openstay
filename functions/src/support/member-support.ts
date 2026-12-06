@@ -122,16 +122,46 @@ function supportAudit(
   action: string,
   now: Timestamp,
   fields: SupportAuditFields = {},
+  minimal = false,
 ): void {
   const auditRef = db.doc(`auditLogs/${randomUUID()}`);
   transaction.create(auditRef, {
     ...fields,
-    auditId: auditRef.id,
     actorUid,
     action,
-    createdAt: now,
-    retentionAt: Timestamp.fromMillis(now.toMillis() + auditRetentionMs),
+    ...(minimal ? {} : {
+      auditId: auditRef.id,
+      createdAt: now,
+      retentionAt: Timestamp.fromMillis(now.toMillis() + auditRetentionMs),
+    }),
   });
+}
+
+function hasSupportConflict(uid: string, data: FirebaseFirestore.DocumentData): boolean {
+  return uid === data['memberUid'];
+}
+
+const conflictDenied = Symbol('support-conflict-denied');
+
+function denySupportConflict(
+  transaction: FirebaseFirestore.Transaction,
+  db: FirebaseFirestore.Firestore,
+  actorUid: string,
+  action: string,
+): typeof conflictDenied {
+  supportAudit(transaction, db, actorUid, action, Timestamp.now(), { outcome: 'denied' }, true);
+  return conflictDenied;
+}
+
+async function runSupportTransaction<T>(
+  db: FirebaseFirestore.Firestore,
+  work: (transaction: FirebaseFirestore.Transaction) => Promise<T | typeof conflictDenied>,
+): Promise<T> {
+  const result = await db.runTransaction(work);
+  if (result === conflictDenied) {
+    throw new HttpsError('permission-denied', 'This support operation is not permitted.');
+  }
+  return result;
 }
 
 function timestampString(value: unknown): string | null {
@@ -289,15 +319,23 @@ export async function listStaffCases(
     }
     if (typeof cursor === 'string') {
       const cursorSnapshot = await transaction.get(supportCaseRef(db, cursor));
-      if (!cursorSnapshot.exists || !(cursorSnapshot.data()?.['updatedAt'] instanceof Timestamp)) {
+      const cursorData = cursorSnapshot.data();
+      if (!cursorData || hasSupportConflict(actorUid, cursorData)
+          || !(cursorData['updatedAt'] instanceof Timestamp)) {
         throw new HttpsError('invalid-argument', 'The support case cursor is invalid.');
       }
       query = query.startAfter(cursorSnapshot);
     }
-    const snapshot = await transaction.get(query);
-    const docs = snapshot.docs.slice(0, pageSize);
+    const visible: FirebaseFirestore.QueryDocumentSnapshot[] = [];
+    while (visible.length <= pageSize) {
+      const snapshot = await transaction.get(query);
+      visible.push(...snapshot.docs.filter((doc) => !hasSupportConflict(actorUid, doc.data())));
+      if (snapshot.size <= pageSize || visible.length > pageSize) break;
+      query = query.startAfter(snapshot.docs[snapshot.docs.length - 1]);
+    }
+    const docs = visible.slice(0, pageSize);
     const items = docs.map((doc) => staffCaseSummary(doc.id, doc.data()));
-    const nextCursor = snapshot.size > pageSize ? docs[docs.length - 1]?.id ?? null : null;
+    const nextCursor = visible.length > pageSize ? docs[docs.length - 1]?.id ?? null : null;
     const now = Timestamp.now();
     supportAudit(transaction, db, actorUid, 'support_cases_listed', now, {
       statusFilter: typeof filterStatus === 'string' ? filterStatus : null,
@@ -318,7 +356,7 @@ export async function getStaffCase(
   if (typeof caseId !== 'string' || !idPattern.test(caseId)) {
     throw new HttpsError('invalid-argument', 'The support case ID is invalid.');
   }
-  return db.runTransaction(async (transaction) => {
+  return runSupportTransaction(db, async (transaction) => {
     const caseRef = supportCaseRef(db, caseId);
     const [caseSnapshot] = await Promise.all([
       transaction.get(caseRef),
@@ -326,6 +364,9 @@ export async function getStaffCase(
     ]);
     const data = caseSnapshot.data();
     if (!data) throw new HttpsError('not-found', 'This support case could not be found.');
+    if (hasSupportConflict(actorUid, data)) {
+      return denySupportConflict(transaction, db, actorUid, 'support_case_view_denied');
+    }
     if (typeof data['message'] !== 'string'
         || (data['status'] === 'closed'
           && (!(data['closedAt'] instanceof Timestamp)
@@ -366,11 +407,15 @@ export async function listStaffCaseNotes(
       || (cursor !== null && (typeof cursor !== 'string' || !noteCursorPattern.test(cursor)))) {
     throw new HttpsError('invalid-argument', 'The support case note cursor is invalid.');
   }
-  return db.runTransaction(async (transaction) => {
+  return runSupportTransaction(db, async (transaction) => {
     const caseRef = supportCaseRef(db, caseId);
     const caseSnapshot = await transaction.get(caseRef);
     await requireSupportPermission(transaction, db, actorUid, 'support.case.read');
-    if (!caseSnapshot.exists) throw new HttpsError('not-found', 'This support case could not be found.');
+    const data = caseSnapshot.data();
+    if (!data) throw new HttpsError('not-found', 'This support case could not be found.');
+    if (hasSupportConflict(actorUid, data)) {
+      return denySupportConflict(transaction, db, actorUid, 'support_case_notes_view_denied');
+    }
     let query: FirebaseFirestore.Query = caseRef.collection('notes')
       .orderBy('createdAt', 'desc')
       .orderBy(FieldPath.documentId(), 'desc')
@@ -407,20 +452,24 @@ export async function setCaseAssignment(
       || !requiredText(reason, 500)) {
     throw new HttpsError('invalid-argument', 'The support assignment is invalid.');
   }
-  return db.runTransaction(async (transaction) => {
+  return runSupportTransaction(db, async (transaction) => {
     const caseRef = supportCaseRef(db, caseId);
     const caseSnapshot = await transaction.get(caseRef);
     await requireSupportPermission(transaction, db, actorUid, 'support.case.assign');
-    if (!caseSnapshot.exists) throw new HttpsError('not-found', 'This support case could not be found.');
-    staffCaseSummary(caseId, caseSnapshot.data() ?? {});
-    if (caseSnapshot.data()?.['status'] === 'closed') {
+    const data = caseSnapshot.data();
+    if (!data) throw new HttpsError('not-found', 'This support case could not be found.');
+    if (hasSupportConflict(actorUid, data)
+        || (typeof assigneeUid === 'string' && hasSupportConflict(assigneeUid, data))) {
+      return denySupportConflict(transaction, db, actorUid, 'support_case_assignment_denied');
+    }
+    staffCaseSummary(caseId, data);
+    if (data['status'] === 'closed') {
       throw new HttpsError('failed-precondition', 'A closed support case cannot be reassigned.');
     }
     if (typeof assigneeUid === 'string') {
       await requireSupportPermission(transaction, db, assigneeUid, 'support.case.read');
     }
-    const previousAssignee = typeof caseSnapshot.data()?.['assignedTo'] === 'string'
-      ? caseSnapshot.data()?.['assignedTo'] as string : null;
+    const previousAssignee = typeof data['assignedTo'] === 'string' ? data['assignedTo'] : null;
     if (previousAssignee === assigneeUid) {
       return { caseId, assignedTo: previousAssignee, changed: false };
     }
@@ -464,7 +513,7 @@ export async function transitionCaseStatus(
   if (!transitions[expectedStatus]?.includes(nextStatus)) {
     throw new HttpsError('failed-precondition', 'This support status transition is not permitted.');
   }
-  return db.runTransaction(async (transaction) => {
+  return runSupportTransaction(db, async (transaction) => {
     const caseRef = supportCaseRef(db, caseId);
     const [caseSnapshot] = await Promise.all([
       transaction.get(caseRef),
@@ -472,6 +521,9 @@ export async function transitionCaseStatus(
     ]);
     const data = caseSnapshot.data();
     if (!data) throw new HttpsError('not-found', 'This support case could not be found.');
+    if (hasSupportConflict(actorUid, data)) {
+      return denySupportConflict(transaction, db, actorUid, 'support_case_status_denied');
+    }
     staffCaseSummary(caseId, data);
     if (data['status'] !== expectedStatus) {
       throw new HttpsError('failed-precondition', 'The support case changed; refresh and try again.');
@@ -515,7 +567,7 @@ export async function addStaffCaseNote(
   }
   const note = normalizeSupportMessage(rawNote);
   const noteId = digest(`support-case-note\0${actorUid}\0${caseId}\0${idempotencyKey}`);
-  return db.runTransaction(async (transaction) => {
+  return runSupportTransaction(db, async (transaction) => {
     const caseRef = supportCaseRef(db, caseId);
     const noteRef = caseRef.collection('notes').doc(noteId);
     const [caseSnapshot, existingNote] = await Promise.all([
@@ -525,6 +577,9 @@ export async function addStaffCaseNote(
     ]);
     const data = caseSnapshot.data();
     if (!data) throw new HttpsError('not-found', 'This support case could not be found.');
+    if (hasSupportConflict(actorUid, data)) {
+      return denySupportConflict(transaction, db, actorUid, 'support_case_note_denied');
+    }
     staffCaseSummary(caseId, data);
     if (existingNote.exists) {
       const saved = existingNote.data();
@@ -555,10 +610,11 @@ export async function addStaffCaseNote(
 }
 
 async function countSupportCases(
+  transaction: FirebaseFirestore.Transaction,
   db: FirebaseFirestore.Firestore,
   filter: (query: FirebaseFirestore.Query) => FirebaseFirestore.Query,
 ): Promise<number> {
-  const snapshot = await filter(db.collection('memberSupportRequests')).count().get();
+  const snapshot = await transaction.get(filter(db.collection('memberSupportRequests')).count());
   return snapshot.data().count;
 }
 
@@ -568,39 +624,50 @@ export async function readSupportCaseMetrics(
 ) {
   const actorUid = supportCaller(request);
   inputObject(request.data, []);
-  await db.runTransaction(async (transaction) => {
+  return db.runTransaction(async (transaction) => {
     await requireSupportPermission(transaction, db, actorUid, 'support.case.metrics');
-  });
-  const [waitCount, ...counts] = await Promise.all([
-    countSupportCases(db, (query) => query.where('status', '==', 'waiting_for_member')),
-    ...aggregateStatuses.map((caseStatus) =>
-      countSupportCases(db, (query) => query.where('status', '==', caseStatus))),
-  ]);
-  const statusCounts = Object.fromEntries(
-    aggregateStatuses.map((caseStatus, index) => [caseStatus, counts[index]]),
-  ) as Record<typeof aggregateStatuses[number], number>;
-  const assignedCounts = await Promise.all(openStatuses.map((caseStatus) =>
-    countSupportCases(db, (query) => query
-      .where('status', '==', caseStatus)
-      .where('assignedTo', '>', ''))));
-  const assigned = assignedCounts.reduce((total, count) => total + count, 0);
-  const openCases = openStatuses.reduce((total, caseStatus) => total + statusCounts[caseStatus], 0);
-  const unassigned = openCases - assigned;
-  const available = waitCount === 0
-    && Object.values(statusCounts).every((count) => count >= aggregateMinimum)
-    && assigned >= aggregateMinimum
-    && unassigned >= aggregateMinimum;
-  const now = Timestamp.now();
-  await db.runTransaction(async (transaction) => {
-    supportAudit(transaction, db, actorUid, 'support_case_metrics_viewed', now, {
+    const [waitCount, ...counts] = await Promise.all([
+      countSupportCases(transaction, db, (query) => query.where('status', '==', 'waiting_for_member')),
+      ...aggregateStatuses.map((caseStatus) =>
+        countSupportCases(transaction, db, (query) => query.where('status', '==', caseStatus))),
+    ]);
+    const statusCounts = Object.fromEntries(
+      aggregateStatuses.map((caseStatus, index) => [caseStatus, counts[index]]),
+    ) as Record<typeof aggregateStatuses[number], number>;
+    const assignedCounts = await Promise.all(openStatuses.map((caseStatus) =>
+      countSupportCases(transaction, db, (query) => query
+        .where('status', '==', caseStatus)
+        .where('assignedTo', '>', ''))));
+    const ownCases = await transaction.get(db.collection('memberSupportRequests')
+      .where('memberUid', '==', actorUid));
+    let ownWaitCount = 0;
+    let ownAssigned = 0;
+    for (const doc of ownCases.docs) {
+      const data = doc.data();
+      if (!hasSupportConflict(actorUid, data)) continue;
+      const caseStatus = data['status'];
+      if (caseStatus === 'waiting_for_member') ownWaitCount++;
+      const aggregateStatus = aggregateStatuses.find((item) => item === caseStatus);
+      if (aggregateStatus) statusCounts[aggregateStatus]--;
+      if (openStatuses.some((item) => item === caseStatus)
+          && typeof data['assignedTo'] === 'string' && data['assignedTo'] > '') ownAssigned++;
+    }
+    const assigned = assignedCounts.reduce((total, count) => total + count, 0) - ownAssigned;
+    const openCases = openStatuses.reduce((total, caseStatus) => total + statusCounts[caseStatus], 0);
+    const unassigned = openCases - assigned;
+    const available = waitCount - ownWaitCount === 0
+      && Object.values(statusCounts).every((count) => count >= aggregateMinimum)
+      && assigned >= aggregateMinimum
+      && unassigned >= aggregateMinimum;
+    supportAudit(transaction, db, actorUid, 'support_case_metrics_viewed', Timestamp.now(), {
       outcome: available ? 'success' : 'suppressed',
     });
+    if (!available) return { available: false as const };
+    return {
+      available: true as const,
+      openCases,
+      statusDistribution: statusCounts,
+      workload: { assigned, unassigned },
+    };
   });
-  if (!available) return { available: false as const };
-  return {
-    available: true as const,
-    openCases,
-    statusDistribution: statusCounts,
-    workload: { assigned, unassigned },
-  };
 }

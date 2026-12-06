@@ -155,6 +155,7 @@ test('arrival eligibility uses the server UTC date', async () => {
     endDate: tomorrow,
   })), db);
   assert.ok(result.requestId);
+  await transitionRequest(call(host, { requestId: result.requestId, action: 'accept' }), db);
 
   const dayAfter = new Date(Date.parse(`${tomorrow}T00:00:00.000Z`) + 86_400_000)
     .toISOString().slice(0, 10);
@@ -162,17 +163,12 @@ test('arrival eligibility uses the server UTC date', async () => {
     startDate: tomorrow,
     endDate: dayAfter,
   })), db);
-  const originalNow = Date.now;
-  Date.now = () => Date.parse(`${dayAfter}T00:00:00.000Z`);
-  try {
-    await assert.rejects(
-      transitionRequest(call(host, { requestId: future.requestId, action: 'accept' }), db),
-      (error) => error.code === 'failed-precondition'
-        && /arrival date has passed/i.test(error.message),
-    );
-  } finally {
-    Date.now = originalNow;
-  }
+  await db.doc(`hostingRequests/${future.requestId}`).update({ startDate: yesterday, endDate: utcToday });
+  await assert.rejects(
+    transitionRequest(call(host, { requestId: future.requestId, action: 'accept' }), db),
+    (error) => error.code === 'failed-precondition'
+      && /arrival date has passed/i.test(error.message),
+  );
   assert.equal((await db.doc(`hostingRequests/${future.requestId}`).get()).data().status, 'pending');
 });
 

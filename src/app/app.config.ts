@@ -21,10 +21,9 @@ import {
   getFirestore,
 } from '@angular/fire/firestore';
 import { provideStorage, connectStorageEmulator, getStorage } from '@angular/fire/storage';
-import { AppCheck, provideAppCheck } from '@angular/fire/app-check';
 import { initializeApp } from 'firebase/app';
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
-import { assertAppCheckSiteKeyConfigured } from './app-check-config';
+import { initializeBrowserAppCheck } from './app-check-config';
 import { environment } from '../environments/environment';
 import { HttpBackend, provideHttpClient } from '@angular/common/http';
 import { provideTranslateLoader, provideTranslateService } from '@ngx-translate/core';
@@ -100,28 +99,19 @@ export const appConfig: ApplicationConfig = {
       return storage;
     }),
     provideEnvironmentInitializer(() => {
-      if (!isPlatformBrowser(inject(PLATFORM_ID)) || environment.useEmulators) {
-        return;
-      }
-      assertAppCheckSiteKeyConfigured(
+      initializeBrowserAppCheck(
+        isPlatformBrowser(inject(PLATFORM_ID)),
         environment.useEmulators,
         environment.appCheckSiteKey,
+        () => {
+          initializeAppCheck(inject(FirebaseApp), {
+            provider: new ReCaptchaEnterpriseProvider(environment.appCheckSiteKey),
+            isTokenAutoRefreshEnabled: true,
+          });
+        },
+        () => { void testConnection(inject(Firestore)); },
       );
-      void testConnection(inject(Firestore));
     }),
-    ...(environment.useEmulators || !environment.appCheckSiteKey.trim()
-      ? []
-      : [
-          provideAppCheck(() =>
-            initializeAppCheck(inject(FirebaseApp), {
-              provider: new ReCaptchaEnterpriseProvider(environment.appCheckSiteKey),
-              isTokenAutoRefreshEnabled: true,
-            }),
-          ),
-          provideEnvironmentInitializer(() => {
-            inject(AppCheck);
-          }),
-        ]),
     provideServiceWorker('ngsw-worker.js', {
       enabled: !isDevMode(),
       registrationStrategy: 'registerWhenStable:5000',

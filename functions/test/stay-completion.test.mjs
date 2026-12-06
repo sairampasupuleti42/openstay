@@ -259,7 +259,10 @@ test('confirmation races serialize correctly with dispute and cancellation in bo
 test('confirmation requires checkout, verified authentication and a real participant', async () => {
   const today = new Date().toISOString().slice(0, 10);
   const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  const stay = await acceptedStay('eligibility', { startDate: yesterday, endDate: today });
+  const tomorrow = new Date(Date.parse(`${today}T00:00:00.000Z`) + 86_400_000)
+    .toISOString().slice(0, 10);
+  const stay = await acceptedStay('eligibility', { startDate: today, endDate: tomorrow });
+  await db.doc(`hostingRequests/${stay.requestId}`).update({ startDate: yesterday, endDate: today });
   await assert.rejects(initiateCompletion(call(stay.hostUid, { requestId: stay.requestId }), db), {
     code: 'failed-precondition',
   });
@@ -277,7 +280,10 @@ test('confirmation requires checkout, verified authentication and a real partici
     completionStatus: 'completed',
   }), db), { code: 'invalid-argument' });
 
-  const oldStay = await acceptedStay('checkout-passed');
+  const oldStay = await acceptedStay('checkout-passed', { startDate: today, endDate: tomorrow });
+  await db.doc(`hostingRequests/${oldStay.requestId}`).update({
+    startDate: '2000-01-01', endDate: '2000-01-05',
+  });
   const state = await initiateCompletion(call(oldStay.travellerUid, {
     requestId: oldStay.requestId,
   }), db);
