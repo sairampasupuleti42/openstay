@@ -1,6 +1,6 @@
 {
   "name": "Openstay (AI Studio & GitHub Codespaces)",
-  "image": "mcr.microsoft.com/devcontainers/javascript-node:22-bookworm",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:24-bookworm",
   "features": {
     "ghcr.io/devcontainers/features/java:1": {
       "version": "21"

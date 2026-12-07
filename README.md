@@ -57,11 +57,17 @@ workflows remain unimplemented.
 
 ### Prerequisites
 
-- Node.js 24.22.2 (verified with Angular 22; the Functions deploy runtime is Node 22)
+- Node.js 24.x (Angular workspace requirement: `^24.15.0`; Functions deploy runtime is Node 22)
 - npm 11.6 or later (npm 11.19.1 verified)
 - Java 21 or later for Firebase emulators (Java 25 verified)
 
-### Run locally
+### Run in GitHub Codespaces, Google AI Studio, or locally
+
+The GitHub Codespaces dev container and Google AI Studio `.idx` workspace both
+provide Node.js 24 and Java 21. Codespaces forwards the Angular and Firebase
+emulator ports; AI Studio starts the Angular preview using its assigned
+`PORT`. Both workspaces start the app with `npm run dev` (binds to
+`0.0.0.0`).
 
 ```bash
 npm install
@@ -69,16 +75,23 @@ npm --prefix functions install
 cp .env.example .env
 ```
 
-Fill `.env` with the Firebase web app configuration, Firestore database ID,
-and reCAPTCHA Enterprise site key. `FIREBASE_MEASUREMENT_ID` is optional.
+Set the required Firebase web app configuration, Firestore database ID, and
+reCAPTCHA Enterprise site key in `.env` or the workspace environment.
+`FIREBASE_MEASUREMENT_ID` and `GEMINI_API_KEY` are optional for the client;
+the Gemini server feature requires `GEMINI_API_KEY`. In Google AI Studio,
+configure environment values using **Settings > Secrets**; in Codespaces, use
+Codespaces secrets or an ignored local `.env` file. Never commit `.env` or
+service-account credentials.
+
 The npm build, test, typecheck, and serve commands generate an ignored Angular
 configuration file from `.env` or process environment variables; environment
 variables take precedence. Missing required values fail the command.
 
-In one terminal, run the Angular development server:
+In one terminal, run the Angular development server (Codespaces forwards port
+3000; Google AI Studio supplies its preview port):
 
 ```bash
-npm start
+npm run dev
 ```
 
 In another terminal, build the local Hosting and Functions artifacts and start
