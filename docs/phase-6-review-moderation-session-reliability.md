@@ -48,3 +48,65 @@ Functions moderation, retention, export, and Firestore Rules integration tests r
 Implementation source changes are in Angular auth/error handling, trust-safety and export services, review reporting/moderation/appeals/retention Functions, hosting request projections, and Functions exports. Focused tests cover session refresh and expiry, error mapping, review reporting/moderation, appeals, retention, export privacy, and review-report UI. The generated `functions/lib` files were produced by the Functions build and were not manually edited.
 
 The worktree also contains pre-existing dashboard-accuracy changes. Those changes were preserved and are not attributed to this implementation.
+
+## Review legal-hold and retention correction
+
+The review-case legal-hold validation mistakenly rejected cases containing the
+expected author and subject in `conflictUids`. The hold operation now uses the
+same review-case validation and actor-conflict check as case access. An active,
+unrestricted, independently authorized Super Admin remains required; community
+moderators do not gain legal-hold authority. Hold updates, operation keys,
+events, and audits remain transactional and idempotent.
+
+Review-case retention is based on the fixed 180-day deadline from `closedAt`,
+not the generic 730-day appeal policy. For an open review case, a decided
+appeal and its action, operation, and audit records have no deletion deadline
+until closure; closure assigns the review deadline. A decision after closure
+uses the original closure deadline, even when the appeal is decided after it.
+Open cases, unresolved appeals, and active holds continue to block cleanup.
+Review-specific hold operations and events created after closure use the same
+deadline. Generic community appeal and support retention are unchanged.
+
+After the deadline and only when those protections no longer apply, the worker
+may delete a hidden review, reports, case details, appeal submissions, and
+associated operational records. Published reviews without a moderation case
+are not purged. Before deleting review decisions, resolved appeals, and
+case/hold audit events, the worker transactionally retains a minimal audit
+record with decision or outcome and actor/timestamp identifiers, but no
+free-text reasons, evidence, reporter identity, or staff notes. These
+deterministically keyed records use `reviewCaseId` and the existing security
+audit retention of 365 days from their creation; they do not prevent case
+cleanup. The existing review-deletion audit remains non-expiring. Whether
+decision and appeal summaries need preservation beyond the existing audit
+retention remains a separate audit-policy question.
+
+The 30-day appeal deadline remains **inclusive**: submission and member-facing
+eligibility allow the exact deadline instant and reject the next millisecond.
+Both use the notification timestamp, falling back to decision creation time.
+
+This correction does not migrate previously decided review appeals whose case
+or related records already have an extended retention timestamp. Those records
+may remain beyond 180 days unless separately assessed and remediated through
+an authorized, bounded data operation; no production data was accessed here.
+
+Focused correction verification:
+
+- `npx vitest run functions/test/review-retention.spec.ts` — 8 tests passed
+  using an in-memory Firestore double, covering review hide/restore, hold
+  authorization and replay, review/community retention, cleanup protections,
+  audit preservation, and the appeal boundary.
+- `npm --prefix functions run build -- --outDir <session-directory>` — passed;
+  output was generated outside the repository.
+- Focused test TypeScript check, integration-test syntax checks, Rules parity,
+  and `git diff --check` — passed.
+- The new and existing emulator-backed cases in
+  `functions/test/trust-safety-retention.test.mjs`,
+  `functions/test/trust-safety-appeals.test.mjs`, and
+  `functions/test/trust-safety-reports.test.mjs` were not executed.
+  Firestore transaction concurrency, Rules, scheduled cleanup and actual
+  emulator/runtime behavior remain unverified and require separate approval
+  before emulator execution.
+
+The client-enforced session deadline remains a documented limitation requiring
+separate design and authorization. M5.20 remains **NO-GO**; these checks do not
+establish release readiness.

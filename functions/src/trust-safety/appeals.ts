@@ -11,6 +11,7 @@ import {
 import { enforceAppCheck } from '../app-check.js';
 import { getTargetFirestore } from '../firestore-db.js';
 import { queueModerationNotification } from './community-moderation.js';
+import { reviewRetentionDeadline } from './review-moderation.js';
 import {
   assertStaffPermission,
   RESTRICTION_SCOPES,
@@ -745,9 +746,19 @@ export async function decideAppeal(
     }
 
     const actionRecordId = operationId;
-    const retentionAt = Timestamp.fromMillis(
+    const closedAt = caseData['closedAt'];
+    if (isReviewDecision && (caseData['targetType'] !== 'stayReview'
+        || caseData['status'] === 'closed' && !(closedAt instanceof Timestamp))) {
+      throw new HttpsError('failed-precondition', 'The review case requires attention.');
+    }
+    const genericRetentionAt = Timestamp.fromMillis(
       now.toMillis() + TRUST_SAFETY_POLICY.appealRetentionDaysAfterDecision * 86_400_000,
     );
+    const retentionAt = isReviewDecision
+      ? caseData['status'] === 'closed' && closedAt instanceof Timestamp
+        ? reviewRetentionDeadline(closedAt)
+        : null
+      : genericRetentionAt;
     let replacementRestrictionId: string | null = null;
     if (originalRestriction) {
       transaction.update(originalRestriction.ref, {
@@ -861,15 +872,17 @@ export async function decideAppeal(
       );
     const permanentRestrictionUpheld = outcome === 'upheld'
       && action['level'] === 5 && action['restrictionEndsAt'] === null;
-    const originalRetentionAt = permanentRestrictionUpheld
+    const originalRetentionAt = isReviewDecision
+      ? retentionAt
+      : permanentRestrictionUpheld
       ? null
       : latestTimestamp(
         action['retentionAt'] instanceof Timestamp ? action['retentionAt'] : null,
-        retentionAt,
+        genericRetentionAt,
       );
-    const caseRetentionAt = latestTimestamp(
+    const caseRetentionAt = isReviewDecision ? retentionAt : latestTimestamp(
       caseData['retentionAt'] instanceof Timestamp ? caseData['retentionAt'] : null,
-      retentionAt,
+      genericRetentionAt,
     );
     transaction.update(appealRef, {
       status: 'decided',

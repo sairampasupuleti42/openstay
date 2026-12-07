@@ -116,7 +116,7 @@ function reporterUidSet(data: FirebaseFirestore.DocumentData | undefined): strin
     : [];
 }
 
-function caseAccessDenied(
+export function caseAccessDenied(
   caseData: FirebaseFirestore.DocumentData,
   uid: string,
 ): boolean {
@@ -889,7 +889,8 @@ export async function updateCase(
         );
       }
       for (const action of reviewActions.docs) {
-        if (['stay_review_hidden', 'stay_review_restored'].includes(String(action.data()['action']))) {
+        if (['stay_review_hidden', 'stay_review_restored', 'appeal_decided']
+          .includes(String(action.data()['action']))) {
           transaction.update(action.ref, { retentionAt });
         }
       }

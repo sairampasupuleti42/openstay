@@ -6,6 +6,8 @@ import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https
 import { enforceAppCheck } from '../app-check.js';
 import { getTargetFirestore } from '../firestore-db.js';
 import { assertStaffPermission, TRUST_SAFETY_POLICY } from './policy.js';
+import { caseAccessDenied } from './reports.js';
+import { reviewRetentionDeadline } from './review-moderation.js';
 
 const retentionCallableOptions = {
   region: 'us-central1',
@@ -128,18 +130,9 @@ export async function updateCaseLegalHold(
     const caseData = caseSnapshot.data();
     if (!caseData) throw new HttpsError('not-found', 'This case could not be found.');
     const conflicts = caseData['conflictUids'];
-    const caseReporters = caseData['reporterUids'];
-    const invalidReviewConflicts = caseData['targetType'] === 'stayReview'
-      && (!Array.isArray(conflicts)
-        || !conflicts.every((value) => typeof value === 'string')
-        || conflicts.includes(caseData['reviewAuthorUid'])
-        || conflicts.includes(caseData['reviewSubjectUid'])
-        || !Array.isArray(caseReporters)
-        || !caseReporters.every((value) =>
-          typeof value === 'string' && conflicts.includes(value)));
     if (caseData['targetUid'] === actorUid || reporterUids(caseData).includes(actorUid)
         || Array.isArray(conflicts) && conflicts.includes(actorUid)
-        || invalidReviewConflicts
+        || caseData['targetType'] === 'stayReview' && caseAccessDenied(caseData, actorUid)
         || conflicts !== undefined && (!Array.isArray(conflicts)
           || !conflicts.every((value) => typeof value === 'string'))) {
       throw new HttpsError('permission-denied', 'An independent administrator is required.');
@@ -156,9 +149,18 @@ export async function updateCaseLegalHold(
       return { caseId, held };
     }
     const now = Timestamp.now();
-    const retentionAt = Timestamp.fromMillis(
-      now.toMillis() + TRUST_SAFETY_POLICY.securityAuditRetentionDays * 86_400_000,
-    );
+    const closedAt = caseData['closedAt'];
+    if (caseData['targetType'] === 'stayReview' && caseData['status'] === 'closed'
+        && !(closedAt instanceof Timestamp)) {
+      throw new HttpsError('failed-precondition', 'The review case requires attention.');
+    }
+    const retentionAt = caseData['targetType'] === 'stayReview'
+      ? caseData['status'] === 'closed' && closedAt instanceof Timestamp
+        ? reviewRetentionDeadline(closedAt)
+        : null
+      : Timestamp.fromMillis(
+        now.toMillis() + TRUST_SAFETY_POLICY.securityAuditRetentionDays * 86_400_000,
+      );
     transaction.update(caseRef, {
       legalHold: held,
       legalHoldUpdatedAt: now,
@@ -336,17 +338,19 @@ async function purgeRetainedDocument(
     if (!data || !(data['retentionAt'] instanceof Timestamp)
         || data['retentionAt'].toMillis() > now.toMillis()
         || (data['legalHold'] !== undefined && data['legalHold'] !== false)) return false;
+    const isReviewHistoryAudit = documentRef.parent.id === 'auditLogs'
+      && typeof data['reviewCaseId'] === 'string';
     const caseId = documentRef.parent.id === 'stayReviews'
       ? data['moderationCaseId']
-      : data['caseId'];
+      : isReviewHistoryAudit ? data['reviewCaseId'] : data['caseId'];
     let caseData: FirebaseFirestore.DocumentData | undefined;
     if (typeof caseId === 'string') {
       if (!idPattern.test(caseId)) return false;
       const caseSnapshot = await transaction.get(db.doc(`moderationCases/${caseId}`));
       caseData = caseSnapshot.data();
-      if (!caseData
-          || (caseData['legalHold'] !== undefined && caseData['legalHold'] !== false)) return false;
-      if (caseData['targetType'] === 'stayReview') {
+      if (!caseData && !isReviewHistoryAudit
+          || caseData && caseData['legalHold'] !== undefined && caseData['legalHold'] !== false) return false;
+      if (caseData?.['targetType'] === 'stayReview') {
         if (caseData['status'] !== 'closed'
             || !(caseData['retentionAt'] instanceof Timestamp)
             || caseData['retentionAt'].toMillis() > now.toMillis()) return false;
@@ -367,6 +371,8 @@ async function purgeRetainedDocument(
     let removedContent: FirebaseFirestore.DocumentSnapshot | null = null;
     let retentionAuditRef: FirebaseFirestore.DocumentReference | null = null;
     let retentionAudit: FirebaseFirestore.DocumentSnapshot | null = null;
+    let historyAuditRef: FirebaseFirestore.DocumentReference | null = null;
+    let historyAudit: FirebaseFirestore.DocumentSnapshot | null = null;
     let eraseRemovedContent = false;
     if (documentRef.parent.id === 'reports') {
       reporterStatus = await transaction.get(db.doc(`reportStatuses/${documentRef.id}`));
@@ -448,6 +454,17 @@ async function purgeRetainedDocument(
       if (linkedAppeal.size > 50
           || linkedAppeal.docs.some((appeal) => !appealIsResolved(appeal.data()))) return false;
     }
+    if (caseData?.['targetType'] === 'stayReview'
+        && (documentRef.parent.id === 'appeals'
+          || documentRef.parent.id === 'moderationActions'
+            && ['stay_review_hidden', 'stay_review_restored'].includes(String(data['action']))
+          || documentRef.parent.id === 'auditLogs'
+            && ['legal_hold_applied', 'legal_hold_released', 'case_updated'].includes(String(data['action'])))) {
+      historyAuditRef = db.doc(
+        `auditLogs/${digest(`stay-review-retention-history\0${documentRef.path}`)}`,
+      );
+      historyAudit = await transaction.get(historyAuditRef);
+    }
     if (documentRef.parent.id === 'communityModerationEvidence') {
       const content = removedContent?.data();
       eraseRemovedContent = content?.['status'] === 'moderation_removed'
@@ -499,6 +516,31 @@ async function purgeRetainedDocument(
           retentionAt: null,
         });
       }
+    }
+    if (historyAuditRef && historyAudit && !historyAudit.exists) {
+      const isAppeal = documentRef.parent.id === 'appeals';
+      const isCaseAudit = documentRef.parent.id === 'auditLogs';
+      transaction.create(historyAuditRef, {
+        auditId: historyAuditRef.id,
+        reviewCaseId: caseId,
+        targetUid: data['targetUid'] ?? null,
+        actorUid: isAppeal ? data['decidedBy'] ?? null : data['actorUid'] ?? null,
+        action: isAppeal ? 'stay_review_appeal_retained'
+          : isCaseAudit ? 'stay_review_case_audit_retained' : 'stay_review_decision_retained',
+        decisionActionId: isAppeal ? data['decisionActionId'] ?? null
+          : isCaseAudit ? null : documentRef.id,
+        appealId: isAppeal ? documentRef.id : null,
+        decision: isAppeal || isCaseAudit ? null : data['action'],
+        event: isCaseAudit ? data['action'] : null,
+        status: isCaseAudit ? data['status'] ?? null : null,
+        resolution: isCaseAudit ? data['resolution'] ?? null : null,
+        outcome: isAppeal ? data['outcome'] : data['outcome'] ?? null,
+        decidedAt: isAppeal ? data['decidedAt'] : data['createdAt'] ?? null,
+        createdAt: now,
+        retentionAt: Timestamp.fromMillis(
+          now.toMillis() + TRUST_SAFETY_POLICY.securityAuditRetentionDays * 86_400_000,
+        ),
+      });
     }
     if (reporterStatus?.exists) transaction.delete(reporterStatus.ref);
     for (const event of appealEvents?.docs ?? []) transaction.delete(event.ref);
