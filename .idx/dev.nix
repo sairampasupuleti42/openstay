@@ -1,7 +1,8 @@
 {pkgs}: {
-  channel = "stable-24.05";
+  channel = "stable-25.05";
   packages = [
-    pkgs.nodejs_22
+    pkgs.nodejs_24
+    pkgs.jdk21
   ];
   idx.extensions = [
     "angular.ng-template"
