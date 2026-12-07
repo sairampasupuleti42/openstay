@@ -1,24 +1,23 @@
 import { Injectable, inject } from '@angular/core';
+import { FirebaseApp } from '@angular/fire/app';
 import {
   Auth,
-  EmailAuthProvider,
   GoogleAuthProvider,
   User,
   authState,
   browserLocalPersistence,
   browserSessionPersistence,
-  createUserWithEmailAndPassword,
-  reauthenticateWithCredential,
   reauthenticateWithPopup,
   reload,
   sendEmailVerification,
   sendPasswordResetEmail,
-  signInWithEmailAndPassword,
+  signInWithCustomToken,
   signInWithPopup,
   signOut,
   setPersistence,
 } from '@angular/fire/auth';
 import { Observable, from, map, of, shareReplay, switchMap } from 'rxjs';
+import { environment } from '../../../environments/environment';
 import { RegistrationProfile } from './auth.models';
 import { UserProfileService } from '../services/user-profile.service';
 import { UserProfile } from '../models/user.model';
@@ -37,9 +36,27 @@ function isTerminalAuthError(error: unknown): boolean {
   return [
     'auth/user-token-expired',
     'auth/invalid-user-token',
+    'auth/id-token-revoked',
     'auth/user-disabled',
     'auth/user-not-found',
   ].includes(String(error.code));
+}
+
+interface ServerSessionIssueResult {
+  customToken: string;
+  sessionId: string;
+  mode: AuthPersistenceMode;
+  createdAtMs: number;
+  expiresAtMs: number;
+}
+
+const SESSION_ID_PATTERN = /^[a-f0-9]{64}$/;
+
+function newAttemptId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 14)}-attempt`;
 }
 
 function isRecoverableAuthError(error: unknown): boolean {
@@ -62,9 +79,11 @@ function isFiniteTimestamp(value: unknown): value is number {
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
+  private readonly app = inject(FirebaseApp, { optional: true });
   private readonly auth = inject(Auth);
   private readonly profiles = inject(UserProfileService);
   private readonly cache = inject(BrowserCacheService);
+  private functions?: ReturnType<typeof import('firebase/functions').getFunctions>;
   private lastObservedUid: string | null | undefined;
   private pendingAuthTransition: Promise<void> | null = null;
   private expiryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -107,9 +126,17 @@ export class AuthService {
     profile: RegistrationProfile,
     rememberDevice = false,
   ): Promise<void> {
+    const attemptId = newAttemptId();
     const user = await this.startAuthenticatedSession(
       rememberDevice,
-      () => createUserWithEmailAndPassword(this.auth, email, password),
+      async () => {
+        const issued = await this.callSessionFunction<
+          { email: string; password: string; rememberDevice: boolean; attemptId: string },
+          ServerSessionIssueResult
+        >('registerWithPasswordSession', { email, password, rememberDevice, attemptId });
+        const credential = await signInWithCustomToken(this.auth, issued.customToken);
+        return { user: credential.user, issued };
+      },
     );
     await this.profiles.createInitialProfile(user, {
       displayName: profile.displayName,
@@ -119,9 +146,17 @@ export class AuthService {
   }
 
   async signIn(email: string, password: string, rememberDevice = false): Promise<User> {
+    const attemptId = newAttemptId();
     const user = await this.startAuthenticatedSession(
       rememberDevice,
-      () => signInWithEmailAndPassword(this.auth, email, password),
+      async () => {
+        const issued = await this.callSessionFunction<
+          { email: string; password: string; rememberDevice: boolean; attemptId: string },
+          ServerSessionIssueResult
+        >('signInWithPasswordSession', { email, password, rememberDevice, attemptId });
+        const credential = await signInWithCustomToken(this.auth, issued.customToken);
+        return { user: credential.user, issued };
+      },
     );
     await this.ensureAccountAccess(user);
     if (!user.emailVerified) await sendEmailVerification(user);
@@ -129,9 +164,22 @@ export class AuthService {
   }
 
   async signInWithGoogle(rememberDevice = false): Promise<User> {
+    const attemptId = newAttemptId();
     const user = await this.startAuthenticatedSession(
       rememberDevice,
-      () => signInWithPopup(this.auth, new GoogleAuthProvider()),
+      async () => {
+        const { challengeId } = await this.callSessionFunction<
+          Record<string, never>,
+          { challengeId: string; expiresAtMs: number }
+        >('createAuthChallenge', {});
+        await signInWithPopup(this.auth, new GoogleAuthProvider());
+        const issued = await this.callSessionFunction<
+          { challengeId: string; rememberDevice: boolean; attemptId: string },
+          ServerSessionIssueResult
+        >('establishGoogleSession', { challengeId, rememberDevice, attemptId });
+        const credential = await signInWithCustomToken(this.auth, issued.customToken);
+        return { user: credential.user, issued };
+      },
     );
     await this.ensureAccountAccess(user);
     if (!user.emailVerified) await sendEmailVerification(user);
@@ -193,7 +241,7 @@ export class AuthService {
 
   private async startAuthenticatedSession(
     rememberDevice: boolean,
-    authenticate: () => Promise<{ user: User }>,
+    authenticate: () => Promise<{ user: User; issued: ServerSessionIssueResult }>,
   ): Promise<User> {
     const mode: AuthPersistenceMode = rememberDevice ? 'remembered' : 'browser-session';
     const authenticatedUser: { user: User | null } = { user: null };
@@ -202,25 +250,24 @@ export class AuthService {
         this.auth,
         rememberDevice ? browserLocalPersistence : browserSessionPersistence,
       );
-      const { user } = await authenticate();
+      const { user, issued } = await authenticate();
       authenticatedUser.user = user;
-      let issuedAt: number;
-      try {
-        const token = await user.getIdTokenResult();
-        issuedAt = Date.parse(token.authTime);
-      } catch (error) {
-        if (isTerminalAuthError(error)) throw error;
-        const lastSignIn = Date.parse(user.metadata.lastSignInTime ?? '');
-        issuedAt = Number.isFinite(lastSignIn)
-          ? Math.floor(lastSignIn / 1000) * 1000
-          : Number.NaN;
-        if (!Number.isSafeInteger(issuedAt)) throw error;
-      }
       const now = Date.now();
-      if (!Number.isSafeInteger(issuedAt) || issuedAt < 0 || issuedAt > now) {
+      const metadata = createAuthSessionMetadata(
+        user.uid,
+        issued.mode,
+        issued.createdAtMs,
+        now,
+        issued.sessionId,
+      );
+      if (
+        issued.mode !== mode
+        || !SESSION_ID_PATTERN.test(issued.sessionId)
+        || metadata.expiresAt !== issued.expiresAtMs
+        || now >= metadata.expiresAt
+      ) {
         throw new Error('AUTH_SESSION_METADATA_INVALID');
       }
-      const metadata = createAuthSessionMetadata(user.uid, mode, issuedAt, now);
       this.clearSessionMetadata(user.uid);
       if (!this.writeSessionMetadata(metadata)) {
         throw new Error('AUTH_SESSION_METADATA_INVALID');
@@ -261,7 +308,7 @@ export class AuthService {
         await this.invalidateSession(user);
         return false;
       }
-      const metadata = this.readSessionMetadata(user.uid, null, Date.now());
+      const metadata = this.readSessionMetadata(user.uid, null, Date.now(), undefined);
       if (!metadata) {
         const now = Date.now();
         const expiresAt = this.readFixedSessionDeadline(user.uid, now);
@@ -272,9 +319,13 @@ export class AuthService {
       return true;
     }
     if (this.auth.currentUser?.uid !== user.uid) return false;
-    const authTime = Date.parse(token.authTime);
+    const sid = token.claims?.['sid'];
+    if (typeof sid !== 'string' || !SESSION_ID_PATTERN.test(sid)) {
+      await this.invalidateSession(user);
+      return false;
+    }
     const now = Date.now();
-    const metadata = this.readSessionMetadata(user.uid, authTime, now);
+    const metadata = this.readSessionMetadata(user.uid, null, now, sid);
     if (!metadata) {
       await this.invalidateSession(user);
       return false;
@@ -292,6 +343,7 @@ export class AuthService {
     uid: string,
     authTime: number | null,
     now: number,
+    expectedSessionId?: string,
   ): AuthSessionMetadata | null {
     const candidates: Array<{ mode: AuthPersistenceMode; storage: Storage; raw: string }> = [];
     for (const mode of ['browser-session', 'remembered'] as const) {
@@ -313,7 +365,7 @@ export class AuthService {
       return null;
     }
     if (authTime !== null) {
-      return parseValidAuthSessionMetadata(value, uid, candidate.mode, authTime, now);
+      return parseValidAuthSessionMetadata(value, uid, candidate.mode, authTime, now, expectedSessionId);
     }
     if (!isRecord(value) || typeof value['issuedAt'] !== 'number') return null;
     return parseValidAuthSessionMetadata(
@@ -322,6 +374,7 @@ export class AuthService {
       candidate.mode,
       value['issuedAt'],
       now,
+      expectedSessionId,
     );
   }
 
@@ -401,7 +454,10 @@ export class AuthService {
 
   private async invalidateSession(user: User): Promise<void> {
     try {
-      if (this.auth.currentUser?.uid === user.uid) await signOut(this.auth);
+      if (this.auth.currentUser?.uid === user.uid) {
+        await this.revokeServerSessionBestEffort();
+        await signOut(this.auth);
+      }
     } finally {
       this.clearIdentityData(user.uid);
     }
@@ -473,23 +529,79 @@ export class AuthService {
   async reauthenticate(password?: string): Promise<void> {
     const user = this.currentUser;
     if (!user) throw new Error('NO_SIGNED_IN_USER');
+    let issued: ServerSessionIssueResult;
     if (this.reauthenticationMethod === 'password') {
       if (!user.email || !password) throw new Error('PASSWORD_REQUIRED');
-      await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
+      issued = await this.callSessionFunction<
+        { password: string },
+        ServerSessionIssueResult
+      >('reauthenticatePasswordSession', { password });
     } else {
+      const token = await user.getIdTokenResult();
+      const sid = token.claims?.['sid'];
+      if (typeof sid !== 'string' || !SESSION_ID_PATTERN.test(sid)) {
+        throw new Error('AUTH_SESSION_EXPIRED');
+      }
       await reauthenticateWithPopup(user, new GoogleAuthProvider());
+      issued = await this.callSessionFunction<
+        { sessionId: string },
+        ServerSessionIssueResult
+      >('reauthenticateGoogleSession', { sessionId: sid });
     }
-    await user.getIdToken(true);
+    const credential = await signInWithCustomToken(this.auth, issued.customToken);
+    const updated = createAuthSessionMetadata(
+      credential.user.uid,
+      issued.mode,
+      issued.createdAtMs,
+      Date.now(),
+      issued.sessionId,
+    );
+    this.writeSessionMetadata(updated);
+    this.scheduleExpiry(credential.user, updated.expiresAt);
+    await credential.user.getIdToken(true);
   }
 
   async logOut(): Promise<void> {
     const uid = this.currentUser?.uid;
     try {
+      await this.revokeServerSessionBestEffort();
       await signOut(this.auth);
     } finally {
       this.clearExpiryTimer();
       if (uid) this.clearIdentityData(uid);
     }
+  }
+
+  private async revokeServerSessionBestEffort(): Promise<void> {
+    if (!this.app || !this.auth.currentUser) return;
+    try {
+      await this.callSessionFunction<Record<string, never>, { revoked: true }>(
+        'revokeCurrentSession',
+        {},
+      );
+    } catch {
+      // Offline or already-expired sign-out still clears local state.
+    }
+  }
+
+  private async getFunctions() {
+    const sdk = await import('firebase/functions');
+    if (!this.functions) {
+      if (!this.app) throw new Error('AUTH_SESSION_METADATA_INVALID');
+      this.functions = sdk.getFunctions(this.app, 'us-central1');
+      if (environment.useEmulators) {
+        sdk.connectFunctionsEmulator(this.functions, '127.0.0.1', 5001);
+      }
+    }
+    return { sdk, functions: this.functions };
+  }
+
+  private async callSessionFunction<TRequest, TResponse>(
+    name: string,
+    data: TRequest,
+  ): Promise<TResponse> {
+    const { sdk, functions } = await this.getFunctions();
+    return (await sdk.httpsCallable<TRequest, TResponse>(functions, name)(data)).data;
   }
 
   getErrorMessage(error: unknown): string {

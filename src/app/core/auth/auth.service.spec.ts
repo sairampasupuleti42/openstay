@@ -11,13 +11,30 @@ import {
   createAuthSessionMetadata,
 } from './auth-session-policy';
 
+const TEST_SESSION_ID = 'a'.repeat(64);
+
 const authMocks = vi.hoisted(() => ({
   authState: vi.fn(),
-  createUserWithEmailAndPassword: vi.fn(),
   setPersistence: vi.fn(),
-  signInWithEmailAndPassword: vi.fn(),
+  signInWithCustomToken: vi.fn(),
   signInWithPopup: vi.fn(),
   signOut: vi.fn(),
+  httpsCallable: vi.fn(),
+  getFunctions: vi.fn(),
+  connectFunctionsEmulator: vi.fn(),
+}));
+
+vi.mock('@angular/fire/app', async () => {
+  const { InjectionToken } = await import('@angular/core');
+  return {
+    FirebaseApp: new InjectionToken('FirebaseApp'),
+  };
+});
+
+vi.mock('firebase/functions', () => ({
+  getFunctions: authMocks.getFunctions,
+  connectFunctionsEmulator: authMocks.connectFunctionsEmulator,
+  httpsCallable: authMocks.httpsCallable,
 }));
 
 vi.mock('@angular/fire/auth', async () => {
@@ -28,7 +45,6 @@ vi.mock('@angular/fire/auth', async () => {
     browserSessionPersistence: { kind: 'session' },
     EmailAuthProvider: { credential: vi.fn() },
     GoogleAuthProvider: class {},
-    createUserWithEmailAndPassword: authMocks.createUserWithEmailAndPassword,
     authState: authMocks.authState,
     reauthenticateWithCredential: vi.fn(),
     reauthenticateWithPopup: vi.fn(),
@@ -36,7 +52,7 @@ vi.mock('@angular/fire/auth', async () => {
     sendEmailVerification: vi.fn(),
     sendPasswordResetEmail: vi.fn(),
     setPersistence: authMocks.setPersistence,
-    signInWithEmailAndPassword: authMocks.signInWithEmailAndPassword,
+    signInWithCustomToken: authMocks.signInWithCustomToken,
     signInWithPopup: authMocks.signInWithPopup,
     signOut: authMocks.signOut,
   };
@@ -49,11 +65,23 @@ describe('AuthService', () => {
   beforeEach(() => {
     window.sessionStorage.clear();
     window.localStorage.clear();
-    authMocks.createUserWithEmailAndPassword.mockReset();
-    authMocks.signInWithEmailAndPassword.mockReset();
+    authMocks.signInWithCustomToken.mockReset();
     authMocks.signInWithPopup.mockReset();
     authMocks.setPersistence.mockReset();
     authMocks.signOut.mockReset();
+    authMocks.httpsCallable.mockReset();
+    authMocks.getFunctions.mockReset();
+    authMocks.connectFunctionsEmulator.mockReset();
+    authMocks.getFunctions.mockReturnValue({});
+    authMocks.httpsCallable.mockImplementation((_fns: unknown, name: string) => {
+      if (name === 'revokeCurrentSession') {
+        return vi.fn().mockResolvedValue({ data: { revoked: true } });
+      }
+      if (name === 'createAuthChallenge') {
+        return vi.fn().mockResolvedValue({ data: { challengeId: 'b'.repeat(64), expiresAtMs: Date.now() + 60_000 } });
+      }
+      return vi.fn().mockResolvedValue({ data: {} });
+    });
     activeAuth = null;
     signOutSpy = vi.fn().mockImplementation(async () => {
       if (activeAuth) activeAuth.currentUser = null;
@@ -177,15 +205,36 @@ describe('AuthService', () => {
     };
     activeAuth = auth;
     let nextUser = sessionUser('member-session', Date.now() - 1000);
-    authMocks.signInWithEmailAndPassword.mockImplementation(async () => {
+    let currentMode: 'browser-session' | 'remembered' = 'browser-session';
+    authMocks.httpsCallable.mockImplementation((_fns: unknown, name: string) => {
+      if (name === 'signInWithPasswordSession') {
+        return vi.fn().mockImplementation(async (payload: { rememberDevice: boolean }) => {
+          const createdAtMs = Date.now() - 1000;
+          currentMode = payload.rememberDevice ? 'remembered' : 'browser-session';
+          return {
+            data: {
+              customToken: `custom-${currentMode}`,
+              sessionId: TEST_SESSION_ID,
+              mode: currentMode,
+              createdAtMs,
+              expiresAtMs: createdAtMs + (currentMode === 'remembered' ? 30 * 24 * 60 * 60 * 1000 : 8 * 60 * 60 * 1000),
+            },
+          };
+        });
+      }
+      return vi.fn().mockResolvedValue({ data: { revoked: true } });
+    });
+    authMocks.signInWithCustomToken.mockImplementation(async () => {
       auth.currentUser = nextUser;
       return { user: nextUser };
     });
     const profile = { uid: nextUser.uid, accountStatus: 'active' };
+    const { FirebaseApp } = await import('@angular/fire/app');
     TestBed.configureTestingModule({
       providers: [
         AuthService,
         BrowserCacheService,
+        { provide: FirebaseApp, useValue: {} },
         { provide: Auth, useValue: auth },
         { provide: UserProfileService, useValue: { ensureProfile: vi.fn().mockResolvedValue(profile) } },
       ],
@@ -516,13 +565,44 @@ describe('AuthService', () => {
       .rejects.toThrow('AUTH_SESSION_EXPIRED');
     expect(signOutSpy).toHaveBeenCalledOnce();
   });
+
+  it('rejects a legacy native token without a server session sid claim and signs out', async () => {
+    const authTime = Date.now() - 1000;
+    const legacyUser = {
+      uid: 'legacy-member',
+      emailVerified: true,
+      getIdTokenResult: vi.fn().mockResolvedValue({ authTime: new Date(authTime).toISOString(), claims: {} }),
+      getIdToken: vi.fn().mockResolvedValue('legacy-id-token'),
+    } as unknown as User;
+    const auth: { currentUser: User | null; signOut: typeof signOutSpy } = {
+      currentUser: legacyUser,
+      signOut: signOutSpy,
+    };
+    activeAuth = auth;
+    saveSession(legacyUser.uid, authTime);
+    TestBed.configureTestingModule({
+      providers: [
+        AuthService,
+        BrowserCacheService,
+        { provide: Auth, useValue: auth },
+        { provide: UserProfileService, useValue: {} },
+      ],
+    });
+
+    await expect(TestBed.inject(AuthService).requireCurrentUser())
+      .rejects.toThrow('AUTH_SESSION_EXPIRED');
+    expect(signOutSpy).toHaveBeenCalledOnce();
+  });
 });
 
-function sessionUser(uid: string, authTime: number): User {
+function sessionUser(uid: string, authTime: number, sid = TEST_SESSION_ID): User {
   return {
     uid,
     emailVerified: true,
-    getIdTokenResult: vi.fn().mockResolvedValue({ authTime: new Date(authTime).toISOString() }),
+    getIdTokenResult: vi.fn().mockResolvedValue({
+      authTime: new Date(authTime).toISOString(),
+      claims: { sid },
+    }),
     getIdToken: vi.fn().mockResolvedValue('current-id-token'),
   } as unknown as User;
 }
@@ -531,8 +611,9 @@ function saveSession(
   uid: string,
   authTime: number,
   mode: 'browser-session' | 'remembered' = 'browser-session',
+  sid = TEST_SESSION_ID,
 ): void {
-  const metadata = createAuthSessionMetadata(uid, mode, authTime, Date.now());
+  const metadata = createAuthSessionMetadata(uid, mode, authTime, Date.now(), sid);
   const storage = mode === 'remembered' ? window.localStorage : window.sessionStorage;
   storage.setItem(authSessionMetadataKey(uid, mode), JSON.stringify(metadata));
 }

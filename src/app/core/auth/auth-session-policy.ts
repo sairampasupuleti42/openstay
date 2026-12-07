@@ -7,6 +7,7 @@ export interface AuthSessionMetadata {
   version: 1;
   uid: string;
   mode: AuthPersistenceMode;
+  sessionId?: string;
   issuedAt: number;
   lastCheckedAt: number;
   expiresAt: number;
@@ -21,8 +22,9 @@ export function createAuthSessionMetadata(
   mode: AuthPersistenceMode,
   issuedAt: number,
   now: number,
+  sessionId?: string,
 ): AuthSessionMetadata {
-  return {
+  const metadata: AuthSessionMetadata = {
     version: 1,
     uid,
     mode,
@@ -30,6 +32,10 @@ export function createAuthSessionMetadata(
     lastCheckedAt: now,
     expiresAt: issuedAt + maxAgeFor(mode),
   };
+  if (sessionId !== undefined) {
+    metadata.sessionId = sessionId;
+  }
+  return metadata;
 }
 
 export function parseValidAuthSessionMetadata(
@@ -38,11 +44,13 @@ export function parseValidAuthSessionMetadata(
   mode: AuthPersistenceMode,
   authTime: number,
   now: number,
+  expectedSessionId?: string,
 ): AuthSessionMetadata | null {
   if (!isRecord(value)
     || value['version'] !== 1
     || value['uid'] !== uid
     || value['mode'] !== mode
+    || (expectedSessionId !== undefined && value['sessionId'] !== expectedSessionId)
     || value['issuedAt'] !== authTime
     || value['expiresAt'] !== authTime + maxAgeFor(mode)
     || !isFiniteTimestamp(value['lastCheckedAt'])
