@@ -28,7 +28,7 @@ import { initializeBrowserAppCheck } from './app-check-config';
 import { environment } from '../environments/environment';
 import { HttpBackend, provideHttpClient } from '@angular/common/http';
 import { provideTranslateLoader, provideTranslateService } from '@ngx-translate/core';
-import { MultiTranslateHttpLoader } from 'ngx-translate-multi-http-loader';
+import { createTranslationLoader } from './services/translation-loader';
 
 function initializeConfiguredFirebase() {
   if (!environment.useEmulators) {
@@ -64,11 +64,7 @@ export const appConfig: ApplicationConfig = {
     provideHttpClient(),
     provideTranslateService({
       fallbackLang: 'en',
-      loader: provideTranslateLoader(() =>
-        new MultiTranslateHttpLoader(inject(HttpBackend), [
-          { prefix: './assets/i18n/', suffix: '.json' },
-        ]),
-      ),
+      loader: provideTranslateLoader(() => createTranslationLoader(inject(HttpBackend))),
     }),
     provideBrowserGlobalErrorListeners(),
     appRouter,
