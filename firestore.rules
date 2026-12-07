@@ -2,6 +2,36 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function validSessionRecord() {
+      let d = get(/databases/$(database)/documents/userSessions/$(request.auth.token.sid)).data;
+      return d.uid == request.auth.uid
+        && d.revokedAt == null
+        && request.time < d.expiresAt
+        && d.expiresAt.toMillis() == d.createdAt.toMillis()
+          + (d.mode == 'remembered' ? 2592000000 : 28800000);
+    }
+
+    function validSession() {
+      let secDoc = request.auth != null
+        ? get(/databases/$(database)/documents/userSecurityState/$(request.auth.uid))
+        : null;
+      let sec = secDoc != null ? secDoc.data : null;
+      let sid = request.auth != null && 'sid' in request.auth.token
+        ? request.auth.token.sid
+        : null;
+      let sessionDoc = sid is string && sid.size() == 64
+        ? get(/databases/$(database)/documents/userSessions/$(sid))
+        : null;
+      let session = sessionDoc != null ? sessionDoc.data : null;
+      return validSessionRecord()
+        && (sec == null || (
+          sec.uid == request.auth.uid
+          && sec.disabled != true
+          && (!(sec.revokedBefore is timestamp)
+            || (session != null && session.createdAt >= sec.revokedBefore))
+        ));
+    }
+
     function summaryHasActiveRestriction(summary, uid, scope) {
       let scopes = summary != null && summary.uid == uid ? summary.activeScopes : null;
       let restriction = scopes != null && scope in scopes ? scopes[scope] : null;
@@ -90,6 +120,7 @@ service cloud.firestore {
         && hostingReq.travellerUid is string
         && hostingReq.hostUid != hostingReq.travellerUid;
       return request.auth != null
+        && validSessionRecord()
         && request.auth.token.email_verified == true
         && (validConversation || validRequestFallback)
         && request.auth.uid in [hostUid, travellerUid]
@@ -194,9 +225,10 @@ service cloud.firestore {
         return request.auth.token.email_verified == true;
       }
 
-      allow read: if isOwner();
+      allow read: if isOwner() && validSession();
       allow create: if false;
       allow update: if isOwner()
+        && validSession()
         && isVerified()
         && resource.data.accountStatus == 'active'
         && !activeRestriction(userId, 'FULL_ACCOUNT')
@@ -229,11 +261,13 @@ service cloud.firestore {
           && profile.updatedAt is timestamp;
       }
 
-      allow read: if isOwner();
+      allow read: if isOwner() && validSession();
       allow create: if isOwner()
+        && validSession()
         && validPrivateProfile(request.resource.data)
         && request.resource.data.updatedAt == request.time;
       allow update: if isOwner()
+        && validSession()
         && validPrivateProfile(request.resource.data)
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.updatedAt == request.time
@@ -250,7 +284,7 @@ service cloud.firestore {
         return request.auth != null && request.auth.uid == hostUid;
       }
 
-      allow get: if isOwner();
+      allow get: if isOwner() && validSession();
       allow list: if false;
       allow create, update, delete: if false;
     }
@@ -260,11 +294,11 @@ service cloud.firestore {
         return request.auth != null && request.auth.uid == hostUid;
       }
 
-      allow get, list: if isOwner();
+      allow get, list: if isOwner() && validSession();
       allow create, update, delete: if false;
 
       match /consentEvents/{eventId} {
-        allow get, list: if request.auth != null && request.auth.uid == hostUid;
+        allow get, list: if request.auth != null && request.auth.uid == hostUid && validSession();
         allow create, update, delete: if false;
       }
     }
@@ -311,19 +345,21 @@ service cloud.firestore {
           && getAfter(profilePath).data.username != username;
       }
 
-      allow get: if request.auth != null;
+      allow get: if request.auth != null && validSession();
       allow list: if false;
       allow create: if request.auth != null
+        && validSession()
         && validReservation(request.resource.data)
         && request.resource.data.createdAt == request.time
         && profileMatchesReservationAfter();
       allow update: if isReservationOwner()
+        && validSession()
         && validReservation(request.resource.data)
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.createdAt == resource.data.createdAt
         && resource.data.keys().hasOnly(['uid', 'createdAt', 'updatedAt'])
         && profileMatchesReservationAfter();
-      allow delete: if deletingOldReservation();
+      allow delete: if deletingOldReservation() && validSession();
     }
 
     match /listings/{listingId} {
@@ -530,14 +566,16 @@ service cloud.firestore {
           && validListing(listing);
       }
 
-      allow get: if request.auth != null && isOwner();
-      allow list: if isOwner();
+      allow get: if request.auth != null && isOwner() && validSession();
+      allow list: if isOwner() && validSession();
       allow create: if request.auth != null
+        && validSessionRecord()
         && eligibleHostAccount(request.auth.uid)
         && hasCurrentHostConsent(request.auth.uid)
         && exists(/databases/$(database)/documents/hostProfiles/$(request.auth.uid))
         && validNewDraft();
       allow update: if request.auth != null
+        && validSessionRecord()
         && isOwner()
         && eligibleHostAccount(request.auth.uid)
         && resource.data.status == 'draft'
@@ -547,6 +585,7 @@ service cloud.firestore {
 
     match /hostingRequests/{requestId} {
       allow read: if request.auth != null
+        && validSession()
         && eligibleAccount(request.auth.uid)
         && (resource.data.travellerUid == request.auth.uid
           || resource.data.hostUid == request.auth.uid);
@@ -566,6 +605,7 @@ service cloud.firestore {
 
     match /notifications/{notificationId} {
       allow get, list: if request.auth != null
+        && validSession()
         && eligibleAccount(request.auth.uid)
         && resource.data.recipientUid == request.auth.uid;
       allow create, update, delete: if false;
@@ -573,6 +613,7 @@ service cloud.firestore {
 
     match /notificationCounts/{userId} {
       allow get: if request.auth != null
+        && validSession()
         && request.auth.uid == userId
         && eligibleAccount(userId);
       allow list, create, update, delete: if false;
@@ -580,6 +621,7 @@ service cloud.firestore {
 
     match /stayReviews/{reviewId} {
       allow get, list: if request.auth != null
+        && validSession()
         && eligibleAccount(request.auth.uid)
         && resource.data.authorUid == request.auth.uid;
       allow create, update, delete: if false;
@@ -597,6 +639,7 @@ service cloud.firestore {
 
     match /userBlocks/{ownerUid}/blocked/{targetUid} {
       allow get, list: if request.auth != null
+        && validSession()
         && request.auth.token.email_verified == true
         && request.auth.uid == ownerUid
         && resource.data.ownerUid == ownerUid
@@ -626,6 +669,7 @@ service cloud.firestore {
 
     match /reportStatuses/{reportId} {
       allow get: if request.auth != null
+        && validSession()
         && request.auth.token.email_verified == true
         && resource.data.keys().hasOnly(['reporterUid', 'status', 'createdAt'])
         && resource.data.keys().hasAll(['reporterUid', 'status', 'createdAt'])
@@ -633,6 +677,26 @@ service cloud.firestore {
         && resource.data.status in ['submitted', 'under_review', 'resolved', 'closed']
         && resource.data.createdAt is timestamp;
       allow list, create, update, delete: if false;
+    }
+
+    match /userSessions/{sessionId} {
+      allow read, write: if false;
+    }
+
+    match /userSecurityState/{uid} {
+      allow read, write: if false;
+    }
+
+    match /authChallenges/{challengeId} {
+      allow read, write: if false;
+    }
+
+    match /consumedNativeAuth/{key} {
+      allow read, write: if false;
+    }
+
+    match /sessionAttempts/{attemptHash} {
+      allow read, write: if false;
     }
 
     match /staffRoles/{uid} {

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
@@ -41,9 +42,9 @@ test('hosting requests are participant-readable but never client-writable', asyn
       }),
     ]);
   });
-  const host = authenticatedDb('rule-host');
-  const traveller = authenticatedDb('rule-traveller');
-  const other = authenticatedDb('rule-other');
+  const host = await authenticatedDb('rule-host');
+  const traveller = await authenticatedDb('rule-traveller');
+  const other = await authenticatedDb('rule-other');
   const anon = testEnv.unauthenticatedContext().firestore();
   for (const db of [host, traveller]) await assertSucceeds(getDoc(doc(db, `hostingRequests/${id}`)));
   for (const db of [other, anon]) await assertFails(getDoc(doc(db, `hostingRequests/${id}`)));
@@ -136,8 +137,8 @@ test('stay review records are author-private and only published projections are 
     ]);
   });
 
-  const author = authenticatedDb(authorUid);
-  const other = authenticatedDb('review-other');
+  const author = await authenticatedDb(authorUid);
+  const other = await authenticatedDb('review-other');
   const anon = testEnv.unauthenticatedContext().firestore();
   await assertSucceeds(getDoc(doc(author, `stayReviews/${reviewId}`)));
   await assertSucceeds(getDoc(doc(author, 'stayReviews/unpublished-review')));
@@ -233,10 +234,10 @@ test('conversation and notification data is participant- or recipient-only and n
     ]);
   });
 
-  const host = authenticatedDb(hostUid, true);
-  const traveller = authenticatedDb(travellerUid, true);
-  const outsider = authenticatedDb(outsiderUid);
-  const unverifiedTraveller = authenticatedDb(travellerUid, false);
+  const host = await authenticatedDb(hostUid, true);
+  const traveller = await authenticatedDb(travellerUid, true);
+  const outsider = await authenticatedDb(outsiderUid);
+  const unverifiedTraveller = await authenticatedDb(travellerUid, false);
   const anon = testEnv.unauthenticatedContext().firestore();
   for (const db of [host, traveller]) {
     await assertSucceeds(getDoc(doc(db, `conversations/${requestId}`)));
@@ -370,10 +371,10 @@ test('conversation reads can fall back to eligible hosting-request participants 
     ]);
   });
 
-  const host = authenticatedDb(hostUid, true);
-  const traveller = authenticatedDb(travellerUid, true);
-  const outsider = authenticatedDb(outsiderUid, true);
-  const unverifiedTraveller = authenticatedDb(travellerUid);
+  const host = await authenticatedDb(hostUid, true);
+  const traveller = await authenticatedDb(travellerUid, true);
+  const outsider = await authenticatedDb(outsiderUid, true);
+  const unverifiedTraveller = await authenticatedDb(travellerUid);
   const messages = (db) => getDocs(collection(db, `conversations/${requestId}/messages`));
   await assertSucceeds(messages(host));
   await assertSucceeds(messages(traveller));
@@ -490,10 +491,24 @@ function usernameReservation(uid) {
   };
 }
 
-function authenticatedDb(uid, emailVerified = false) {
+async function authenticatedDb(uid, emailVerified = false, overrides = {}) {
+  const sid = createHash('sha256').update(`rule-test-session:${uid}`).digest('hex');
+  const createdAtMs = Date.now() - 1000;
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), `userSessions/${sid}`), {
+      sessionId: sid,
+      uid,
+      mode: 'browser-session',
+      createdAt: Timestamp.fromMillis(createdAtMs),
+      expiresAt: Timestamp.fromMillis(createdAtMs + 8 * 60 * 60 * 1000),
+      revokedAt: null,
+    });
+  });
   return testEnv.authenticatedContext(uid, {
     email: `${uid}@example.com`,
     email_verified: emailVerified,
+    sid,
+    ...overrides,
   }).firestore();
 }
 
@@ -525,7 +540,7 @@ async function seedAccount(uid, username, options) {
 
 test('direct client profile creation is denied; server creation owns the atomic write', async () => {
   const uid = 'initial-profile-owner';
-  const db = authenticatedDb(uid);
+  const db = await authenticatedDb(uid);
 
   await assertFails(createAccount(db, uid, 'traveller_1'));
   assert.equal((await assertSucceeds(getDoc(doc(db, `users/${uid}`)))).exists(), false);
@@ -540,8 +555,8 @@ test('account profiles, including legacy verification state, are owner-readable 
   await t.test('owners retain access while anonymous and unrelated users cannot read', async () => {
     const db = testEnv.unauthenticatedContext().firestore();
     await assertFails(getDoc(doc(db, `users/${uid}`)));
-    await assertSucceeds(getDoc(doc(authenticatedDb(uid), `users/${uid}`)));
-    await assertFails(getDoc(doc(authenticatedDb('unrelated-profile-reader'), `users/${uid}`)));
+    await assertSucceeds(getDoc(doc(await authenticatedDb(uid), `users/${uid}`)));
+    await assertFails(getDoc(doc(await authenticatedDb('unrelated-profile-reader'), `users/${uid}`)));
   });
 
   await t.test('legacy status and unexpected fields are never exposed to other users', async () => {
@@ -555,8 +570,8 @@ test('account profiles, including legacy verification state, are owner-readable 
 
     const anonymousDb = testEnv.unauthenticatedContext().firestore();
     await assertFails(getDoc(doc(anonymousDb, `users/${legacyUid}`)));
-    await assertFails(getDoc(doc(authenticatedDb('unrelated-legacy-reader'), `users/${legacyUid}`)));
-    const ownerSnapshot = await getDoc(doc(authenticatedDb(legacyUid), `users/${legacyUid}`));
+    await assertFails(getDoc(doc(await authenticatedDb('unrelated-legacy-reader'), `users/${legacyUid}`)));
+    const ownerSnapshot = await getDoc(doc(await authenticatedDb(legacyUid), `users/${legacyUid}`));
     assert.equal(ownerSnapshot.data().verificationStatus, 'verified');
   });
 });
@@ -601,9 +616,9 @@ test('trust and safety records are client-immutable and expose only a reporter s
     ]);
   });
 
-  const reporter = authenticatedDb(reporterUid, true);
-  const other = authenticatedDb('trust-report-other', true);
-  const reported = authenticatedDb(reportedUid, true);
+  const reporter = await authenticatedDb(reporterUid, true);
+  const other = await authenticatedDb('trust-report-other', true);
+  const reported = await authenticatedDb(reportedUid, true);
   const anon = testEnv.unauthenticatedContext().firestore();
   await assertSucceeds(getDoc(doc(reporter, `reportStatuses/${reportId}`)));
   await assertFails(getDoc(doc(other, `reportStatuses/${reportId}`)));
@@ -671,8 +686,8 @@ test('support, audit, legal-hold and retention checkpoint records deny direct cl
   });
   const clients = [
     testEnv.unauthenticatedContext().firestore(),
-    authenticatedDb('rules-member', true),
-    authenticatedDb('rules-support', true),
+    await authenticatedDb('rules-member', true),
+    await authenticatedDb('rules-support', true),
   ];
   for (const db of clients) {
     for (const path of paths) {
@@ -693,7 +708,7 @@ test('support, audit, legal-hold and retention checkpoint records deny direct cl
 
 test('private profiles are readable and writable only by their owner', async (t) => {
   const uid = 'private-profile-owner';
-  const ownerDb = authenticatedDb(uid);
+  const ownerDb = await authenticatedDb(uid);
   const privateRef = doc(ownerDb, `userPrivate/${uid}`);
   await assertSucceeds(setDoc(privateRef, privateProfile(uid)));
   await assertSucceeds(getDoc(privateRef));
@@ -708,7 +723,7 @@ test('private profiles are readable and writable only by their owner', async (t)
   });
 
   await t.test('another authenticated user cannot read or write', async () => {
-    const otherDb = authenticatedDb('another-private-user');
+    const otherDb = await authenticatedDb('another-private-user');
     await assertFails(getDoc(doc(otherDb, `userPrivate/${uid}`)));
     await assertFails(setDoc(
       doc(otherDb, 'userPrivate/someone-else'),
@@ -719,7 +734,7 @@ test('private profiles are readable and writable only by their owner', async (t)
 
 test('rejects public and private profile writes containing email fields', async (t) => {
   const uid = 'email-field-test';
-  const db = authenticatedDb(uid);
+  const db = await authenticatedDb(uid);
 
   await t.test('public profile creation with email', async () => {
     await assertFails(createAccount(db, uid, 'email_user', {
@@ -735,7 +750,7 @@ test('rejects public and private profile writes containing email fields', async 
 
   await t.test('public profile update with email or emailVerified', async () => {
     const ownerUid = 'email-update-owner';
-    const ownerDb = authenticatedDb(ownerUid, true);
+    const ownerDb = await authenticatedDb(ownerUid, true);
     await seedAccount(ownerUid, 'email_update');
     const publicRef = doc(ownerDb, `users/${ownerUid}`);
     await assertFails(updateDoc(publicRef, {
@@ -761,7 +776,7 @@ test('rejects public and private profile writes containing email fields', async 
 
   await t.test('private profile update with email or emailVerified', async () => {
     const ownerUid = 'private-email-update';
-    const ownerDb = authenticatedDb(ownerUid, true);
+    const ownerDb = await authenticatedDb(ownerUid, true);
     const privateRef = doc(ownerDb, `userPrivate/${ownerUid}`);
     await assertSucceeds(setDoc(privateRef, privateProfile(ownerUid)));
     await assertFails(updateDoc(privateRef, {
@@ -777,7 +792,7 @@ test('rejects public and private profile writes containing email fields', async 
 
 test('direct clients cannot create public member profiles with any profile state', async (t) => {
   const uid = 'role-create-owner';
-  const db = authenticatedDb(uid);
+  const db = await authenticatedDb(uid);
 
   await t.test('even an otherwise valid profile must use the screening callable', async () => {
     await assertFails(createAccount(db, uid, 'role_user'));
@@ -804,7 +819,7 @@ test('direct clients cannot create public member profiles with any profile state
 
 test('profile updates cannot alter protected fields, write public text directly, or add unexpected fields', async (t) => {
   const uid = 'protected-profile-owner';
-  const db = authenticatedDb(uid, true);
+  const db = await authenticatedDb(uid, true);
   await seedAccount(uid, 'protected_user');
   const profileRef = doc(db, `users/${uid}`);
 
@@ -892,7 +907,7 @@ test('profile updates cannot alter protected fields, write public text directly,
 
 test('preserves the email-verification and suspended-account update guards', async () => {
   const uid = 'unverified-update-owner';
-  const unverifiedDb = authenticatedDb(uid);
+  const unverifiedDb = await authenticatedDb(uid);
   await seedAccount(uid, 'unverified_user');
   await assertFails(updateDoc(doc(unverifiedDb, `users/${uid}`), {
     photoURL: 'https://storage.example.test/unverified',
@@ -906,7 +921,7 @@ test('preserves the email-verification and suspended-account update guards', asy
       publicOverrides: { accountStatus: 'suspended' },
     });
   });
-  const suspendedDb = authenticatedDb(suspendedUid, true);
+  const suspendedDb = await authenticatedDb(suspendedUid, true);
   await assertFails(updateDoc(doc(suspendedDb, `users/${suspendedUid}`), {
     photoURL: 'https://storage.example.test/suspended',
     updatedAt: serverTimestamp(),
@@ -915,7 +930,7 @@ test('preserves the email-verification and suspended-account update guards', asy
 
 test('private profile updates allow only permitted fields and preserve UID', async () => {
   const uid = 'private-update-owner';
-  const db = authenticatedDb(uid);
+  const db = await authenticatedDb(uid);
   const privateRef = doc(db, `userPrivate/${uid}`);
   await assertSucceeds(setDoc(privateRef, privateProfile(uid)));
 
@@ -937,7 +952,7 @@ test('private profile updates allow only permitted fields and preserve UID', asy
 test('username reservations stay owner-bound and consistent with public profiles', async (t) => {
   const ownerUid = 'username-owner';
   const username = 'username_owner';
-  const ownerDb = authenticatedDb(ownerUid, true);
+  const ownerDb = await authenticatedDb(ownerUid, true);
   const profileRef = doc(ownerDb, `users/${ownerUid}`);
 
   await t.test('a user can reserve their own available profile username', async () => {
@@ -958,7 +973,7 @@ test('username reservations stay owner-bound and consistent with public profiles
 
   await t.test('another user cannot reserve the owner profile username', async () => {
     const otherUid = 'username-impostor';
-    const otherDb = authenticatedDb(otherUid);
+    const otherDb = await authenticatedDb(otherUid);
     await assertFails(createAccount(otherDb, otherUid, username));
     await assertFails(setDoc(
       doc(otherDb, `usernames/${username}`),
@@ -967,7 +982,7 @@ test('username reservations stay owner-bound and consistent with public profiles
   });
 
   await t.test('another user cannot overwrite or delete the reservation', async () => {
-    const otherDb = authenticatedDb('username-attacker');
+    const otherDb = await authenticatedDb('username-attacker');
     const reservationRef = doc(otherDb, `usernames/${username}`);
     await assertFails(updateDoc(reservationRef, {
       updatedAt: serverTimestamp(),
@@ -1027,7 +1042,7 @@ test('username reservations stay owner-bound and consistent with public profiles
 
 test('rejects usernames with invalid length and reservation/profile mismatches', async (t) => {
   const uid = 'invalid-username-owner';
-  const db = authenticatedDb(uid);
+  const db = await authenticatedDb(uid);
 
   await t.test('too-short and too-long document IDs', async () => {
     await assertFails(setDoc(
@@ -1052,7 +1067,7 @@ test('username changes cannot delete another UID reservation referenced as the o
   const uid = 'old-reservation-owner';
   const oldUsername = 'contested_old';
   const newUsername = 'replacement_name';
-  const db = authenticatedDb(uid, true);
+  const db = await authenticatedDb(uid, true);
 
   await testEnv.withSecurityRulesDisabled(async (context) => {
     const adminDb = context.firestore();
@@ -1081,7 +1096,7 @@ test('username changes cannot delete another UID reservation referenced as the o
 });
 
 test('prevents creating profiles for another UID and denies unspecified collections', async (t) => {
-  const db = authenticatedDb('profile-attacker');
+  const db = await authenticatedDb('profile-attacker');
 
   await t.test('public profile creation for another user', async () => {
     await assertFails(createAccount(db, 'victim-user', 'victim_user'));
@@ -1108,7 +1123,7 @@ test('prevents creating profiles for another UID and denies unspecified collecti
 
 test('host profile writes must use the server screening callable', async () => {
   const uid = 'host-profile-owner';
-  const db = authenticatedDb(uid, true);
+  const db = await authenticatedDb(uid, true);
   const hostRef = doc(db, `hostProfiles/${uid}`);
 
   await seedHostConsent(uid);
@@ -1127,7 +1142,7 @@ test('host profile writes must use the server screening callable', async () => {
 
 test('host profile document reads are denied to public clients', async () => {
   const uid = 'suspended-public-host';
-  const owner = authenticatedDb(uid, true);
+  const owner = await authenticatedDb(uid, true);
   const anonymous = testEnv.unauthenticatedContext().firestore();
   await seedHostConsent(uid);
   await seedHostProfile(uid, { visibility: 'public' });
@@ -1136,13 +1151,13 @@ test('host profile document reads are denied to public clients', async () => {
     await updateDoc(doc(context.firestore(), `users/${uid}`), { accountStatus: 'suspended' });
   });
   await assertFails(getDoc(doc(anonymous, `hostProfiles/${uid}`)));
-  await assertFails(getDoc(doc(authenticatedDb('other-host', true), `hostProfiles/${uid}`)));
+  await assertFails(getDoc(doc(await authenticatedDb('other-host', true), `hostProfiles/${uid}`)));
   await assertSucceeds(getDoc(doc(owner, `hostProfiles/${uid}`)));
 });
 
 test('host profile documents are client-private even when profile visibility is public', async () => {
   const uid = 'host-visibility-owner';
-  const ownerDb = authenticatedDb(uid, true);
+  const ownerDb = await authenticatedDb(uid, true);
   await seedHostConsent(uid);
   await seedHostProfile(uid, { visibility: 'public' });
 
@@ -1153,7 +1168,7 @@ test('host profile documents are client-private even when profile visibility is 
   }));
   await assertSucceeds(getDoc(doc(ownerDb, `hostProfiles/${uid}`)));
   await assertFails(getDoc(doc(anonymousDb, `hostProfiles/${uid}`)));
-  await assertFails(getDoc(doc(authenticatedDb('host-profile-outsider'), `hostProfiles/${uid}`)));
+  await assertFails(getDoc(doc(await authenticatedDb('host-profile-outsider'), `hostProfiles/${uid}`)));
   await assertFails(getDocs(collection(anonymousDb, 'hostProfiles')));
 
   await testEnv.withSecurityRulesDisabled(async (context) => {
@@ -1181,8 +1196,8 @@ test('host private state and consent history are owner-readable and client-immut
     );
   });
 
-  const ownerDb = authenticatedDb(uid);
-  const otherDb = authenticatedDb('host-private-outsider');
+  const ownerDb = await authenticatedDb(uid);
+  const otherDb = await authenticatedDb('host-private-outsider');
   const privateRef = doc(ownerDb, `hostPrivate/${uid}`);
   const eventRef = doc(ownerDb, `hostPrivate/${uid}/consentEvents/${eventId}`);
   await assertSucceeds(getDoc(privateRef));
@@ -1257,8 +1272,8 @@ test('host private state and consent history are owner-readable and client-immut
 
 test('no client can change trusted account status', async () => {
   const uid = 'trusted-status-owner';
-  const owner = authenticatedDb(uid, true);
-  const other = authenticatedDb('trusted-status-other', true);
+  const owner = await authenticatedDb(uid, true);
+  const other = await authenticatedDb('trusted-status-other', true);
   const anonymous = testEnv.unauthenticatedContext().firestore();
   await seedAccount(uid, 'trusted_status');
   for (const db of [owner, other, anonymous]) {
@@ -1285,7 +1300,7 @@ test('no client can change trusted account status', async () => {
 
 test('deactivated and deletion-pending owners cannot self-manage lifecycle state', async () => {
   const uid = 'lifecycle-rule-owner';
-  const owner = authenticatedDb(uid, true);
+  const owner = await authenticatedDb(uid, true);
   await seedAccount(uid, 'lifecycle_owner');
   for (const accountStatus of ['deactivated', 'deletion_pending']) {
     await testEnv.withSecurityRulesDisabled(async (context) => {
@@ -1355,8 +1370,8 @@ test('listing writes enforce owner, eligibility, and lifecycle access', async (t
   await seedListingHost(hostUid);
   await seedListingHost(otherHostUid);
 
-  const hostDb = authenticatedDb(hostUid);
-  const otherHostDb = authenticatedDb(otherHostUid);
+  const hostDb = await authenticatedDb(hostUid);
+  const otherHostDb = await authenticatedDb(otherHostUid);
   const anonymousDb = testEnv.unauthenticatedContext().firestore();
 
   await t.test('an active host with current consent and a private host profile can create a draft', async () => {
@@ -1365,7 +1380,7 @@ test('listing writes enforce owner, eligibility, and lifecycle access', async (t
 
   await t.test('an eligible user cannot create a draft until their host profile exists', async () => {
     const uid = 'listing-no-profile';
-    const db = authenticatedDb(uid, true);
+    const db = await authenticatedDb(uid, true);
     await seedHostConsent(uid);
     await assertFails(createListing(db, uid, 'listing-no-profile'));
     await assertFails(setDoc(doc(db, `hostProfiles/${uid}`), hostProfile(uid)));
@@ -1375,7 +1390,7 @@ test('listing writes enforce owner, eligibility, and lifecycle access', async (t
 
   await t.test('another user’s host profile cannot satisfy the prerequisite', async () => {
     const uid = 'listing-wrong-profile';
-    const db = authenticatedDb(uid, true);
+    const db = await authenticatedDb(uid, true);
     await seedHostConsent(uid);
     const otherProfile = await assertSucceeds(getDoc(doc(otherHostDb, `hostProfiles/${otherHostUid}`)));
     assert.equal(otherProfile.data().uid, otherHostUid);
@@ -1387,7 +1402,7 @@ test('listing writes enforce owner, eligibility, and lifecycle access', async (t
   await t.test('an unverified auth token does not add a separate listing gate', async () => {
     const uid = 'listing-unverified-token';
     await seedListingHost(uid);
-    await assertSucceeds(createListing(authenticatedDb(uid, false), uid, 'listing-unverified'));
+    await assertSucceeds(createListing(await authenticatedDb(uid, false), uid, 'listing-unverified'));
   });
 
   await t.test('unauthenticated users and hosts without consent cannot create', async () => {
@@ -1401,13 +1416,13 @@ test('listing writes enforce owner, eligibility, and lifecycle access', async (t
       await setDoc(doc(context.firestore(), `hostProfiles/${noConsentUid}`), hostProfile(noConsentUid));
     });
     await assertFails(createListing(
-      authenticatedDb(noConsentUid),
+      await authenticatedDb(noConsentUid),
       noConsentUid,
       'listing-no-consent',
     ));
     await seedHostConsent(noConsentUid);
     await assertSucceeds(createListing(
-      authenticatedDb(noConsentUid),
+      await authenticatedDb(noConsentUid),
       noConsentUid,
       'listing-no-consent',
     ));
@@ -1429,7 +1444,7 @@ test('listing writes enforce owner, eligibility, and lifecycle access', async (t
         if (omitted) delete consent[omitted];
         await setDoc(doc(context.firestore(), `hostPrivate/${uid}`), consent);
       });
-      const db = authenticatedDb(uid);
+      const db = await authenticatedDb(uid);
       await assertFails(createListing(db, uid, uid));
       await seedHostConsent(uid);
       await assertSucceeds(createListing(db, uid, uid));
@@ -1448,7 +1463,7 @@ test('listing writes enforce owner, eligibility, and lifecycle access', async (t
       await setDoc(doc(adminDb, `hostProfiles/${suspendedUid}`), hostProfile(suspendedUid));
     });
     await assertFails(createListing(
-      authenticatedDb(suspendedUid),
+      await authenticatedDb(suspendedUid),
       suspendedUid,
       'listing-suspended',
     ));
@@ -1456,7 +1471,7 @@ test('listing writes enforce owner, eligibility, and lifecycle access', async (t
       await updateDoc(doc(context.firestore(), `users/${suspendedUid}`), { accountStatus: 'active' });
     });
     await assertSucceeds(createListing(
-      authenticatedDb(suspendedUid),
+      await authenticatedDb(suspendedUid),
       suspendedUid,
       'listing-suspended',
     ));
@@ -1506,7 +1521,7 @@ test('listing writes enforce owner, eligibility, and lifecycle access', async (t
     });
 
     await assertFails(getDoc(doc(anonymousDb, `listings/${publishedId}`)));
-    await assertFails(getDoc(doc(authenticatedDb('published-listing-outsider'), `listings/${publishedId}`)));
+    await assertFails(getDoc(doc(await authenticatedDb('published-listing-outsider'), `listings/${publishedId}`)));
     await assertSucceeds(getDoc(doc(hostDb, `listings/${publishedId}`)));
 
     const publishedQuery = query(
@@ -1518,7 +1533,7 @@ test('listing writes enforce owner, eligibility, and lifecycle access', async (t
     await assertFails(getDocs(publishedQuery));
     await assertFails(getDocs(collection(anonymousDb, 'listings')));
     await assertFails(getDocs(query(
-      collection(authenticatedDb('published-listing-outsider'), 'listings'),
+      collection(await authenticatedDb('published-listing-outsider'), 'listings'),
       where('status', '==', 'published'),
     )));
   });
@@ -1563,7 +1578,7 @@ test('listing query cursors preserve documents with matching timestamps', async 
     }
   });
 
-  const db = authenticatedDb(uid);
+  const db = await authenticatedDb(uid);
   const constraints = [
     where('hostUid', '==', uid),
     orderBy('updatedAt', 'desc'),
@@ -1604,8 +1619,8 @@ test('listing documents remain owner-only regardless of publication or host elig
 
       const listingRef = doc(anonymousDb, `listings/${listingId}`);
       await assertFails(getDoc(listingRef));
-      await assertFails(getDoc(doc(authenticatedDb('listing-public-outsider'), `listings/${listingId}`)));
-      await assertSucceeds(getDoc(doc(authenticatedDb(uid), `listings/${listingId}`)));
+      await assertFails(getDoc(doc(await authenticatedDb('listing-public-outsider'), `listings/${listingId}`)));
+      await assertSucceeds(getDoc(doc(await authenticatedDb(uid), `listings/${listingId}`)));
 
       await testEnv.withSecurityRulesDisabled(async (context) => {
         const collectionName = field === 'accountStatus' ? 'users' : 'hostPrivate';
@@ -1615,7 +1630,7 @@ test('listing documents remain owner-only regardless of publication or host elig
       });
 
       await assertFails(getDoc(listingRef));
-      await assertSucceeds(getDoc(doc(authenticatedDb(uid), `listings/${listingId}`)));
+      await assertSucceeds(getDoc(doc(await authenticatedDb(uid), `listings/${listingId}`)));
       await assertFails(getDocs(query(
         collection(anonymousDb, 'listings'),
         where('status', '==', 'published'),
@@ -1627,7 +1642,7 @@ test('listing documents remain owner-only regardless of publication or host elig
 test('listing creation validates the complete schema and every field boundary', async (t) => {
   const hostUid = 'listing-validation-host';
   await seedListingHost(hostUid);
-  const hostDb = authenticatedDb(hostUid);
+  const hostDb = await authenticatedDb(hostUid);
   const wrongTimestamp = Timestamp.fromDate(new Date('2000-01-01T00:00:00Z'));
   const invalidCases = [
     ['missing listingId', {}, ['listingId']],
@@ -1773,7 +1788,7 @@ test('listing creation validates the complete schema and every field boundary', 
 test('listing updates validate content and preserve owner, status, and timestamps', async (t) => {
   const hostUid = 'listing-update-host';
   await seedListingHost(hostUid);
-  const hostDb = authenticatedDb(hostUid);
+  const hostDb = await authenticatedDb(hostUid);
   const listingRef = doc(hostDb, 'listings/listing-update');
   await assertSucceeds(createListing(hostDb, hostUid, 'listing-update'));
 
@@ -1859,7 +1874,7 @@ test('moderation state is private and hosting restrictions protect direct client
   const hostUid = 'moderation-rules-host';
   const hostingRestrictionId = 'a'.repeat(64);
   await seedListingHost(hostUid);
-  const hostDb = authenticatedDb(hostUid, true);
+  const hostDb = await authenticatedDb(hostUid, true);
   await assertSucceeds(createListing(hostDb, hostUid, 'moderation-rules-draft'));
 
   await testEnv.withSecurityRulesDisabled(async (context) => {
@@ -2051,9 +2066,9 @@ test('community posts remain inaccessible through direct Firestore reads, querie
     ]);
   });
 
-  const author = authenticatedDb(authorUid, true);
-  const other = authenticatedDb('community-rules-reader', true);
-  const unverified = authenticatedDb('community-rules-unverified');
+  const author = await authenticatedDb(authorUid, true);
+  const other = await authenticatedDb('community-rules-reader', true);
+  const unverified = await authenticatedDb('community-rules-unverified');
   const anonymous = testEnv.unauthenticatedContext().firestore();
   for (const db of [author, other, unverified, anonymous]) {
     await assertFails(getDoc(doc(db, `communityPosts/${postId}`)));
@@ -2097,4 +2112,116 @@ test('community posts remain inaccessible through direct Firestore reads, querie
     }));
     await assertFails(getDoc(doc(db, `communityNotificationPreferences/${authorUid}`)));
   }
+});
+
+test('Firestore Rules reject missing, forged, expired, revoked, cross-user, and disabled sessions', async () => {
+  const uid = 'session-rules-member';
+  const otherUid = 'session-rules-other';
+  const validSid = createHash('sha256').update('valid-session-rule-test').digest('hex');
+  const expiredSid = createHash('sha256').update('expired-session-rule-test').digest('hex');
+  const revokedSid = createHash('sha256').update('revoked-session-rule-test').digest('hex');
+  const tamperedSid = createHash('sha256').update('tampered-session-rule-test').digest('hex');
+  const nowMs = Date.now();
+
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await Promise.all([
+      setDoc(doc(db, `users/${uid}`), {
+        uid,
+        displayName: 'Session Member',
+        username: 'session_rules_member',
+        languages: [],
+        interests: [],
+        roles: ['traveller'],
+        accountStatus: 'active',
+        verificationStatus: 'unverified',
+        createdAt: Timestamp.fromMillis(nowMs - 5000),
+        updatedAt: Timestamp.fromMillis(nowMs - 5000),
+      }),
+      setDoc(doc(db, `userPrivate/${uid}`), {
+        uid,
+        privatePreferences: {},
+        updatedAt: Timestamp.fromMillis(nowMs - 5000),
+      }),
+      setDoc(doc(db, `userSessions/${validSid}`), {
+        sessionId: validSid,
+        uid,
+        mode: 'browser-session',
+        createdAt: Timestamp.fromMillis(nowMs - 5000),
+        expiresAt: Timestamp.fromMillis(nowMs - 5000 + 8 * 60 * 60 * 1000),
+        revokedAt: null,
+      }),
+      setDoc(doc(db, `userSessions/${expiredSid}`), {
+        sessionId: expiredSid,
+        uid,
+        mode: 'browser-session',
+        createdAt: Timestamp.fromMillis(nowMs - 8 * 60 * 60 * 1000 - 5000),
+        expiresAt: Timestamp.fromMillis(nowMs - 5000),
+        revokedAt: null,
+      }),
+      setDoc(doc(db, `userSessions/${revokedSid}`), {
+        sessionId: revokedSid,
+        uid,
+        mode: 'remembered',
+        createdAt: Timestamp.fromMillis(nowMs - 5000),
+        expiresAt: Timestamp.fromMillis(nowMs - 5000 + 30 * 24 * 60 * 60 * 1000),
+        revokedAt: Timestamp.fromMillis(nowMs - 1000),
+      }),
+      setDoc(doc(db, `userSessions/${tamperedSid}`), {
+        sessionId: tamperedSid,
+        uid,
+        mode: 'browser-session',
+        createdAt: Timestamp.fromMillis(nowMs - 5000),
+        expiresAt: Timestamp.fromMillis(nowMs - 5000 + 30 * 24 * 60 * 60 * 1000),
+        revokedAt: null,
+      }),
+    ]);
+  });
+
+  const validDb = testEnv.authenticatedContext(uid, { email_verified: true, sid: validSid }).firestore();
+  await assertSucceeds(getDoc(doc(validDb, `userPrivate/${uid}`)));
+
+  // Server-only session collections are never client-readable or writable.
+  await assertFails(getDoc(doc(validDb, `userSessions/${validSid}`)));
+  await assertFails(setDoc(doc(validDb, `userSessions/${validSid}`), { revokedAt: null }));
+  await assertFails(getDoc(doc(validDb, `userSecurityState/${uid}`)));
+  await assertFails(getDoc(doc(validDb, 'authChallenges/c1')));
+  await assertFails(getDoc(doc(validDb, 'consumedNativeAuth/k1')));
+  await assertFails(getDoc(doc(validDb, 'sessionAttempts/a1')));
+
+  const missingSidDb = testEnv.authenticatedContext(uid, { email_verified: true }).firestore();
+  const forgedSidDb = testEnv.authenticatedContext(uid, { email_verified: true, sid: 'f'.repeat(64) }).firestore();
+  const expiredDb = testEnv.authenticatedContext(uid, { email_verified: true, sid: expiredSid }).firestore();
+  const revokedDb = testEnv.authenticatedContext(uid, { email_verified: true, sid: revokedSid }).firestore();
+  const tamperedDb = testEnv.authenticatedContext(uid, { email_verified: true, sid: tamperedSid }).firestore();
+  const crossUserDb = testEnv.authenticatedContext(otherUid, { email_verified: true, sid: validSid }).firestore();
+
+  for (const deniedDb of [missingSidDb, forgedSidDb, expiredDb, revokedDb, tamperedDb, crossUserDb]) {
+    await assertFails(getDoc(doc(deniedDb, `userPrivate/${uid}`)));
+    await assertFails(updateDoc(doc(deniedDb, `userPrivate/${uid}`), {
+      uid,
+      privatePreferences: { x: 1 },
+      updatedAt: serverTimestamp(),
+    }));
+  }
+
+  // Disabled account in userSecurityState blocks even a valid session.
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), `userSecurityState/${uid}`), {
+      uid,
+      disabled: true,
+      revokedBefore: null,
+    });
+  });
+  await assertFails(getDoc(doc(validDb, `userPrivate/${uid}`)));
+
+  // Account-wide revocation cutoff blocks sessions created before revokedBefore.
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), `userSecurityState/${uid}`), {
+      uid,
+      disabled: false,
+      revokedBefore: Timestamp.fromMillis(nowMs),
+    });
+  });
+  await assertFails(getDoc(doc(validDb, `userPrivate/${uid}`)));
 });
