@@ -28,9 +28,13 @@ const call = (uid, data, emailVerified = true) => ({
   data,
 });
 
+function dateOffset(days) {
+  return new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+}
+
 async function acceptedStay(label, {
-  startDate = '2000-01-01',
-  endDate = '2000-01-05',
+  startDate = dateOffset(5),
+  endDate = dateOffset(7),
   travellerUid = `completion-traveller-${label}`,
 } = {}) {
   const hostUid = `completion-host-${label}`;
@@ -74,6 +78,35 @@ async function acceptedStay(label, {
   }), db);
   const requestId = result.requestId;
   await transitionRequest(call(hostUid, { requestId, action: 'accept' }), db);
+  const historicalStartDate = '2000-01-01';
+  const historicalEndDate = '2000-01-05';
+  const pendingTuple = createHash('sha256')
+    .update(JSON.stringify([travellerUid, listingId, startDate, endDate]))
+    .digest('hex');
+  const historicalTuple = createHash('sha256')
+    .update(JSON.stringify([travellerUid, listingId, historicalStartDate, historicalEndDate]))
+    .digest('hex');
+  await Promise.all([
+    db.doc(`hostingRequests/${requestId}`).update({
+      startDate: historicalStartDate,
+      endDate: historicalEndDate,
+    }),
+    db.doc(`listingSchedules/${listingId}/confirmed/${requestId}`).update({
+      startDate: historicalStartDate,
+      endDate: historicalEndDate,
+    }),
+    db.doc(`hostingRequestReservations/${pendingTuple}`).update({
+      activeRequestId: null,
+    }),
+    db.doc(`hostingRequestReservations/${historicalTuple}`).set({
+      travellerUid,
+      listingId,
+      startDate: historicalStartDate,
+      endDate: historicalEndDate,
+      activeRequestId: requestId,
+      updatedAt: Timestamp.now(),
+    }),
+  ]);
   return { hostUid, travellerUid, listingId, requestId };
 }
 
@@ -474,9 +507,11 @@ test('reviews require mutual completion and publish one anonymous projection wit
     averageRating: 5,
   });
   assert.deepEqual(hostDetails.otherParticipantReviews, [{
+    reviewId: hostReview.reviewId,
     rating: 5,
     text: null,
     publishedAt: hostDetails.otherParticipantReviews[0].publishedAt,
+    viewerCanReport: false,
   }]);
   assert.equal('otherParticipantUid' in hostDetails, false);
   const travellerStatsAfterFirst = (await db.doc(`profileReviewStats/${stay.travellerUid}`).get()).data();

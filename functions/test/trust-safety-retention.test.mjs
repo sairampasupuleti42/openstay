@@ -21,6 +21,7 @@ after(async () => deleteApp(app));
 
 const uid = (label) => `${label}-${runId}`;
 const id = (label) => createHash('sha256').update(`${runId}:${label}`).digest('hex');
+const digest = (value) => createHash('sha256').update(value).digest('hex');
 const call = (userId, data) => ({
   auth: userId ? { uid: userId, token: { email_verified: true } } : undefined,
   data,
@@ -32,8 +33,8 @@ test('case legal holds are independent, audited, and pause linked retention clea
   const targetUid = uid('retention-target');
   const caseId = id(`${runId}:retention-case`);
   const reportId = id(`${runId}:retention-report`);
-  const appealId = id(`${runId}:retention-appeal`);
   const actionId = id(`${runId}:retention-action`);
+  const appealId = digest(`appeal\0${targetUid}\0${actionId}`);
   const now = Timestamp.now();
   const expiredAt = Timestamp.fromMillis(now.toMillis() - 1000);
   await Promise.all([
@@ -60,17 +61,15 @@ test('case legal holds are independent, audited, and pause linked retention clea
     bindingVersion: 1,
   });
 
-  test('review retention purges only closed unheld cases after 180 days and preserves pending appeals', async () => {
+  test('review retention purges content after 180 days and preserves only pending/held metadata', async () => {
     const now = Timestamp.now();
-    const expiredAt = Timestamp.fromMillis(now.toMillis() - 1000);
-    const closedCaseId = id('review-retention-closed-case');
-    const openCaseId = id('review-retention-open-case');
-    const appealCaseId = id('review-retention-pending-appeal-case');
-    const heldCaseId = id('review-retention-held-case');
-    const seedReviewCase = async (caseId, status, legalHold = false) => {
-      const authorUid = uid(`author-${caseId}`);
-      const subjectUid = uid(`subject-${caseId}`);
-      const reviewId = id(`review-${caseId}`);
+    const closedAt = Timestamp.fromMillis(now.toMillis() - 181 * 86_400_000);
+    const expiredAt = Timestamp.fromMillis(closedAt.toMillis() + 180 * 86_400_000);
+    const seedReviewCase = async (label, status, legalHold = false) => {
+      const authorUid = uid(`author-${label}`);
+      const subjectUid = uid(`subject-${label}`);
+      const reviewId = id(`review-${label}`);
+      const caseId = digest(`case\0stayReview\0${reviewId}`);
       const decisionId = id(`decision-${caseId}`);
       await db.doc(`moderationCases/${caseId}`).set({
         caseId,
@@ -86,7 +85,7 @@ test('case legal holds are independent, audited, and pause linked retention clea
         status,
         assignedTo: uid('review-moderator'),
         legalHold,
-        closedAt: status === 'closed' ? expiredAt : null,
+        closedAt: status === 'closed' ? closedAt : null,
         retentionAt: expiredAt,
       });
       await db.doc(`stayReviews/${reviewId}`).set({
@@ -103,14 +102,14 @@ test('case legal holds are independent, audited, and pause linked retention clea
       });
       return { authorUid, subjectUid, reviewId, decisionId };
     };
-    const closed = await seedReviewCase(closedCaseId, 'closed');
-    const open = await seedReviewCase(openCaseId, 'resolved');
-    const pending = await seedReviewCase(appealCaseId, 'closed');
-    const held = await seedReviewCase(heldCaseId, 'closed', true);
+    const closed = await seedReviewCase('closed', 'closed');
+    const open = await seedReviewCase('open', 'resolved');
+    const pending = await seedReviewCase('pending', 'closed');
+    const held = await seedReviewCase('held', 'closed', true);
     await Promise.all([
       db.doc(`moderationActions/${closed.decisionId}`).set({
         actionId: closed.decisionId,
-        caseId: closedCaseId,
+        caseId: digest(`case\0stayReview\0${closed.reviewId}`),
         targetUid: closed.authorUid,
         targetType: 'stayReview',
         targetId: closed.reviewId,
@@ -119,7 +118,7 @@ test('case legal holds are independent, audited, and pause linked retention clea
       }),
       db.doc(`moderationActions/${pending.decisionId}`).set({
         actionId: pending.decisionId,
-        caseId: appealCaseId,
+        caseId: digest(`case\0stayReview\0${pending.reviewId}`),
         targetUid: pending.authorUid,
         targetType: 'stayReview',
         targetId: pending.reviewId,
@@ -127,12 +126,14 @@ test('case legal holds are independent, audited, and pause linked retention clea
         retentionAt: expiredAt,
       }),
     ]);
-    const pendingAppealId = id('review-retention-pending-appeal');
+    const pendingAppealId = digest(`appeal\0${pending.authorUid}\0${pending.decisionId}`);
     await db.doc(`appeals/${pendingAppealId}`).set({
       appealId: pendingAppealId,
-      caseId: appealCaseId,
+      caseId: digest(`case\0stayReview\0${pending.reviewId}`),
       targetUid: pending.authorUid,
       decisionActionId: pending.decisionId,
+      contentTargetType: 'stayReview',
+      contentTargetId: pending.reviewId,
       status: 'under_review',
       retentionAt: expiredAt,
       legalHold: false,
@@ -141,15 +142,17 @@ test('case legal holds are independent, audited, and pause linked retention clea
     await purgeExpiredRecords(db, now);
 
     assert.equal((await db.doc(`stayReviews/${closed.reviewId}`).get()).exists, false);
-    assert.equal((await db.doc(`moderationCases/${closedCaseId}`).get()).exists, false);
+    assert.equal((await db.doc(`moderationCases/${digest(`case\0stayReview\0${closed.reviewId}`)}`).get()).exists, false);
     const expectedAuditId = createHash('sha256')
       .update(`stay-review-retention-purge\0${closed.reviewId}`).digest('hex');
     const deletionAudit = await db.doc(`auditLogs/${expectedAuditId}`).get();
     assert.equal(deletionAudit.data().action, 'stay_review_permanently_deleted');
     assert.equal((await db.doc(`stayReviews/${open.reviewId}`).get()).exists, true);
-    assert.equal((await db.doc(`stayReviews/${pending.reviewId}`).get()).exists, true);
-    assert.equal((await db.doc(`moderationCases/${appealCaseId}`).get()).exists, true);
-    assert.equal((await db.doc(`stayReviews/${held.reviewId}`).get()).exists, true);
+    assert.equal((await db.doc(`stayReviews/${pending.reviewId}`).get()).exists, false);
+    assert.equal((await db.doc(`appeals/${pendingAppealId}`).get()).data().reason, null);
+    assert.equal((await db.doc(`moderationCases/${digest(`case\0stayReview\0${pending.reviewId}`)}`).get()).exists, true);
+    assert.equal((await db.doc(`stayReviews/${held.reviewId}`).get()).exists, false);
+    assert.equal((await db.doc(`moderationCases/${digest(`case\0stayReview\0${held.reviewId}`)}`).get()).data().legalHold, true);
   });
   await db.doc(`moderationCases/${caseId}`).set({
     caseId,
@@ -253,7 +256,9 @@ test('review-case holds require an independent unrestricted super administrator 
   const moderatorUid = uid('review-hold-moderator');
   const authorUid = uid('review-hold-author');
   const subjectUid = uid('review-hold-subject');
-  const caseId = id('review-hold-case');
+  const reviewId = id('review-hold-review');
+  const caseId = digest(`case\0stayReview\0${reviewId}`);
+  const requestId = id('review-hold-request');
   const closedAt = Timestamp.now();
   await Promise.all([
     db.doc(`users/${adminUid}`).set({ uid: adminUid, accountStatus: 'active' }),
@@ -264,12 +269,16 @@ test('review-case holds require an independent unrestricted super administrator 
       uid: adminUid, email: 'sairampasupuleti.42@gmail.com', status: 'active', bindingVersion: 1,
     }),
     db.doc(`moderationCases/${caseId}`).set({
-      caseId, targetType: 'stayReview', targetId: id('review-hold-review'),
-      targetUid: authorUid, requestId: id('review-hold-request'),
+      caseId, targetType: 'stayReview', targetId: reviewId,
+      targetUid: authorUid, requestId,
       reviewAuthorUid: authorUid, reviewSubjectUid: subjectUid,
       reporterUids: [subjectUid], conflictUids: [authorUid, subjectUid],
       status: 'closed', closedAt, legalHold: false,
       retentionAt: Timestamp.fromMillis(closedAt.toMillis() + 180 * 86_400_000),
+    }),
+    db.doc(`stayReviews/${reviewId}`).set({
+      reviewId, requestId, authorUid, subjectUid, status: 'moderation_hidden',
+      moderationCaseId: caseId,
     }),
   ]);
   const input = {
@@ -310,16 +319,16 @@ test('review-case holds require an independent unrestricted super administrator 
   assert.equal((await db.collection(`moderationCases/${caseId}/legalHoldEvents`).get()).size, 2);
 });
 
-test('review-case retention protects pending appeals and holds and preserves outcome history', async () => {
+test('review-case retention purges content while preserving held compact appeal history', async () => {
   const adminUid = uid('review-lifecycle-admin');
   const moderatorUid = uid('review-lifecycle-moderator');
   const reviewerUid = uid('review-lifecycle-reviewer');
   const authorUid = uid('review-lifecycle-author');
   const subjectUid = uid('review-lifecycle-subject');
-  const caseId = id('review-lifecycle-case');
   const reviewId = id('review-lifecycle-review');
+  const caseId = digest(`case\0stayReview\0${reviewId}`);
   const actionId = id('review-lifecycle-action');
-  const appealId = id('review-lifecycle-appeal');
+  const appealId = digest(`appeal\0${authorUid}\0${actionId}`);
   const now = Timestamp.now();
   await Promise.all([
     ...[adminUid, moderatorUid, reviewerUid, authorUid].map((uidValue) =>
@@ -337,15 +346,18 @@ test('review-case retention protects pending appeals and holds and preserves out
       status: 'resolved', assignedTo: moderatorUid, legalHold: false,
     }),
     db.doc(`stayReviews/${reviewId}`).set({
-      reviewId, authorUid, subjectUid, status: 'moderation_hidden',
+      reviewId, requestId: id('review-lifecycle-request'),
+      authorUid, subjectUid, status: 'moderation_hidden',
       moderationCaseId: caseId, moderationDecisionId: actionId, rating: 3,
     }),
     db.doc(`moderationActions/${actionId}`).set({
-      caseId, actionId, targetUid: authorUid, targetId: reviewId, actorUid: moderatorUid,
+      caseId, actionId, targetUid: authorUid, targetType: 'stayReview',
+      targetId: reviewId, actorUid: moderatorUid,
       action: 'stay_review_hidden', createdAt: now, retentionAt: null,
     }),
     db.doc(`appeals/${appealId}`).set({
       appealId, caseId, targetUid: authorUid, decisionActionId: actionId,
+      contentTargetType: 'stayReview', contentTargetId: reviewId,
       status: 'under_review', assignedTo: reviewerUid, retentionAt: null,
     }),
   ]);
@@ -358,7 +370,8 @@ test('review-case retention protects pending appeals and holds and preserves out
   await purgeExpiredRecords(db, Timestamp.fromMillis(deadline - 1));
   assert.equal((await db.doc(`stayReviews/${reviewId}`).get()).exists, true);
   await purgeExpiredRecords(db, Timestamp.fromMillis(deadline));
-  assert.equal((await db.doc(`stayReviews/${reviewId}`).get()).exists, true);
+  assert.equal((await db.doc(`stayReviews/${reviewId}`).get()).exists, false);
+  assert.equal((await db.doc(`appeals/${appealId}`).get()).data().reason, null);
   await decideAppeal(call(reviewerUid, {
     appealId, outcome: 'upheld', reason: 'The original decision is supported.',
     idempotencyKey: 'review-lifecycle-decision-001',
@@ -371,7 +384,7 @@ test('review-case retention protects pending appeals and holds and preserves out
   };
   await updateCaseLegalHold(call(adminUid, hold), db);
   await purgeExpiredRecords(db, Timestamp.fromMillis(deadline));
-  assert.equal((await db.doc(`appeals/${appealId}`).get()).exists, true);
+  assert.equal((await db.doc(`appeals/${appealId}`).get()).exists, false);
   await updateCaseLegalHold(call(adminUid, {
     ...hold, held: false, idempotencyKey: 'review-lifecycle-release-001',
   }), db);

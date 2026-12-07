@@ -377,6 +377,14 @@ policy and two Low findings remain deferred as documented in
 [M5.11](docs/m5.11-platform-reliability-member-experience.md). This progress
 does not mark M5.10 release-complete or clear its release gates.
 
+### Phase 6 release readiness
+
+The consolidated M5.1–M5.6 audit, Phase 6 issue register, local verification
+evidence, operator actions, and remaining release gates are recorded in
+[the Phase 6 review and readiness report](docs/phase-6-review-moderation-session-reliability.md).
+The M5.20 historical **NO-GO** remains unchanged; local emulator results do
+not verify production configuration or authorize deployment.
+
 ### MVP and phase gates
 
 The proposed MVP centers on accounts and profiles, host listings, discovery,

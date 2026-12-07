@@ -13,6 +13,7 @@ const engagement_js_1 = require("../community/engagement.js");
 const blocking_js_1 = require("../trust/blocking.js");
 const conversations_js_1 = require("../hosting/conversations.js");
 const stay_completion_js_1 = require("../hosting/stay-completion.js");
+const review_moderation_js_1 = require("../trust-safety/review-moderation.js");
 const pageSize = 10;
 const pageByteLimit = 512 * 1024;
 const categories = {
@@ -30,6 +31,64 @@ const categories = {
 };
 function createAppealId(uid, decisionActionId) {
     return (0, node_crypto_1.createHash)('sha256').update(`appeal\0${uid}\0${decisionActionId}`).digest('hex');
+}
+function reviewCaseId(reviewId) {
+    return (0, node_crypto_1.createHash)('sha256').update(`case\0stayReview\0${reviewId}`).digest('hex');
+}
+function isReviewAppealOutcome(value) {
+    return value === 'upheld' || value === 'overturned';
+}
+function validReviewCaseLink(caseId, reviewId, uid, data) {
+    return !!data
+        && data['caseId'] === caseId
+        && data['targetType'] === 'stayReview'
+        && data['targetId'] === reviewId
+        && data['targetUid'] === uid
+        && data['reviewAuthorUid'] === uid
+        && typeof data['reviewSubjectUid'] === 'string'
+        && data['reviewSubjectUid'] !== uid
+        && data['status'] === 'closed'
+        && data['closedAt'] instanceof firestore_1.Timestamp
+        && data['retentionAt'] instanceof firestore_1.Timestamp
+        && typeof data['legalHold'] === 'boolean';
+}
+async function latestCompactReviewAppeal(transaction, db, uid, reviewId) {
+    const records = await transaction.get(db.collection('auditLogs')
+        .where('targetUid', '==', uid)
+        .where('action', '==', 'stay_review_appeal_retained')
+        .where('reviewId', '==', reviewId)
+        .limit(51));
+    if (records.size > 50) {
+        throw new https_1.HttpsError('resource-exhausted', 'This review has too much retained appeal history to export safely.');
+    }
+    const matching = records.docs.map((record) => {
+        const data = record.data();
+        const decisionId = data['decisionActionId'];
+        const appealId = typeof decisionId === 'string' && /^[a-f0-9]{64}$/.test(decisionId)
+            ? createAppealId(uid, decisionId)
+            : null;
+        const historyId = appealId
+            ? (0, review_moderation_js_1.reviewRetentionHistoryAuditId)(`appeals/${appealId}`)
+            : null;
+        if (!appealId || !historyId || record.id !== historyId
+            || data['auditId'] !== historyId || data['targetUid'] !== uid
+            || data['reviewId'] !== reviewId
+            || data['reviewCaseId'] !== reviewCaseId(reviewId)
+            || data['appealId'] !== appealId
+            || !isReviewAppealOutcome(data['outcome'])
+            || !(data['decidedAt'] instanceof firestore_1.Timestamp)
+            || !(data['retentionAt'] instanceof firestore_1.Timestamp)) {
+            throw new https_1.HttpsError('failed-precondition', 'A review appeal requires attention.');
+        }
+        return { id: record.id, data };
+    });
+    matching.sort((left, right) => right.data['decidedAt'].toMillis() - left.data['decidedAt'].toMillis());
+    if (matching.length > 1
+        && matching[0].data['decidedAt'].toMillis()
+            === matching[1].data['decidedAt'].toMillis()) {
+        throw new https_1.HttpsError('failed-precondition', 'A review appeal requires attention.');
+    }
+    return matching[0] ?? null;
 }
 exports.getMyDataExportPage = (0, https_1.onCall)({ region: 'us-central1', enforceAppCheck: app_check_js_1.enforceAppCheck }, (request) => readDataExportPage(request, (0, firestore_db_js_1.getTargetFirestore)()));
 function select(data, fields) {
@@ -85,8 +144,16 @@ async function readDataExportPage(request, db) {
     const config = categories[category];
     return db.runTransaction(async (tx) => {
         await (0, policy_js_1.assertEligible)(tx, db, uid, 'FULL_ACCOUNT');
+        const reviewHistoryStage = category === 'reviews'
+            && (cursor === 'reviewAppealHistory'
+                || typeof cursor === 'string' && cursor.startsWith('auditLogs/'));
         let query;
-        if (category === 'follows') {
+        if (reviewHistoryStage) {
+            query = db.collection('auditLogs')
+                .where('targetUid', '==', uid)
+                .where('action', '==', 'stay_review_appeal_retained');
+        }
+        else if (category === 'follows') {
             query = db.collection(`communityFollows/${uid}/following`);
         }
         else {
@@ -101,15 +168,20 @@ async function readDataExportPage(request, db) {
         if (typeof cursor === 'string') {
             const parts = cursor.split('/');
             const expected = category === 'follows' ? ['communityFollows', uid, 'following'] : null;
-            const valid = expected
-                ? parts.length === 4 && expected.every((part, index) => parts[index] === part)
-                : 'group' in config
-                    ? parts.length === 4 && parts[0] === (category === 'messages' ? 'conversations' : 'communityPosts') && parts[2] === config.collection
-                    : parts.length === 2 && parts[0] === config.collection;
-            if (!valid || parts.some((part) => !part)) {
+            const valid = category === 'reviews' && cursor === 'reviewAppealHistory'
+                ? true
+                : reviewHistoryStage
+                    ? parts.length === 2 && parts[0] === 'auditLogs'
+                    : expected
+                        ? parts.length === 4 && expected.every((part, index) => parts[index] === part)
+                        : 'group' in config
+                            ? parts.length === 4 && parts[0] === (category === 'messages' ? 'conversations' : 'communityPosts') && parts[2] === config.collection
+                            : parts.length === 2 && parts[0] === config.collection;
+            if (!valid || cursor !== 'reviewAppealHistory' && parts.some((part) => !part)) {
                 throw new https_1.HttpsError('invalid-argument', 'The export cursor is invalid.');
             }
-            query = query.startAfter(db.doc(cursor));
+            if (cursor !== 'reviewAppealHistory')
+                query = query.startAfter(db.doc(cursor));
         }
         const snapshot = await tx.get(query);
         const docs = snapshot.docs.slice(0, pageSize);
@@ -118,6 +190,99 @@ async function readDataExportPage(request, db) {
         let bytes = 2;
         for (const doc of docs) {
             const data = doc.data();
+            if (reviewHistoryStage) {
+                if (data['action'] !== 'stay_review_appeal_retained') {
+                    consumed++;
+                    continue;
+                }
+                const reviewId = data['reviewId'];
+                if (typeof reviewId !== 'string' || !/^[a-f0-9]{64}$/.test(reviewId)) {
+                    consumed++;
+                    continue;
+                }
+                const caseId = reviewCaseId(reviewId);
+                const latestHistory = await latestCompactReviewAppeal(tx, db, uid, reviewId);
+                if (!latestHistory || latestHistory.id !== doc.id) {
+                    consumed++;
+                    continue;
+                }
+                const decisionId = data['decisionActionId'];
+                const appealId = typeof decisionId === 'string' && /^[a-f0-9]{64}$/.test(decisionId)
+                    ? createAppealId(uid, decisionId)
+                    : null;
+                const expectedHistoryId = appealId
+                    ? (0, review_moderation_js_1.reviewRetentionHistoryAuditId)(`appeals/${appealId}`)
+                    : null;
+                if (!appealId || !expectedHistoryId
+                    || doc.id !== expectedHistoryId
+                    || data['auditId'] !== expectedHistoryId
+                    || data['targetUid'] !== uid
+                    || data['reviewCaseId'] !== caseId
+                    || data['appealId'] !== appealId
+                    || !isReviewAppealOutcome(data['outcome'])
+                    || !(data['decidedAt'] instanceof firestore_1.Timestamp)
+                    || !(data['retentionAt'] instanceof firestore_1.Timestamp)) {
+                    throw new https_1.HttpsError('failed-precondition', 'A review appeal requires attention.');
+                }
+                if ((await tx.get(db.doc(`stayReviews/${reviewId}`))).exists) {
+                    consumed++;
+                    continue;
+                }
+                const caseSnapshot = await tx.get(db.doc(`moderationCases/${caseId}`));
+                const caseData = caseSnapshot.data();
+                if (caseData && !validReviewCaseLink(caseId, reviewId, uid, caseData)) {
+                    throw new https_1.HttpsError('failed-precondition', 'A review appeal requires attention.');
+                }
+                if (caseData) {
+                    if (typeof caseData['decisionActionId'] !== 'string'
+                        || !/^[a-f0-9]{64}$/.test(caseData['decisionActionId'])) {
+                        throw new https_1.HttpsError('failed-precondition', 'A review appeal requires attention.');
+                    }
+                    if (caseData['decisionActionId'] !== decisionId) {
+                        consumed++;
+                        continue;
+                    }
+                    const currentAppeal = (await tx.get(db.doc(`appeals/${appealId}`))).data();
+                    if (currentAppeal && (currentAppeal['appealId'] !== appealId
+                        || currentAppeal['targetUid'] !== uid
+                        || currentAppeal['caseId'] !== caseId
+                        || currentAppeal['decisionActionId'] !== decisionId
+                        || currentAppeal['contentTargetType'] !== 'stayReview'
+                        || currentAppeal['contentTargetId'] !== reviewId
+                        || currentAppeal['status'] !== 'decided'
+                        || currentAppeal['outcome'] !== data['outcome']
+                        || !(currentAppeal['decidedAt'] instanceof firestore_1.Timestamp)
+                        || currentAppeal['decidedAt'].toMillis() !== data['decidedAt'].toMillis())) {
+                        throw new https_1.HttpsError('failed-precondition', 'A review appeal requires attention.');
+                    }
+                }
+                const withinRetention = data['retentionAt'].toMillis() > Date.now();
+                if (!withinRetention
+                    && (!validReviewCaseLink(caseId, reviewId, uid, caseData)
+                        || caseData?.['legalHold'] !== true)) {
+                    consumed++;
+                    continue;
+                }
+                const item = {
+                    id: reviewId,
+                    moderationAppeal: {
+                        status: 'decided',
+                        outcome: data['outcome'],
+                        decisionReason: null,
+                        decidedAt: data['decidedAt'].toDate().toISOString(),
+                    },
+                };
+                const itemBytes = Buffer.byteLength(JSON.stringify(item), 'utf8') + 1;
+                if (itemBytes + 2 > pageByteLimit) {
+                    throw new https_1.HttpsError('resource-exhausted', 'An export record exceeds the supported page size.');
+                }
+                if (bytes + itemBytes > pageByteLimit)
+                    break;
+                bytes += itemBytes;
+                items.push(item);
+                consumed++;
+                continue;
+            }
             if (category === 'comments' && data['status'] !== 'active') {
                 consumed++;
                 continue;
@@ -143,7 +308,7 @@ async function readDataExportPage(request, db) {
                 const requestId = data['requestId'];
                 if (!/^[a-f0-9]{64}$/.test(doc.id) || data['reviewId'] !== doc.id
                     || typeof requestId !== 'string' || !/^[a-f0-9]{64}$/.test(requestId)
-                    || !['published', 'moderation_hidden'].includes(String(data['status']))) {
+                    || (data['status'] !== 'published' && data['status'] !== 'moderation_hidden')) {
                     consumed++;
                     continue;
                 }
@@ -165,19 +330,97 @@ async function readDataExportPage(request, db) {
             }
             const item = select(data, config.fields);
             if (category === 'reviews') {
-                const decisionId = data['moderationHistoryId'] ?? data['moderationDecisionId'];
+                const historyId = data['moderationHistoryId'];
+                const currentDecisionId = data['moderationDecisionId'];
+                if ((historyId != null && (typeof historyId !== 'string' || !/^[a-f0-9]{64}$/.test(historyId)))
+                    || (currentDecisionId != null
+                        && (typeof currentDecisionId !== 'string' || !/^[a-f0-9]{64}$/.test(currentDecisionId)))
+                    || (data['status'] === 'moderation_hidden' && currentDecisionId == null)
+                    || (historyId != null && currentDecisionId != null && historyId !== currentDecisionId)) {
+                    throw new https_1.HttpsError('failed-precondition', 'A review appeal requires attention.');
+                }
+                const decisionId = historyId ?? currentDecisionId;
                 if (typeof decisionId === 'string' && /^[a-f0-9]{64}$/.test(decisionId)) {
                     const appealId = createAppealId(uid, decisionId);
+                    const caseId = reviewCaseId(doc.id);
+                    if ((data['status'] === 'moderation_hidden' && data['moderationCaseId'] !== caseId)
+                        || (data['moderationCaseId'] != null && data['moderationCaseId'] !== caseId)) {
+                        throw new https_1.HttpsError('failed-precondition', 'A review appeal requires attention.');
+                    }
+                    const decision = (await tx.get(db.doc(`moderationActions/${decisionId}`))).data();
+                    if (decision && (decision['actionId'] !== decisionId
+                        || decision['caseId'] !== caseId || decision['targetType'] !== 'stayReview'
+                        || decision['targetId'] !== doc.id || decision['targetUid'] !== uid
+                        || decision['action'] !== 'stay_review_hidden')) {
+                        throw new https_1.HttpsError('failed-precondition', 'A review appeal requires attention.');
+                    }
+                    if (!decision) {
+                        const retainedDecisionId = (0, review_moderation_js_1.reviewRetentionHistoryAuditId)(`moderationActions/${decisionId}`);
+                        const retainedDecision = (await tx.get(db.doc(`auditLogs/${retainedDecisionId}`))).data();
+                        if (retainedDecision && (retainedDecision['auditId'] !== retainedDecisionId
+                            || retainedDecision['reviewCaseId'] !== caseId || retainedDecision['targetUid'] !== uid
+                            || retainedDecision['decisionActionId'] !== decisionId
+                            || retainedDecision['action'] !== 'stay_review_decision_retained'
+                            || retainedDecision['decision'] !== 'stay_review_hidden')) {
+                            throw new https_1.HttpsError('failed-precondition', 'A review appeal requires attention.');
+                        }
+                    }
                     const appeal = (await tx.get(db.doc(`appeals/${appealId}`))).data();
-                    if (appeal?.['targetUid'] === uid && appeal['decisionActionId'] === decisionId) {
+                    if (appeal) {
+                        if (appeal['appealId'] !== appealId || appeal['targetUid'] !== uid
+                            || appeal['caseId'] !== caseId || appeal['contentTargetType'] !== 'stayReview'
+                            || appeal['contentTargetId'] !== doc.id || appeal['decisionActionId'] !== decisionId
+                            || (appeal['status'] !== 'submitted' && appeal['status'] !== 'under_review'
+                                && appeal['status'] !== 'decided')
+                            || (appeal['status'] === 'decided'
+                                ? !isReviewAppealOutcome(appeal['outcome'])
+                                    || !(appeal['decidedAt'] instanceof firestore_1.Timestamp)
+                                : appeal['outcome'] != null)) {
+                            throw new https_1.HttpsError('failed-precondition', 'A review appeal requires attention.');
+                        }
                         item['moderationAppeal'] = {
                             status: appeal['status'],
                             outcome: appeal['outcome'] ?? null,
-                            decisionReason: appeal['decisionReason'] ?? null,
+                            decisionReason: null,
                             decidedAt: appeal['decidedAt'] instanceof firestore_1.Timestamp
                                 ? appeal['decidedAt'].toDate().toISOString()
                                 : null,
                         };
+                    }
+                    else {
+                        const historyId = (0, review_moderation_js_1.reviewRetentionHistoryAuditId)(`appeals/${appealId}`);
+                        const history = (await tx.get(db.doc(`auditLogs/${historyId}`))).data();
+                        if (history) {
+                            if (history['auditId'] !== historyId
+                                || history['action'] !== 'stay_review_appeal_retained'
+                                || history['targetUid'] !== uid
+                                || history['decisionActionId'] !== decisionId
+                                || history['appealId'] !== appealId
+                                || history['reviewCaseId'] !== caseId
+                                || !isReviewAppealOutcome(history['outcome'])
+                                || !(history['decidedAt'] instanceof firestore_1.Timestamp)
+                                || !(history['retentionAt'] instanceof firestore_1.Timestamp)) {
+                                throw new https_1.HttpsError('failed-precondition', 'A review appeal requires attention.');
+                            }
+                            const withinRetention = history['retentionAt'].toMillis() > Date.now();
+                            let heldAfterExpiry = false;
+                            if (!withinRetention) {
+                                const caseData = (await tx.get(db.doc(`moderationCases/${caseId}`))).data();
+                                if (caseData && (!validReviewCaseLink(caseId, doc.id, uid, caseData)
+                                    || caseData['reviewSubjectUid'] !== data['subjectUid'])) {
+                                    throw new https_1.HttpsError('failed-precondition', 'A review appeal requires attention.');
+                                }
+                                heldAfterExpiry = caseData?.['legalHold'] === true;
+                            }
+                            if (withinRetention || heldAfterExpiry) {
+                                item['moderationAppeal'] = {
+                                    status: 'decided',
+                                    outcome: history['outcome'],
+                                    decisionReason: null,
+                                    decidedAt: history['decidedAt'].toDate().toISOString(),
+                                };
+                            }
+                        }
                     }
                 }
             }
@@ -216,6 +459,25 @@ async function readDataExportPage(request, db) {
             items.push(item);
             consumed++;
         }
-        return { items, nextCursor: consumed < snapshot.size ? docs[consumed - 1].ref.path : null };
+        let nextCursor = consumed < snapshot.size ? docs[consumed - 1].ref.path : null;
+        if (category === 'reviews' && !reviewHistoryStage && nextCursor === null) {
+            const compactOutcomes = await tx.get(db.collection('auditLogs')
+                .where('targetUid', '==', uid)
+                .where('action', '==', 'stay_review_appeal_retained')
+                .orderBy(firestore_1.FieldPath.documentId())
+                .limit(pageSize + 1));
+            let mayHaveDeletedReview = compactOutcomes.size > pageSize;
+            for (const compact of compactOutcomes.docs) {
+                const reviewId = compact.data()['reviewId'];
+                if (typeof reviewId === 'string' && /^[a-f0-9]{64}$/.test(reviewId)
+                    && !(await tx.get(db.doc(`stayReviews/${reviewId}`))).exists) {
+                    mayHaveDeletedReview = true;
+                    break;
+                }
+            }
+            if (mayHaveDeletedReview)
+                nextCursor = 'reviewAppealHistory';
+        }
+        return { items, nextCursor };
     });
 }

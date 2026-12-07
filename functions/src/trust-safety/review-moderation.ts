@@ -207,6 +207,9 @@ export async function moderateReview(
       })) {
         throw new HttpsError('failed-precondition', 'An independent appeal review is in progress.');
       }
+      await queueModerationNotification(
+        transaction, db, authorUid, operationId, 'stay_review_restored', now,
+      );
       transaction.update(reviewRef, {
         status: 'published',
         moderationCaseId: FieldValue.delete(),
@@ -227,9 +230,6 @@ export async function moderateReview(
         ratingTotal: stats['ratingTotal'] + review['rating'],
         updatedAt: now,
       });
-      await queueModerationNotification(
-        transaction, db, authorUid, operationId, 'stay_review_restored', now,
-      );
     }
 
     transaction.create(actionRef, {

@@ -27,7 +27,8 @@ test('review export preserves a safe appeal outcome after retention cleanup', as
   const caseId = hash(`case\0stayReview\0${reviewId}`);
   const appealId = hash(`appeal\0${author}\0${decisionId}`);
   const now = Timestamp.now();
-  const expiredAt = Timestamp.fromMillis(now.toMillis() - 1);
+  const closedAt = Timestamp.fromMillis(now.toMillis() - 180 * 86_400_000 - 1);
+  const expiredAt = Timestamp.fromMillis(closedAt.toMillis() + 180 * 86_400_000);
   await Promise.all([
     db.doc(`users/${author}`).set({ uid: author, accountStatus: 'active' }),
     db.doc(`users/${subject}`).set({ uid: subject, accountStatus: 'active' }),
@@ -37,27 +38,60 @@ test('review export preserves a safe appeal outcome after retention cleanup', as
     db.doc(`stayReviews/${reviewId}`).set({
       reviewId, requestId, authorUid: author, subjectUid: subject,
       status: 'published', rating: 3, text: 'My review', moderationHistoryId: decisionId,
+      moderationCaseId: caseId, retentionAt: expiredAt,
+    }),
+    db.doc(`publishedStayReviews/${reviewId}`).set({
+      reviewId, subjectUid: subject, rating: 3, text: null, status: 'published',
     }),
     db.doc(`moderationCases/${caseId}`).set({
       caseId, targetType: 'stayReview', targetId: reviewId,
       targetUid: author, reviewAuthorUid: author, reviewSubjectUid: subject,
-      status: 'closed', legalHold: false, retentionAt: expiredAt,
+      requestId, reporterUids: [subject], conflictUids: [author, subject],
+      status: 'closed', resolution: 'unsubstantiated', closedAt,
+      legalHold: false, retentionAt: expiredAt,
+    }),
+    db.doc(`moderationActions/${decisionId}`).set({
+      actionId: decisionId, caseId, targetType: 'stayReview', targetId: reviewId,
+      targetUid: author, action: 'stay_review_hidden', createdAt: closedAt,
+      retentionAt: expiredAt,
     }),
     db.doc(`appeals/${appealId}`).set({
       appealId, caseId, decisionActionId: decisionId, targetUid: author,
+      contentTargetType: 'stayReview', contentTargetId: reviewId,
       status: 'decided', outcome: 'overturned', decidedAt: now, retentionAt: expiredAt,
       reason: 'private-reason', decisionReason: 'private-decision-reason',
       additionalEvidence: 'private-evidence', reporterUid: 'private-reporter',
     }),
+    db.doc(`profileReviewStats/${subject}`).set({
+      uid: subject, reviewCount: 1, ratingTotal: 3,
+    }),
   ]);
-  const exportReviews = (uid) => readDataExportPage(call(uid, { category: 'reviews', cursor: null }), db);
+  const exportReviews = async (uid) => {
+    const items = [];
+    let cursor = null;
+    do {
+      const page = await readDataExportPage(
+        call(uid, { category: 'reviews', cursor }), db,
+      );
+      items.push(...page.items);
+      cursor = page.nextCursor;
+    } while (cursor);
+    return { items, nextCursor: null };
+  };
   const before = await exportReviews(author);
   assert.equal(before.items[0].moderationAppeal.outcome, 'overturned');
   assert.equal(before.items[0].moderationAppeal.decisionReason, null);
   assert.deepEqual((await exportReviews(subject)).items, []);
   await purgeExpiredRecords(db, now);
   assert.equal((await db.doc(`appeals/${appealId}`).get()).exists, false);
+  assert.equal((await db.doc(`stayReviews/${reviewId}`).get()).exists, false);
+  const compactAppeals = await db.collection('auditLogs')
+    .where('targetUid', '==', author)
+    .where('action', '==', 'stay_review_appeal_retained')
+    .get();
+  assert.equal(compactAppeals.size, 1);
   const after = await exportReviews(author);
+  assert.equal(after.items.length, 1);
   assert.deepEqual(after.items[0].moderationAppeal, before.items[0].moderationAppeal);
   assert.doesNotMatch(JSON.stringify(after), /private-reason|private-decision-reason|private-evidence|private-reporter/);
 });
@@ -144,6 +178,10 @@ test('discovery changes update the projection and cannot be replayed after deact
     const traveller = `traveller-${randomUUID()}`;
     const outsider = `outsider-${randomUUID()}`;
     const requestId = 'c'.repeat(64);
+    const hiddenReviewId = '2'.repeat(64);
+    const decisionId = 'e'.repeat(64);
+    const caseId = createHash('sha256').update(`case\0stayReview\0${hiddenReviewId}`).digest('hex');
+    const appealId = createHash('sha256').update(`appeal\0${traveller}\0${decisionId}`).digest('hex');
     const now = Timestamp.now();
     await Promise.all([
       ...[host, traveller, outsider].map((uid) => db.doc(`users/${uid}`).set({ uid, accountStatus: 'active' })),
@@ -177,21 +215,22 @@ test('discovery changes update the projection and cannot be replayed after deact
           reviewId: '3'.repeat(64),
           requestId, authorUid: host, subjectUid: traveller, status: 'published', rating: 4, text: 'private review',
       }),
-      db.doc(`stayReviews/${'2'.repeat(64)}`).set({
-        reviewId: '2'.repeat(64),
+      db.doc(`stayReviews/${hiddenReviewId}`).set({
+        reviewId: hiddenReviewId,
         requestId,
         authorUid: traveller,
         subjectUid: host,
         status: 'moderation_hidden',
         rating: 2,
         text: 'my hidden review',
-        moderationHistoryId: 'e'.repeat(64),
-        moderationDecisionId: 'e'.repeat(64),
+        moderationHistoryId: decisionId,
+        moderationDecisionId: decisionId,
+        moderationCaseId: caseId,
       }),
-      db.doc(`appeals/${createHash('sha256').update(`appeal\0${traveller}\0${'e'.repeat(64)}`).digest('hex')}`).set({
-        appealId: 'appeal-record',
+      db.doc(`appeals/${appealId}`).set({
+        appealId, caseId, contentTargetType: 'stayReview', contentTargetId: hiddenReviewId,
         targetUid: traveller,
-        decisionActionId: 'e'.repeat(64),
+        decisionActionId: decisionId,
         status: 'decided',
         outcome: 'overturned',
         decisionReason: 'The review should be restored.',
@@ -199,6 +238,10 @@ test('discovery changes update the projection and cannot be replayed after deact
         reporterUid: 'private-reporter',
         internalStaffNotes: 'never export',
         investigationMaterial: 'never export',
+      }),
+      db.doc(`moderationActions/${decisionId}`).set({
+        actionId: decisionId, caseId, targetType: 'stayReview', targetId: hiddenReviewId,
+        targetUid: traveller, action: 'stay_review_hidden',
       }),
     ]);
     const ownMessages = await readDataExportPage(call(traveller, { category: 'messages' }), db);

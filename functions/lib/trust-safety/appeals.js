@@ -14,6 +14,7 @@ const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
 const firestore_db_js_1 = require("../firestore-db.js");
 const community_moderation_js_1 = require("./community-moderation.js");
+const review_moderation_js_1 = require("./review-moderation.js");
 const policy_js_1 = require("./policy.js");
 const callableOptions = {
     region: 'us-central1',
@@ -67,16 +68,25 @@ function activeReporters(data) {
 function assertIndependentReviewer(appeal, action, caseData, reviewerUid) {
     const conflicts = caseData?.['conflictUids'];
     const reporters = caseData?.['reporterUids'];
+    const retainedReviewCase = caseData?.['retentionState'] === 'review_metadata_only'
+        && caseData['targetType'] === 'stayReview'
+        && caseData['status'] === 'closed'
+        && caseData['targetUid'] === caseData['reviewAuthorUid']
+        && typeof caseData['reviewAuthorUid'] === 'string'
+        && typeof caseData['reviewSubjectUid'] === 'string'
+        && caseData['reviewAuthorUid'] !== caseData['reviewSubjectUid'];
     if (appeal['targetUid'] === reviewerUid
         || action['actorUid'] === reviewerUid
         || activeReporters(caseData).includes(reviewerUid)
         || Array.isArray(conflicts) && conflicts.includes(reviewerUid)
         || caseData?.['reviewAuthorUid'] === reviewerUid
         || caseData?.['reviewSubjectUid'] === reviewerUid
-        || conflicts !== undefined && (!Array.isArray(conflicts)
-            || !conflicts.every((value) => typeof value === 'string'))
-        || reporters !== undefined && (!Array.isArray(reporters)
-            || !reporters.every((value) => typeof value === 'string'))) {
+        || conflicts !== undefined && !(retainedReviewCase && conflicts === null)
+            && (!Array.isArray(conflicts)
+                || !conflicts.every((value) => typeof value === 'string'))
+        || reporters !== undefined && !(retainedReviewCase && reporters === null)
+            && (!Array.isArray(reporters)
+                || !reporters.every((value) => typeof value === 'string'))) {
         throw new https_1.HttpsError('permission-denied', 'An independent reviewer is required.');
     }
 }
@@ -489,7 +499,7 @@ async function decideAppeal(request, db) {
     ]);
     const { appealId, outcome, level, reason, idempotencyKey } = input;
     if (typeof appealId !== 'string' || !idPattern.test(appealId)
-        || !['upheld', 'overturned', 'modified'].includes(String(outcome))
+        || (outcome !== 'upheld' && outcome !== 'overturned' && outcome !== 'modified')
         || (outcome === 'modified' && ![1, 2, 3, 4, 5].includes(level))
         || (outcome !== 'modified' && level !== undefined)
         || !text(reason, 2000)
@@ -516,7 +526,11 @@ async function decideAppeal(request, db) {
                 || saved?.['reason'] !== reason.trim() || saved?.['level'] !== (level ?? null)) {
                 throw new https_1.HttpsError('already-exists', 'This appeal key was used for another decision.');
             }
-            return { appealId, outcome: saved['outcome'] };
+            return {
+                appealId,
+                outcome: saved['outcome'],
+                replacementRestrictionId: saved['replacementRestrictionId'] ?? null,
+            };
         }
         const actionId = appeal['decisionActionId'];
         const caseId = appeal['caseId'];
@@ -679,7 +693,17 @@ async function decideAppeal(request, db) {
             await (0, community_moderation_js_1.queueModerationNotification)(transaction, db, appeal['targetUid'], operationId, 'stay_review_appeal_decided', now);
         }
         const actionRecordId = operationId;
-        const retentionAt = firestore_1.Timestamp.fromMillis(now.toMillis() + policy_js_1.TRUST_SAFETY_POLICY.appealRetentionDaysAfterDecision * 86_400_000);
+        const closedAt = caseData['closedAt'];
+        if (isReviewDecision && (caseData['targetType'] !== 'stayReview'
+            || caseData['status'] === 'closed' && !(closedAt instanceof firestore_1.Timestamp))) {
+            throw new https_1.HttpsError('failed-precondition', 'The review case requires attention.');
+        }
+        const genericRetentionAt = firestore_1.Timestamp.fromMillis(now.toMillis() + policy_js_1.TRUST_SAFETY_POLICY.appealRetentionDaysAfterDecision * 86_400_000);
+        const retentionAt = isReviewDecision
+            ? caseData['status'] === 'closed' && closedAt instanceof firestore_1.Timestamp
+                ? (0, review_moderation_js_1.reviewRetentionDeadline)(closedAt)
+                : null
+            : genericRetentionAt;
         let replacementRestrictionId = null;
         if (originalRestriction) {
             transaction.update(originalRestriction.ref, {
@@ -785,10 +809,12 @@ async function decideAppeal(request, db) {
             : firestore_1.Timestamp.fromMillis(now.toMillis() + policy_js_1.TRUST_SAFETY_POLICY.securityAuditRetentionDays * 86_400_000);
         const permanentRestrictionUpheld = outcome === 'upheld'
             && action['level'] === 5 && action['restrictionEndsAt'] === null;
-        const originalRetentionAt = permanentRestrictionUpheld
-            ? null
-            : latestTimestamp(action['retentionAt'] instanceof firestore_1.Timestamp ? action['retentionAt'] : null, retentionAt);
-        const caseRetentionAt = latestTimestamp(caseData['retentionAt'] instanceof firestore_1.Timestamp ? caseData['retentionAt'] : null, retentionAt);
+        const originalRetentionAt = isReviewDecision
+            ? retentionAt
+            : permanentRestrictionUpheld
+                ? null
+                : latestTimestamp(action['retentionAt'] instanceof firestore_1.Timestamp ? action['retentionAt'] : null, genericRetentionAt);
+        const caseRetentionAt = isReviewDecision ? retentionAt : latestTimestamp(caseData['retentionAt'] instanceof firestore_1.Timestamp ? caseData['retentionAt'] : null, genericRetentionAt);
         transaction.update(appealRef, {
             status: 'decided',
             outcome,
@@ -855,6 +881,7 @@ async function decideAppeal(request, db) {
             outcome,
             reason: reason.trim(),
             level: levelValue,
+            replacementRestrictionId,
             createdAt: now,
             retentionAt,
         });

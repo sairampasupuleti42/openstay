@@ -92,15 +92,24 @@ function assertIndependentReviewer(
 ): void {
   const conflicts = caseData?.['conflictUids'];
   const reporters = caseData?.['reporterUids'];
+  const retainedReviewCase = caseData?.['retentionState'] === 'review_metadata_only'
+    && caseData['targetType'] === 'stayReview'
+    && caseData['status'] === 'closed'
+    && caseData['targetUid'] === caseData['reviewAuthorUid']
+    && typeof caseData['reviewAuthorUid'] === 'string'
+    && typeof caseData['reviewSubjectUid'] === 'string'
+    && caseData['reviewAuthorUid'] !== caseData['reviewSubjectUid'];
   if (appeal['targetUid'] === reviewerUid
       || action['actorUid'] === reviewerUid
       || activeReporters(caseData).includes(reviewerUid)
       || Array.isArray(conflicts) && conflicts.includes(reviewerUid)
       || caseData?.['reviewAuthorUid'] === reviewerUid
       || caseData?.['reviewSubjectUid'] === reviewerUid
-      || conflicts !== undefined && (!Array.isArray(conflicts)
+      || conflicts !== undefined && !(retainedReviewCase && conflicts === null)
+        && (!Array.isArray(conflicts)
         || !conflicts.every((value) => typeof value === 'string'))
-      || reporters !== undefined && (!Array.isArray(reporters)
+      || reporters !== undefined && !(retainedReviewCase && reporters === null)
+        && (!Array.isArray(reporters)
         || !reporters.every((value) => typeof value === 'string'))) {
     throw new HttpsError('permission-denied', 'An independent reviewer is required.');
   }
@@ -550,7 +559,7 @@ export async function decideAppeal(
   ]);
   const { appealId, outcome, level, reason, idempotencyKey } = input;
   if (typeof appealId !== 'string' || !idPattern.test(appealId)
-      || !['upheld', 'overturned', 'modified'].includes(String(outcome))
+      || (outcome !== 'upheld' && outcome !== 'overturned' && outcome !== 'modified')
       || (outcome === 'modified' && ![1, 2, 3, 4, 5].includes(level as number))
       || (outcome !== 'modified' && level !== undefined)
       || !text(reason, 2000)
@@ -576,7 +585,11 @@ export async function decideAppeal(
           || saved?.['reason'] !== reason.trim() || saved?.['level'] !== (level ?? null)) {
         throw new HttpsError('already-exists', 'This appeal key was used for another decision.');
       }
-      return { appealId, outcome: saved['outcome'] };
+      return {
+        appealId,
+        outcome: saved['outcome'],
+        replacementRestrictionId: saved['replacementRestrictionId'] ?? null,
+      };
     }
     const actionId = appeal['decisionActionId'];
     const caseId = appeal['caseId'];
@@ -950,6 +963,7 @@ export async function decideAppeal(
       outcome,
       reason: reason.trim(),
       level: levelValue,
+      replacementRestrictionId,
       createdAt: now,
       retentionAt,
     });

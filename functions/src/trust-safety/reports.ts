@@ -120,6 +120,7 @@ export function caseAccessDenied(
   caseData: FirebaseFirestore.DocumentData,
   uid: string,
 ): boolean {
+  if (caseData['retentionState'] === 'review_metadata_only') return true;
   const conflicts = caseData['conflictUids'];
   const reporters = caseData['reporterUids'];
   const invalidReviewConflicts = caseData['targetType'] === 'stayReview'
@@ -146,12 +147,6 @@ export function caseAccessDenied(
       && (!Array.isArray(conflicts) || !conflicts.every((value) => typeof value === 'string')))
     || (reporters !== undefined
       && (!Array.isArray(reporters) || !reporters.every((value) => typeof value === 'string')));
-}
-
-function appealIsResolved(data: FirebaseFirestore.DocumentData): boolean {
-  return data['status'] === 'decided'
-    && ['upheld', 'overturned', 'modified'].includes(String(data['outcome']))
-    && data['decidedAt'] instanceof Timestamp;
 }
 
 export async function submitReport(
@@ -819,10 +814,15 @@ export async function updateCase(
     }
     const isReviewCase = data['targetType'] === 'stayReview';
     if (isReviewCase && (typeof data['targetId'] !== 'string'
-        || !idPattern.test(data['targetId']))) {
+        || !idPattern.test(data['targetId'])
+        || data['caseId'] !== caseId
+        || digest(`case\0stayReview\0${data['targetId']}`) !== caseId
+        || data['targetUid'] !== data['reviewAuthorUid']
+        || typeof data['reviewSubjectUid'] !== 'string'
+        || data['reviewAuthorUid'] === data['reviewSubjectUid'])) {
       throw new HttpsError('failed-precondition', 'The review case target requires attention.');
     }
-    const [reviewActions, reviewOperations, review, reviewAppeals, reviewAppealOperations,
+    const [reviewActions, reviewOperations, review, reviewProjection, reviewAppeals, reviewAppealOperations,
       reviewAudits, reviewLegalHoldOperations, reviewLegalHoldEvents] =
       isReviewCase && status === 'closed'
       ? await Promise.all([
@@ -831,13 +831,14 @@ export async function updateCase(
         transaction.get(db.collection('reviewModerationOperations')
           .where('caseId', '==', caseId).limit(51)),
         transaction.get(db.doc(`stayReviews/${String(data['targetId'])}`)),
+        transaction.get(db.doc(`publishedStayReviews/${String(data['targetId'])}`)),
         transaction.get(db.collection('appeals').where('caseId', '==', caseId).limit(51)),
         transaction.get(db.collection('appealOperations').where('caseId', '==', caseId).limit(51)),
         transaction.get(db.collection('auditLogs').where('caseId', '==', caseId).limit(51)),
         transaction.get(db.collection('legalHoldOperations').where('caseId', '==', caseId).limit(51)),
         transaction.get(caseRef.collection('legalHoldEvents').limit(51)),
       ])
-      : [null, null, null, null, null, null, null, null];
+      : [null, null, null, null, null, null, null, null, null];
     if (reviewActions && (
       reviewActions.size > 50 || (reviewOperations?.size ?? 0) > 50
       || (reviewAppeals?.size ?? 0) > 50
@@ -878,14 +879,33 @@ export async function updateCase(
         createdAt: report.data()['createdAt'],
       });
     }
-    if (reviewActions && reviewOperations && review) {
-      if (!review.exists
-          || !['published', 'moderation_hidden'].includes(String(review.data()?.['status']))
-          || review.data()?.['status'] === 'moderation_hidden'
-            && resolution !== 'substantiated') {
+    if (reviewActions && reviewOperations && review && reviewProjection) {
+      const reviewData = review.data();
+      const publishedProjection = reviewProjection.data();
+      const validCaseLink = !!reviewData
+        && reviewData['reviewId'] === data['targetId']
+        && reviewData['requestId'] === data['requestId']
+        && reviewData['authorUid'] === data['reviewAuthorUid']
+        && reviewData['subjectUid'] === data['reviewSubjectUid']
+        && Number.isInteger(reviewData['rating'])
+        && reviewData['rating'] >= 1 && reviewData['rating'] <= 5
+        && ['published', 'moderation_hidden'].includes(String(reviewData['status']))
+        && (reviewData['moderationCaseId'] == null || reviewData['moderationCaseId'] === caseId);
+      const validProjection = reviewData?.['status'] === 'published'
+        ? !!publishedProjection
+          && publishedProjection['reviewId'] === data['targetId']
+          && publishedProjection['subjectUid'] === data['reviewSubjectUid']
+          && publishedProjection['rating'] === reviewData['rating']
+          && publishedProjection['status'] === 'published'
+          && publishedProjection['text'] === null
+        : !reviewProjection.exists;
+      if (!review.exists || !validCaseLink || !validProjection
+          || reviewData?.['status'] === 'moderation_hidden'
+            && (resolution !== 'substantiated'
+              || reviewData['moderationCaseId'] !== caseId)) {
         throw new HttpsError(
           'failed-precondition',
-          'Restore a hidden review before closing an unsubstantiated case.',
+          'The review case content requires attention before closure.',
         );
       }
       for (const action of reviewActions.docs) {
@@ -897,23 +917,12 @@ export async function updateCase(
       for (const operation of reviewOperations.docs) {
         transaction.update(operation.ref, { retentionAt });
       }
-      const reviewData = review.data();
-      if (reviewData?.['status'] === 'moderation_hidden'
-          && reviewData['moderationCaseId'] === caseId) {
-        transaction.update(review.ref, { retentionAt });
-      }
-      const appealById = new Map((reviewAppeals?.docs ?? []).map((appeal) => [
-        appeal.id,
-        appeal.data(),
-      ]));
+      transaction.update(review.ref, { moderationCaseId: caseId, retentionAt });
       for (const appeal of reviewAppeals?.docs ?? []) {
-        if (appealIsResolved(appeal.data())) transaction.update(appeal.ref, { retentionAt });
+        transaction.update(appeal.ref, { retentionAt });
       }
       for (const operation of reviewAppealOperations?.docs ?? []) {
-        const appeal = appealById.get(String(operation.data()['appealId']));
-        if (appeal && appealIsResolved(appeal)) {
-          transaction.update(operation.ref, { retentionAt });
-        }
+        transaction.update(operation.ref, { retentionAt });
       }
       for (const audit of reviewAudits?.docs ?? []) transaction.update(audit.ref, { retentionAt });
       for (const operation of reviewLegalHoldOperations?.docs ?? []) {
