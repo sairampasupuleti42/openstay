@@ -1,11 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-
-try {
-  process.loadEnvFile('.env');
-} catch (error) {
-  if (error.code !== 'ENOENT') throw error;
-}
+import { fileURLToPath } from 'node:url';
 
 const required = {
   apiKey: 'FIREBASE_API_KEY',
@@ -18,16 +13,73 @@ const required = {
   recaptchaSiteKey: 'APP_CHECK_SITE_KEY',
 };
 
-const missing = Object.values(required).filter((name) => !process.env[name]?.trim());
-if (missing.length) {
-  throw new Error(`Missing Firebase configuration: ${missing.join(', ')}. Set these in .env or the environment.`);
+export function makeFirebaseConfig(env) {
+  const missing = Object.values(required).filter((name) => !env[name]?.trim());
+  if (missing.length) {
+    throw new Error(`Missing Firebase configuration: ${missing.join(', ')}. Set these in .env or the environment.`);
+  }
+
+  const config = Object.fromEntries(
+    Object.entries(required).map(([field, name]) => [field, env[name].trim()]),
+  );
+  config.measurementId = env.FIREBASE_MEASUREMENT_ID?.trim() ?? '';
+
+  const target = env.FIREBASE_CONFIG_TARGET?.trim();
+  if (target && !['preview', 'production'].includes(target)) {
+    throw new Error('FIREBASE_CONFIG_TARGET must be preview or production.');
+  }
+  if (target === 'preview') {
+    const productionResources = [
+      'open-stay', 'open-stay.firebaseapp.com', 'open-stay.web.app',
+      'open-stay.appspot.com', 'open-stay.firebasestorage.app',
+    ];
+    if (
+      config.firestoreDatabaseId === 'ai-studio-openstay-20290013-588c-471b-a107-af926b068fd8' ||
+      [config.projectId, config.authDomain, config.storageBucket].some(
+        (value) => productionResources.includes(value.toLowerCase()),
+      )
+    ) {
+      throw new Error('Preview configuration must not use known production Firebase resources.');
+    }
+  }
+  if (target === 'production') {
+    const placeholders = Object.entries(required)
+      .filter(([field]) =>
+        /^(?:test|demo|example|placeholder|replace|your|changeme)(?:[-_ ]|$)|^<[^>]+>$/i.test(config[field]) ||
+        /^(?:localhost|127\.0\.0\.1)$/i.test(config[field]) ||
+        /\.(?:example|example\.com|invalid|test)$/i.test(config[field]),
+      )
+      .map(([, name]) => name);
+    if (placeholders.length) {
+      throw new Error(`Production Firebase configuration contains placeholder values: ${placeholders.join(', ')}.`);
+    }
+  }
+  if (target === 'production' && (
+    config.projectId !== 'open-stay' ||
+    config.firestoreDatabaseId !== 'ai-studio-openstay-20290013-588c-471b-a107-af926b068fd8'
+  )) {
+    throw new Error('Production configuration must match the repository Firebase project and Firestore database.');
+  }
+  if (target === 'production' && (
+    (/\.(?:firebaseapp\.com|web\.app)$/i.test(config.authDomain) &&
+      !['open-stay.firebaseapp.com', 'open-stay.web.app'].includes(config.authDomain.toLowerCase())) ||
+    (/\.(?:appspot\.com|firebasestorage\.app)$/i.test(config.storageBucket) &&
+      !['open-stay.appspot.com', 'open-stay.firebasestorage.app'].includes(config.storageBucket.toLowerCase()))
+  )) {
+    throw new Error('Production configuration contains a Firebase resource from another project.');
+  }
+  return config;
 }
 
-const config = Object.fromEntries(
-  Object.entries(required).map(([field, name]) => [field, process.env[name].trim()]),
-);
-config.measurementId = process.env.FIREBASE_MEASUREMENT_ID?.trim() ?? '';
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    process.loadEnvFile('.env');
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
 
-const output = resolve('src/environments/firebase-config.generated.ts');
-mkdirSync(dirname(output), { recursive: true });
-writeFileSync(output, `export default ${JSON.stringify(config, null, 2)};\n`, { mode: 0o600 });
+  const config = makeFirebaseConfig(process.env);
+  const output = resolve('src/environments/firebase-config.generated.ts');
+  mkdirSync(dirname(output), { recursive: true });
+  writeFileSync(output, `export default ${JSON.stringify(config, null, 2)};\n`, { mode: 0o600 });
+}

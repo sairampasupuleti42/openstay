@@ -185,18 +185,23 @@ Local development continues to use the Auth and Firestore emulators.
 
 ### GitHub Actions deployment
 
-The `Deploy to Firebase` workflow deploys to the live Hosting channel in
-Firebase project `open-stay` on pushes to `main` (including merges); it can
-also be manually dispatched from `main`. Configure the GitHub `production`
+The `Deploy to Firebase` workflow runs verification on pushes to `main`
+(including merges) or manual dispatch. The live Hosting deployment job is
+disabled in source while release is NO-GO; enabling it requires a separately
+reviewed change and explicit release authorization. Before considering that
+change, configure and independently verify the GitHub `production`
 environment with required reviewers, prevent self-review and administrator
-bypass, and restrict its deployment branches to `main` before enabling
-automatic deployment. GitHub can automatically create a missing environment
-without protection; the environment name alone does not enforce approval. Add
-an Actions secret named
+bypass, and restrict its deployment branches to `main`. GitHub can
+automatically create a missing environment without protection; the environment
+name alone does not enforce approval. Add
+an Actions secret named `FIREBASE_SERVICE_ACCOUNT_OPENSTAY_A011A` or
 `FIREBASE_SERVICE_ACCOUNT_OPENSTAY` containing the Firebase service-account
 JSON for the `open-stay` project. The legacy name `FIREBASE_SERVICE_ACCOUNT`
-is also accepted. Do not commit the JSON key or expose it in logs. Without
-either secret, the workflow stops at its credential check and does not deploy.
+is also accepted. Scope credentials to the protected environment where
+possible, verify least privilege independently, and do not commit the JSON key
+or expose it in logs. A missing, malformed, or wrong-project secret fails the
+local credential-shape check; that check cannot prove the key or permissions
+are valid.
 Configure GitHub Actions repository or protected `production` environment
 variables for
 `FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_PROJECT_ID`,
@@ -204,6 +209,14 @@ variables for
 `FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_APP_ID`, and `APP_CHECK_SITE_KEY`.
 `FIREBASE_MEASUREMENT_ID` is optional. The project ID must be `open-stay`.
 CI uses non-production placeholder values and does not require these variables.
+CI verification sets `FIREBASE_CONFIG_TARGET=preview` to reject known
+production resources; the disabled live job sets it to `production` to validate
+the expected project and database and reject recognizable placeholders.
+These checks do not prove that custom domains, credentials, App Check or remote
+resource permissions are correct. Local commands without a target do not use
+these target-specific checks, and `.firebaserc` defaults to `open-stay`; do
+not run direct deployment commands without separate authorization. The
+`npm run deploy` shortcut also fails closed until an authorized release change.
 
 ### Verify
 

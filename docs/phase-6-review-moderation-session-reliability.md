@@ -501,7 +501,7 @@ accessed.
 | M5.3 — Moderation/community safety | Scope is evidenced by [M5.3 trust and safety architecture](./m5.3-trust-safety-architecture.md): private reports, five accepted non-duplicate reports/member/rolling 24 hours, active/unrestricted staff, conflicts, restrictions, audit, independent appeals, no automatic hiding/restriction on report. Current code: `functions/src/trust-safety/`, Rules, indexes, staff/report UI. | Functions/Auth/Firestore and Rules suites passed. No actionable defect found in exercised M5.3 behavior. Deployed Rules/index state and operational staffing remain unverified. Local implementation **Completed and verified**; deployment **Requires authorized operator action**. |
 | M5.4 — Community implementation | Scope is evidenced by [M5.4C requirements](./m5.4c-community-v2-product-requirements.md), [decision register](./m5.4c-community-v2-decision-register.md), and [roadmap](./m5.4c-community-v2-roadmap.md). D15 separately approved six post mutations and three first-publishes/member/rolling 24 hours, with a 2 KiB UTF-8 body limit. Text-only publishing, screening, private reporting, and no report-triggered removal remain policy. Current code: `functions/src/community/posts.ts`, trust-safety moderation, Rules, indexes. | Functions/Auth/Firestore, Rules, and public-text screening suites passed. Heuristic screening is not exhaustive; no media uploads or external notifications were introduced. Implementation **Completed and verified**; screening and deletion/retention policy risks remain. |
 | M5.5 — Social graph/interactions | Consolidated scope/decisions are recorded in the M5.4C requirements/register: chronological feeds; private 50-follow cap enforced transactionally; reactions; flat text comments up to 2 KiB UTF-8; block-aware reads/actions; private reports; generic default-off in-app notifications; no external delivery or invented interaction quota. Current code: `functions/src/community/engagement.ts` and related Angular features. | Functions/Auth/Firestore and Rules suites passed interaction, access, block, visibility, notification, retry, and retention cases. No actionable M5.5 defect found. Implementation **Completed and verified** locally; manual accessibility/cost review remains. |
-| M5.6 — Release readiness | Exact scope/findings are in [M5.6 release readiness](./m5.6-release-readiness.md): auth, abuse controls, Rules/Storage, App Check, SSR/hosting, privacy, operations, accessibility. Current code retains source remediations for manual-only deployment, explicit SSR hosts, App Check outside emulators, comment eligibility/block checks, and legal-hold-safe edits. | Angular, Functions, Rules, Storage, config, and emulator suites passed locally. This does not verify GitHub environment protection, App Check provider issuance, production configuration, deployed indexes, operations, or accessibility. Source **Completed and verified** locally; external controls **Require authorized operator action**. Historical M5.6/M5.20 **NO-GO** is not reversed. |
+| M5.6 — Release readiness | Exact scope/findings are in [M5.6 release readiness](./m5.6-release-readiness.md): auth, abuse controls, Rules/Storage, App Check, SSR/hosting, privacy, operations, accessibility. Explicit SSR hosts, App Check outside emulators, comment eligibility/block checks, and legal-hold-safe edits remain. A later user-requested change added pushes to `main`; the current uncommitted remediation blocks the live deployment job pending separate authorization. | Prior local Angular, Functions, Rules, Storage, config, and emulator suites passed. The GitHub environment currently has no listed protection rules or deployment-branch policy; see M56-02 and the remediation record below. App Check provider issuance, Firebase configuration, deployed indexes, operations, and accessibility remain unverified. Historical M5.6/M5.20 **NO-GO** is not reversed. |
 
 ### Detailed issue register
 
@@ -518,15 +518,17 @@ the required statuses.
 | M54-01 / M5.4 | Text-only Community, screening as heuristic, private reporting, no automatic removal; `functions/src/community/posts.ts`, screening, Rules. | Heuristics can miss private contact/location information; **High privacy residual**. | Functions/Auth/Firestore, Rules, and screening tests passed clear/uncertain/ordinary text cases. No media or external delivery added. | Screening is not perfect; content retention/account-deletion policy remains open. **Requires owner decision** for privacy policy. |
 | M55-01 / M5.5 | Transactional 50-follow cap, interactions, block checks, generic preference-gated default-off notifications; `functions/src/community/engagement.ts`. | No actionable tested defect; accessibility/cost review remains **High readiness risk**. | Functions/Auth/Firestore and Rules suites passed. Existing limits retained; no external notifications added. | Manual accessibility and production abuse/cost monitoring not done. Implementation **Completed and verified** locally; readiness remains open. |
 | M56-01 / M5.6 | Preserve/readiness-test deployment policy, SSR host validation, App Check, Community privacy; M5.6 report, workflow, `src/server.ts`, `src/app/app-check-config.ts`, `functions/src/app-check.ts`. | Local code cannot establish external controls; **High release blocker**. | Angular/config/Functions builds/tests passed. Repaired the App Check test harness: removed Angular-runner-incompatible relative mocks; the full Angular suite then passed. No production config/secret read. | Provider/domain setup, GitHub environment, deployed SSR/Rules/index state need authorized verification. Source **Completed and verified**; external controls **Require authorized operator action**. |
+| M56-02 / M5.6 | Original readiness report required manual deployment gating; the committed workflow also triggers on pushes to `main` and targets `open-stay` live Hosting. | **Critical release-control risk**: a read-only GitHub environment query returned no protection rules and no deployment-branch policy; main branch protection could not be read (HTTP 403). The committed workflow may therefore reach live deployment without environment approval. | Current uncommitted remediation source-blocks the deployment job and the `npm run deploy` shortcut; focused policy tests exercise both. These local changes are not active remotely. | Owner/operator must independently configure and verify the actual environment, branch protection, credentials and deployment permissions before any separately authorized release. **Requires owner/operator action**. |
 | P6-01 / Phase 6 | 30-day one-per-decision appeal; 180-day content retention regardless of hold; 365-day compact metadata; private owner-scoped export. Code: `functions/src/trust-safety/{review-moderation,appeals,reports,retention}.ts`, `functions/src/account/data-export.ts`. | Emulator verification found restore-notification transaction read-after-write ordering and inconsistent appeal retry output; **Medium reliability/data-integrity defects**. Export test also assumed compact history appeared on the first page. | Moved transaction reads before writes; persisted/returned `replacementRestrictionId`; kept strict case linkage; updated export test to follow cursors. Retention Vitest, Functions/Auth/Firestore retention/export passed. | Production cleanup/scheduler/index behavior and legacy record state unknown. Local implementation **Completed and verified**. |
-| P6-02 / Phase 6 | Bounded read-only inventory of legacy 365/730-day review records; `functions/scripts/inventory-legacy-review-retention.mjs`. | Actual legacy record counts/deadlines unknown; **High privacy/retention risk**. | Tool is loopback `demo-openstay` only, 25/page, max 20 pages/500 cases, max 50 linked docs/query, counts only. Emulator tests passed; run scanned zero isolated emulator cases. No production access/mutation. | Authorized operator must run against approved environment and review results. Tool **Completed and verified**; actual inventory **Requires authorized operator action**. |
+| P6-02 / Phase 6 | Bounded read-only inventory of legacy 365/730-day review records; `functions/scripts/inventory-legacy-review-retention.mjs`. | Actual legacy record counts/deadlines unknown; **High privacy/retention risk**. | Tool is loopback `demo-openstay` only, 25/page, max 20 pages/500 cases, max 50 linked docs/query, counts only. Emulator tests passed; run scanned zero isolated emulator cases. No production access/mutation. | This tool explicitly refuses non-demo projects and non-loopback hosts; it cannot inventory real data. A separately reviewed, explicitly authorized production-capable read-only process would first be needed. Emulator tool **verified**; real inventory **blocked** pending authorization and tooling. |
 | P6-03 / Phase 6 | Owner-scoped request/listing/unread aggregates, empty/large datasets, no first-page undercount; `functions/src/hosting/dashboard-summary.ts` and Angular dashboard. | Previous large-dataset evidence relied on a query double; **Medium verification gap**. | Added emulator test for empty data and 250 traveler requests, 250 host requests, 250 listings, 250 conversations. Exact counts passed; required composites were found in `firebase/firestore.indexes.json`. | Emulator cannot prove remote index deployment or production scale/cost. Local behavior **Completed and verified**; deployed indexes **Require authorized operator action**. |
-| P6-04 / Phase 6 | Fixed 8-hour shared-device/30-day opt-in session policy; M5.20 session assessment and `src/app/core/auth/`. | Deadline remains client-enforced; per-device server expiry/immediate revocation is unestablished; **Critical security/release blocker**. | Preserved fixed deadlines and client fixes; Angular auth/session tests passed. No silent bypass or global-revocation substitute added. | Owner must accept client-only risk or authorize server-enforced design. **Requires owner decision**. |
+| P6-04 / Phase 6 | Fixed 8-hour shared-device/30-day opt-in session policy; M5.20 session assessment and `src/app/core/auth/`, `functions/src/auth/sessions.ts`, `firestore.rules`. | Implemented server-enforced per-device session lifecycle (`sid`-bound custom tokens, `userSessions`, `userSecurityState`, `assertValidSession` across 22 callable modules, and `validSession`/`validSessionRecord` in both Rules copies). Verified in local Auth/Firestore emulators (`functions/test/sessions.test.mjs`, `firebase/firestore.rules.test.mjs`, Angular auth specs). | Production cutover requires owner approval for forced reauthentication of legacy native tokens, plus operator setup of `FIREBASE_WEB_API_KEY` and `iam.serviceAccounts.signBlob`. **Implemented and verified locally; cutover requires owner approval**. |
 | P6-05 / Phase 6 | Development/production separation, App Check, no debug-token/secret leakage; config generator, app initializer, Functions App Check, Rules/indexes. | Production project/provider/domain/deployed state not verified; **High release blocker**. | `npm run test:config` passed (5 tests); source builds and emulator tests passed. No production config or secret was read. | Operator must verify actual config, provider, domains, secrets, Rules, indexes, and enforcement. Local source **Completed and verified**; live configuration **Requires authorized operator action**. |
 | P6-06 / Phase 6 | Provider-neutral host verification readiness; `functions/src/trust/models.ts` and host consent modules. | No provider/document workflow is approved; no public verification claim should be made; **High product/legal gate**. | Kept provider-neutral types and existing consent only; host profile/consent tests passed; no documents/provider callbacks added. Before integration, owner-approved decisions must define provider/data processors, consent/version/withdrawal, minimum data, access/storage controls, callback authentication/idempotency, lifecycle transitions, independent appeals, audit, exports/deletion, and retention. | Provider, consent, legal basis, lifecycle, appeals, and retention require decisions. **Requires owner decision**. |
 | P6-07 / Phase 6 | Backup/restore, RPO/RTO, incident/monitoring, scheduled failure handling, deletion recovery, rollback; M5.20 operational assessment and account/retention handlers. Preserve the 30-day account-deletion grace period and retry safety. | No production exercise/ownership evidence; Community deletion/retention policy unresolved; **Critical release blocker**. | Local account lifecycle and retention emulator tests passed, including retries. No production operation was attempted. | Owner/legal decisions and authorized operational evidence required. **Requires owner decision** and **Requires authorized operator action**. |
 | P6-08 / Phase 6 | Keyboard, screen reader, focus, forms, errors, dialogs, contrast, responsive/Android/desktop; Angular templates/styles. | No automated accessibility result or manual device check; **High readiness gap**. | Angular suite passed (49 files/292 tests), as did production build. No accessibility-compliance claim. | Human/device verification remains. **Requires authorized operator action** (manual review). |
 | P6-09 / Phase 6 | Emulator-backed authorization, Rules, lifecycle, export, retention, retries, and index review; test suites, Rules, indexes. | Local emulator is not production/deployed/scheduler evidence; **High residual verification gap**. | Canonical and add-on emulator suites passed; indexes parsed, dashboard composites checked, Rules copies byte-identical. | Remote index availability, deployed Rules/Auth/App Check and scheduler delivery remain unverified. Local suites **Completed and verified**; remote behavior **Requires authorized operator action**. |
+| P6-10 / Phase 6 | Accurate unread aggregation, including malformed persisted records; `functions/src/hosting/dashboard-summary.ts`. | Firestore sum aggregates do not establish that every conversation has a valid numeric unread value; checking the sum and total conversation count does not prove each contribution is valid. **Medium data-quality/verification gap**. | Current emulator test covers 250 valid conversation records and the empty case, not mixed valid/missing/non-numeric values. | Add a focused malformed-data emulator test and decide a bounded, privacy-safe integrity strategy before claiming malformed-record accuracy. **Unverified**. |
 
 #### Legacy-retention remediation and rollback proposal
 
@@ -606,6 +608,348 @@ harness was corrected before the complete Angular rerun. No production
 transaction, App Check issuance, scheduled trigger delivery, deployed index,
 accessibility device, or operational exercise is claimed.
 
+## Continuation from committed audit — 2026-12-07
+
+The prior audit and its fixes are committed at `b9f9700`; this continuation
+started at `a4e00300f223faa7ea3e0485db00ceb9a140c643` on `main` with no
+staged, unstaged, or untracked files. It does not alter historical reports or
+the M5.20 decision. The standalone M5.1 and M5.2 implementation/review
+reports are absent from the tracked tree and searched local Git history;
+their architecture sections and implementation exist. Missing reports are
+an evidence gap, not evidence that the features are absent.
+
+The following matrix breaks down the milestone requirements against current
+code and distinguishes local tests from release verification. Status terms:
+**verified** means the cited local behavior was exercised; **partially
+verified** means evidence covers only part of the requirement or a prior
+local run; **unverified** means no adequate runtime evidence here;
+**deferred** means a decision or capability has not been approved; **blocked**
+means an external authorization or control is necessary.
+
+| Requirement and original evidence | Current implementation | Focused evidence | Gap and status |
+|---|---|---|---|
+| M5.1: UTC checkout, independent confirmations, seven-day fixed expiry, dispute/cancellation races; [architecture](./listings-and-hosting-requests-architecture.md#m51-stay-completion-and-reviews) | `functions/src/hosting/stay-completion.ts` | Current `stay-completion.test.mjs`: 17 tests, including concurrency and scheduled-handler idempotency. | Local behavior **verified**; actual scheduler delivery **unverified**. |
+| M5.1: participant-only, one review per author/stay, anonymous projection and aggregates | `functions/src/hosting/stay-completion.ts`, `firebase/firestore.rules` | Current stay-completion and selected Rules tests cover duplicate races, invalid/nonparticipant submissions and private/public projections; retention/report tests exercise moderation. | Local paths **verified**; approval provenance **partially verified** because standalone reports are missing. |
+| M5.2: private provider-neutral verification and blocking without destroying accepted-stay history; [architecture](./listings-and-hosting-requests-architecture.md#m52-trust-verification-foundations-and-blocking) | `functions/src/trust/models.ts`, `functions/src/trust/blocking.ts` and hosting callables | Current trust-foundations tests and stay-completion block test; prior Rules suite. | Blocking **verified** locally; original standalone reports absent. Actual provider verification **deferred**, not missing evidence of an approved implementation. |
+| M5.3: private reports, five per rolling day, active independent staff, restrictions, audit and appeals; [architecture](./m5.3-trust-safety-architecture.md) | `functions/src/trust-safety/`, Rules | Current report and appeal emulator tests include concurrent cap, no automatic hide, conflict and independent review; selected Rules tests pass. | Local tested paths **verified**; operational staffing and deployed enforcement **blocked** pending authorized review. |
+| M5.4: opt-in profiles and text-only community posting, consent, screening, no report-triggered removal; [requirements](./m5.4c-community-v2-product-requirements.md) and [decisions](./m5.4c-community-v2-decision-register.md) | `functions/src/community/posts.ts`, trust-safety and Rules | Current community-post, report and trust-foundation emulator tests; earlier Rules and screening tests. | Local tested paths **verified**; heuristic screening is not exhaustive and deletion/privacy policy is **deferred**. |
+| M5.5: eligible authenticated chronological Following/Discover feeds with opt-in discovery and blocks | `functions/src/community/engagement.ts` | Current community-engagement emulator tests cover consent, drafts, blocks and 50-author pagination. | Tested paths **verified**; ranking and follower-only audiences were not approved. |
+| M5.5: private follow graph, 50 outgoing limit, duplicate/concurrent safety | `functions/src/community/engagement.ts` | Current engagement tests cover privacy, opt-in, duplicate retries and concurrent attempts at the limit. | Tested behavior **verified**; real-world cost/abuse review **unverified**. |
+| M5.5: one Like, flat screened comments up to 2 KiB, private reporting and no report-triggered removal | `functions/src/community/engagement.ts`, trust-safety reports | Current engagement tests cover concurrent likes, comments, byte boundary, pagination and the shared five-report cap; report tests cover no automatic hiding. | Exercised cases **verified**; screeners remain heuristics. |
+| M5.5: generic in-app engagement notifications off by default; no external delivery or invented quota | `functions/src/community/engagement.ts`, notification preferences | Current engagement tests cover default-off preferences, duplicate notification avoidance and self-interactions. | Tested paths **verified**; external delivery remains **deferred**. Local Git history records implementation at `8b712ee` and documented scope at `145175d`. |
+| M5.6: authentication, abuse, Rules/Storage, App Check and configuration; [release readiness](./m5.6-release-readiness.md) | Rules, `functions/src/app-check.ts`, `src/app/app-check-config.ts`, config generator | Current focused session/App Check tests, config tests and selected Firestore Rules tests; previous full Rules/Storage results above. | Source and selected emulator paths **partially verified**; provider issuance, deployed Rules and configuration **blocked** on authorized operator review. |
+| M5.6: SSR/hosting, protected deployment, privacy/legal, operations and accessibility | `src/server-hosts.ts`, `.github/workflows/deploy.yml`, moderation and account lifecycle | Prior SSR/config tests; current config test proves only workflow source shape. | Manual-only trigger was later changed by user request (M56-02); live environment controls, privacy/operations exercises and human accessibility **unverified/blocked**. Historical M5.6 and M5.20 NO-GO remain intact. |
+
+### Verification failure diagnosis and current focused execution
+
+The preserved prior checkpoint records that a direct inventory invocation
+without a running emulator failed closed, but does not preserve the exact
+earlier command or stderr. The current script requires both
+`--project-id demo-openstay` and a loopback `FIRESTORE_EMULATOR_HOST`;
+removing that variable and supplying the project currently prints
+`A loopback FIRESTORE_EMULATOR_HOST is required.` and exits 1 before
+initializing Firestore. This confirms the guard, not the precise cause of
+every earlier failure. The inventory succeeds inside an explicitly started
+local emulator; it cannot safely be repurposed for live data.
+
+The previous all-files Auth/Firestore sweep mixed tests requiring a Functions
+emulator or an empty isolated audit collection with tests sharing state; stale
+stay dates were another documented failure. The earlier focused
+retention/export run first reported 24 passes and 5 failures, including
+transaction read-after-write ordering and inconsistent appeal retry output.
+After those were fixed, it reported 28 passes and one failure because the
+export test expected compact history on the first page; the committed fix
+follows the cursor. Subsequent isolated reruns passed, as recorded above.
+These failures do not imply that the original combined command passed.
+This continuation ran the relevant tests with isolated emulators and explicit
+files instead:
+
+| Command/check | Current result |
+|---|---|
+| `npm --prefix functions run build` | Passed; tracked generated output unchanged. |
+| `npx --no-install vitest run functions/test/review-retention.spec.ts` | 18 passed; unit doubles are not Firestore transaction evidence. |
+| `npx --no-install firebase emulators:exec --only auth,firestore --project demo-openstay 'npm --prefix functions run inventory:review-retention -- --project-id demo-openstay && node --test --test-concurrency=1 functions/scripts/inventory-legacy-review-retention.test.mjs functions/test/data-export.test.mjs functions/test/trust-safety-retention.test.mjs functions/test/trust-safety-appeals.test.mjs functions/test/trust-safety-reports.test.mjs && node --test --test-concurrency=1 --test-name-pattern="stay review records\|trust and safety records\|support, audit, legal-hold" firebase/firestore.rules.test.mjs'` | Inventory succeeded; 31 focused inventory/export/retention/appeal/report tests and 3 selected Rules tests passed. The inventory test creates and removes synthetic local fixtures; the inventory command itself performs only reads. |
+| `npx --no-install firebase emulators:exec --only auth,firestore --project demo-openstay 'node --test --test-concurrency=1 functions/test/stay-completion.test.mjs functions/test/community-engagement.test.mjs functions/test/dashboard-summary.test.mjs'` | 32 passed, including 250 valid records per dashboard category and empty data. |
+| `npx --no-install firebase emulators:exec --only auth,firestore --project demo-openstay 'node --test --test-concurrency=1 functions/test/trust-foundations.test.mjs functions/test/community-posts.test.mjs'` | 18 passed. |
+| `npm test -- --watch=false --include=src/app/core/auth/auth-session-policy.spec.ts --include=src/app/core/auth/auth.service.spec.ts --include=src/app/app-check-config.spec.ts --include=src/app/features/dashboard/dashboard-page.component.spec.ts` | 4 files, 26 tests passed. |
+| `npm run test:config` | 6 passed, including the current main-push deployment policy. |
+| Rules parity and index JSON | `cmp -s firestore.rules firebase/firestore.rules` passed; index JSON parsed with 71 composite definitions. This does not establish query/index compatibility in a deployed project. |
+
+No full suite was rerun in this continuation. Previous full-suite results
+above are historical local evidence, not newly executed checks. No deployed
+index, live App Check provider, real scheduler delivery, production access,
+migration, deployment, or human accessibility exercise was performed.
+
+#### Actual read-only inventory output
+
+On a fresh, empty local `demo-openstay` emulator, the command returned the
+following JSON (the same keys and values as the output, compacted for
+readability):
+
+```json
+{
+  "schemaVersion": 1,
+  "projectId": "demo-openstay",
+  "mode": "read-only-emulator",
+  "bounds": {"pageSize": 25, "maxPages": 20, "maxCases": 500},
+  "status": "complete",
+  "paginationComplete": true,
+  "summary": {"scannedCases": 0, "closedReviewCases": 0, "malformedCaseLinks": 0, "legacyExtendedCaseDeadlines": 0, "knownLegacy365Or730DayDeadlines": 0, "missingOrMalformedCaseDeadlines": 0, "otherCaseDeadlineMismatches": 0, "activeReviewHolds": 0, "malformedReviewHolds": 0, "casesWithOverLimitLinks": 0},
+  "linkedRecords": {
+    "reports": {"documents": 0, "legacyExtendedDeadlines": 0, "knownLegacy365Or730DayDeadlines": 0, "missingOrMalformedDeadlines": 0, "otherMismatches": 0},
+    "moderationActions": {"documents": 0, "legacyExtendedDeadlines": 0, "knownLegacy365Or730DayDeadlines": 0, "missingOrMalformedDeadlines": 0, "otherMismatches": 0},
+    "moderationOperations": {"documents": 0, "legacyExtendedDeadlines": 0, "knownLegacy365Or730DayDeadlines": 0, "missingOrMalformedDeadlines": 0, "otherMismatches": 0},
+    "reviewModerationOperations": {"documents": 0, "legacyExtendedDeadlines": 0, "knownLegacy365Or730DayDeadlines": 0, "missingOrMalformedDeadlines": 0, "otherMismatches": 0},
+    "appeals": {"documents": 0, "legacyExtendedDeadlines": 0, "knownLegacy365Or730DayDeadlines": 0, "missingOrMalformedDeadlines": 0, "otherMismatches": 0},
+    "appealOperations": {"documents": 0, "legacyExtendedDeadlines": 0, "knownLegacy365Or730DayDeadlines": 0, "missingOrMalformedDeadlines": 0, "otherMismatches": 0},
+    "legalHoldOperations": {"documents": 0, "legacyExtendedDeadlines": 0, "knownLegacy365Or730DayDeadlines": 0, "missingOrMalformedDeadlines": 0, "otherMismatches": 0},
+    "auditLogs": {"documents": 0, "legacyExtendedDeadlines": 0, "knownLegacy365Or730DayDeadlines": 0, "missingOrMalformedDeadlines": 0, "otherMismatches": 0},
+    "stayReviews": {"documents": 0, "legacyExtendedDeadlines": 0, "knownLegacy365Or730DayDeadlines": 0, "missingOrMalformedDeadlines": 0, "otherMismatches": 0}
+  },
+  "compactHistory": {"documents": 0, "missingOrMalformedDeadlines": 0, "mismatchedDeadlines": 0, "expiredUnderActiveHold": 0, "overLimitCases": 0},
+  "childRecords": {"notes": 0, "legalHoldEvents": 0, "appealEvents": 0, "legacyExtendedDeadlines": 0, "knownLegacy365Or730DayDeadlines": 0, "missingOrMalformedDeadlines": 0, "otherMismatches": 0, "overLimitCases": 0}
+}
+```
+
+Zero counts describe only the fresh emulator. The scan is bounded to 500
+review cases and 50 linked documents per query; over-limit or malformed
+records require separate review. It does not inspect unrelated orphan records
+or establish anything about production data. The synthetic fixture test
+independently exercises legacy deadlines and verifies that the inventory
+does not change documents.
+
+## Release-blocker remediation from the current worktree
+
+The starting worktree contained the uncommitted continuation of this report;
+it was preserved. No production Firebase data or configuration was accessed,
+and no deployment, migration, commit, push, fetch, merge, or branch change was
+performed. The historical M5.20 **NO-GO** remains unchanged.
+
+| Severity / item | Current disposition | Evidence and remaining action |
+|---|---|---|
+| **Critical — server session boundary** | **Unresolved defect.** No server-enforced 8-hour/30-day per-session implementation was introduced. | The client enforces fixed deadlines in `src/app/core/auth/auth-session-policy.ts`; independently authenticated callable handlers and direct Firestore Rules grants do not enforce that mode/deadline. Adding only a callable guard would leave direct reads/writes available and would falsely imply closure. A still-valid stolen Firebase credential can bypass the client timer. |
+| **Critical — live deployment control** | Local source block **fixed and verified locally**; GitHub configuration **requires owner/operator action**. | `.github/workflows/deploy.yml` still runs verification on main pushes/manual dispatch, but the live job is unconditionally disabled. `npm run deploy` now fails explicitly. The read-only GitHub environment summary returned no protection rules or deployment-branch policy; main branch protection read returned HTTP 403. Local, uncommitted blocks do not change the currently published workflow or raw Firebase CLI access. |
+| **High — Firebase configuration and App Check** | **Fixed and verified locally** for selected validation; live settings **require operator action**. | `scripts/generate-firebase-config.mjs` rejects missing values, recognizable production placeholders, known production resources in preview, and wrong project/database in production; the disabled job checks service-account JSON shape/project. It cannot establish credential validity, IAM, custom-domain ownership, app-ID/project association, App Check provider issuance or console-side enforcement. |
+| **High — operations and recovery** | Runbook prepared; **requires owner/operator action**. | The runbook below defines roles, backup scope, recovery and exercise evidence without inventing RPO/RTO, owners or proof of an exercise. |
+| **High — accessibility and device support** | Authentication defects **fixed and verified locally**; broader manual review **requires owner/operator action**. | Registration password mismatch now enters Material's error state and describes the confirmation input. Invalid submission focuses the first invalid input; the remember-device explanation is associated with its checkbox. Focused component tests run in jsdom, not real browsers or screen readers. Keyboard traversal, announcements, responsive layout and device checks remain unverified. |
+| **High — data retention, host verification and launch policy** | **Deferred by policy / requires owner action.** | Legacy real-data inventory is blocked; Community deletion/retention, host provider, consent, document handling and privacy decisions remain unresolved. No policy was invented or real data accessed. |
+| **Medium — dashboard malformed unread data** | **Unresolved verification gap.** | Aggregate tests cover valid and empty datasets; sum aggregation does not prove each stored value is numeric. See P6-10. |
+
+### Session design boundary
+
+**Current follow-up:** The dedicated [session security architecture](./phase-6-session-security-architecture.md)
+records the direct access inventory, threat model, candidate designs, replay
+and revocation blockers, and migration/rollback gates. Server-enforced expiry
+remains an **unresolved critical security defect**; no partial enforcement or
+production migration was introduced. Forced reauthentication requires owner
+approval. The release decision remains **NO-GO**.
+
+The latest isolated three-emulator prototype demonstrates refresh-stable
+custom-token claims and prototype-only expiry/revocation checks, but also
+reproduces native-token replay that creates both browser and remembered
+sessions. An Identity Platform blocking-function alternative preserves its
+claim through refresh in the emulator but changes it on password
+reauthentication and has not solved secure mode selection. Neither is
+implemented in Openstay; see the dedicated architecture for evidence,
+limitations and the potential upgrade decision.
+
+Firebase's standard ID token carries identity and `auth_time`, not the
+browser's trustworthy remembered-mode selection or a unique device-session
+identifier. A registry keyed only by UID and `auth_time` can collide across
+concurrent sign-ins, and allowing an existing token to bootstrap repeatedly
+can promote a copied short-lived session to remembered mode. Routine token
+refresh must not extend a deadline. User-wide Firebase refresh-token
+revocation affects other devices and existing ID tokens may remain usable
+until expiration unless a server independently checks revocation; offline
+sign-out cannot promise immediate server revocation.
+
+A complete design must establish a replay-resistant, credential-bound
+per-session identity and immutable mode/deadline, check revocation and expiry
+on **all** sensitive callables and direct Firestore grants, preserve public
+access and existing authorization checks, and handle registration, Google
+and password authentication, refresh, reauthentication, account switching,
+listener expiry, concurrent devices and sign-out. It must explicitly settle
+how existing sessions are handled: forced reauthentication or a grace period
+that leaves a temporary security gap. Local Auth emulator probes showed that
+custom claims survived refresh but disappeared after password
+reauthentication, and concurrent native sign-ins could have identical ID
+tokens; emulator behavior is not a production guarantee. This work does not
+silently pick a transition strategy or claim that a partial guard meets the
+approved policy.
+
+### Current remediation verification
+
+The following results are from this remediation, not claims about production:
+
+| Exact command | Result |
+|---|---|
+| `npm test -- --watch=false --include=src/app/features/authentication/shared/auth-page.component.spec.ts --include=src/app/features/authentication/shared/auth-page.login.spec.ts` | 20 focused authentication component tests passed. An intermediate run failed while adding the tests because Angular Material deliberately omits `aria-invalid` for an empty required input; the test was corrected to exercise a nonempty invalid email. An earlier intermediate type-check failure was corrected. |
+| `./node_modules/.bin/ng test --watch=false --isolate --include=app/core/auth/auth-session-policy.spec.ts --include=app/core/auth/auth.service.spec.ts` | 17 client session tests passed; not server-enforcement evidence. |
+| `npm run test:hosting` | 185 tests passed against isolated `demo-openstay` Auth/Firestore emulators; the command also built Functions. |
+| `npm run test:rules` | 185 Firestore Rules tests passed on the isolated demo emulator. |
+| `npm run test:storage` | 1 Storage Rules test passed on the isolated demo emulator. |
+| `npm test -- --watch=false` | 50 files, 295 tests passed when run separately. An earlier run concurrent with emulator tests produced no test summary and is not counted as evidence. |
+| `npm run lint` | Angular application and spec TypeScript checks passed. |
+| `npm run build` | Angular browser/server build passed when run separately. The earlier concurrent build was terminated with exit 143; its cause was not established. |
+| `npm --prefix functions run build` | Functions TypeScript build passed after source review. |
+| `npm run test:config` | 12 tests passed, including disabled deployment, known-resource separation, placeholder rejection and credential-shape checks. |
+| `cmp -s firestore.rules firebase/firestore.rules` | Passed; Rules copies are byte-identical. |
+| `node --check scripts/generate-firebase-config.mjs && node --check scripts/validate-firebase-deployment.mjs && node --check .github/workflows/deploy-policy.test.mjs` | Passed. |
+| `git diff --check` | Passed. |
+| `gh api repos/sairampasupuleti42/openstay/environments/production --jq '{name:.name, protection_types:[.protection_rules[].type], deployment_branch_policy:.deployment_branch_policy}'` | Read-only response: `protection_types: []`, `deployment_branch_policy: null`. No secrets were read. |
+| `gh api repos/sairampasupuleti42/openstay/branches/main/protection --jq '{required_reviews:(.required_pull_request_reviews != null), required_status_checks:(.required_status_checks != null), enforce_admins:.enforce_admins.enabled, required_linear_history:.required_linear_history.enabled}'` | HTTP 403; branch protection remains unknown. |
+
+Two additional exploratory Auth-emulator probes used synthetic local
+accounts: custom-claim refresh/reauthentication and concurrent native
+sign-ins. Their `node -e` invocations are retained in the session transcript,
+not as reusable repository tests. The first custom-claim probe failed because
+the Admin SDK import path was incorrect; the corrected probe and the
+concurrent probe completed. They do not prove deployed Firebase behavior.
+No production restore, deployment, provider verification or manual
+accessibility/device exercise was performed.
+
+Starting branch was `main` at
+`a4e00300f223faa7ea3e0485db00ceb9a140c643`; the existing uncommitted changes
+to this report were preserved. Current task changes affect
+`.github/workflows/{ci.yml,deploy.yml,deploy-policy.test.mjs}`, `README.md`,
+`package.json`, `scripts/{generate-firebase-config.mjs,generate-firebase-config.test.mjs,validate-firebase-deployment.mjs}`,
+the authentication shared component, template and two specs, and this
+report. The validator script is untracked; all other changed files are
+unstaged, with no staged files. No unrelated changes were discarded.
+
+## Recovery and operational runbook
+
+This is a preparation checklist, not evidence that any backup, alert,
+recovery objective, staffing or exercise exists. An authorized owner must
+name a primary and backup operator, incident commander, security/privacy
+contact, and escalation channel. Do not copy production data into a local
+workspace. Release remains blocked until the owner records approved RPO
+(maximum tolerable data loss measured in time) and RTO (maximum tolerable
+service recovery time), separately for Firestore, Storage, authentication
+and application service, and verifies that the actual backup frequency,
+retention, dependencies and restore measurements meet those objectives.
+No numerical targets are implied by this runbook.
+
+### Release-control operator checklist
+
+- The GitHub REST environment summary was read without secrets on 2026-12-07:
+  `production` reported an empty protection-rule list and a null
+  deployment-branch policy. The main branch protection endpoint returned HTTP
+  403, so its status is unknown. No GitHub settings were changed.
+- The committed workflow's push-to-`main` event can reach the live Hosting
+  job if the GitHub environment does not stop it. The current uncommitted
+  changes make that job unconditionally skip and make `npm run deploy` fail
+  closed. They do not affect any remote workflow until separately published.
+  The raw Firebase CLI and existing credentials remain outside this
+  repository-controlled block.
+- An authorized GitHub owner must establish and independently verify required
+  reviewers, self-review and administrator-bypass restrictions where
+  supported, allowed deployment branches, branch protection, ruleset
+  bypasses, workflow-change reviewers and restrictions on deployment
+  identities. Do not assume a named environment is protected merely because
+  the workflow references it.
+- The disabled deployment job must remain disabled until a separately
+  authorized release and reviewed enabling change. An operator must verify
+  the intended project, database, Hosting channel, client configuration,
+  least-privilege service account, environment-scoped credentials and
+  permission to deploy. A different project and credentials are required
+  before a real staging/preview deployment; both existing `.firebaserc`
+  aliases currently name `open-stay`.
+- Known-resource preview checks cannot prove arbitrary custom domains,
+  API keys or Firebase app IDs belong to a non-production project. An
+  authorized Firebase operator must independently verify actual resource
+  associations, Authentication providers/domains, App Check provider and
+  console enforcement, deployed Rules/indexes, secret access, and debug-token
+  absence. Target-specific local checks do not prove any live setting.
+
+### Backup scope and verification
+
+1. Inventory the actual project and database IDs, all application collections
+   and subcollections, indexes, Rules, scheduled jobs and deployment
+   configuration. Include account lifecycle state, moderation cases, linked
+   audit and legal-hold metadata. Independently document Firebase Auth
+   identities/configuration and provider settings: a Firestore backup does not
+   restore them. Treat credentials and secrets as separate protected recovery
+   assets, not as content to store in application exports.
+2. The designated operator must choose and configure an approved Firestore
+   managed backup/PITR or export strategy supported by the actual project,
+   including encryption, isolation, least-privilege access, retention,
+   integrity checks, cross-region requirements and cost. Verify coverage and
+   backup freshness, and alert on missed or failed jobs. Neither the strategy
+   nor its existence is established here. Firestore managed backups restore
+   into a new database and do not include database TTL policies; validate
+   those separately. See [Firestore backup and restore](https://firebase.google.com/docs/firestore/backups).
+3. Inventory the actual Storage buckets and required object versions and
+   metadata. Select an approved independent backup or supported soft-delete
+   and versioning strategy, retention, access and restore procedure.
+   Object Versioning alone does not protect against deletion of the bucket;
+   soft-deleted objects require separate restoration and permissions. See
+   [Cloud Storage Object Versioning](https://cloud.google.com/storage/docs/object-versioning).
+4. Document how backup retention interacts with deletion requests,
+   review-content expiry and legal holds. Restoring a backup must not silently
+   republish previously deleted or expired private content. Privacy/legal
+   review and a separately approved reconciliation process are prerequisites.
+
+### Restore rehearsal and incident recovery
+
+1. Declare the incident, record scope and timestamps, preserve security
+   evidence, assign the incident commander, stop unauthorized changes and
+   escalate suspected exposure to the security/privacy contact. Record
+   decisions without logging private content, tokens or credentials.
+2. Select a verified recovery point and create an isolated, access-restricted
+   recovery environment. Ensure scheduled cleanup, messaging, notifications,
+   external integrations and deployment triggers cannot act on live resources.
+   Confirm the actual destination project, database and bucket before using
+   provider-supported restore/import tools. A Firestore restore/import is not a
+   substitute for restoring Storage objects or Firebase Auth configuration.
+3. Restore Firestore into the isolated destination using the chosen supported
+   backup/export procedure. Restore required Storage objects and metadata using
+   the approved backup, version or soft-delete procedure. Restore source
+   configuration and indexes separately, with Rules default-deny until
+   validation; restrict recovery access.
+4. Compare backup and restored counts and selected non-sensitive invariants;
+   verify account status and deletion grace periods, valid open cases/appeals,
+   holds, 180/365-day review retention, participant authorization, public
+   projections, listing/request consistency and representative object
+   integrity. Reconcile deletions and expired content against authoritative
+   post-backup records before any exposure. Do not silently restore or
+   republish deleted content.
+5. Record recovery start, selected recovery point, completed restore,
+   validation results, measured data-loss window and recovery duration,
+   approvals, failures and remediation. Compare measurements against
+   approved RPO/RTO. A return to service requires separate authorization,
+   verified access controls, explicit communication and monitoring.
+
+### Alerts, rollback and recovery evidence
+
+- Assign owners and escalation for failed/stale backups, scheduler failures
+  and backlogs, deletion retry failures, App Check/auth errors, deployment
+  failures, unusual authorization denial rates, quotas, storage growth and
+  budgets. Define thresholds and test delivery; none are asserted operational.
+- Maintain a verified previous Hosting release, Functions artifacts, Rules and
+  index source versions, and the approval path for rollback. During a real
+  incident, the authorized operator must check compatibility between the
+  selected version, deployed backend, current data and indexes, then validate
+  authentication, restrictions and critical host/traveler journeys. Source or
+  Hosting rollback does not undo data mutations, migrations or disclosure.
+- A restore exercise must produce dated evidence of scope, recovery-point
+  timestamp, target isolation, operator and approver, permissions, checksums
+  or comparable integrity checks, representative authorization/retention
+  validation, measured RPO/RTO and unresolved failures. Protect the evidence
+  itself and avoid personal data.
+
+### Accessibility and device checklist
+
+Automated component tests are not a substitute for human or real-browser
+verification. On approved non-production accounts, record browser, OS,
+viewport, assistive technology and results for Android and desktop: keyboard
+tab order and visible focus; login, registration, recovery and email
+verification; screen-reader labels and errors; dialog focus and restoration;
+200% zoom, responsive layouts and contrast; traveler discovery/request/stay/
+review; host onboarding/listing/request decision; messaging, reporting and
+account deletion/export. Check remember-device default and error/retry states.
+No manual check is claimed complete here.
+
 ## Current release decision
 
 ### **NO-GO**
@@ -620,8 +964,9 @@ rollback readiness; and manual accessibility/device verification. Local
 emulator results do not waive these risks. M5.20's historical **NO-GO** remains
 unchanged.
 
-**Most useful next action:** obtain the owner's session-boundary and
-Community-retention/privacy decisions, then have an authorized operator run
-the bounded legacy inventory and verify production Firebase/App Check/index
-configuration under the approved change process. No production access or
-mutation is authorized by this report.
+**Most useful next action:** resolve the automatic live-deployment protection
+gap and obtain the owner's server-enforced session and Community-retention
+decisions before considering release. A real-data inventory requires separate
+authorization and a separately reviewed tool; this emulator-only inventory
+cannot perform it. No production access or mutation is authorized by this
+report.

@@ -47,6 +47,33 @@ describe('AuthPageComponent registration', () => {
     expect(register).not.toHaveBeenCalled();
   });
 
+  it('associates the password mismatch error with the confirmation field', async () => {
+    const fixture = TestBed.createComponent(AuthPageComponent);
+    const component = fixture.componentInstance;
+    component.form.controls.displayName.setValue('Traveller');
+    component.form.controls.username.setValue('traveller_1');
+    component.form.controls.email.setValue('traveller@example.com');
+    component.form.controls.password.setValue('OpenstayRoad!2026');
+    component.form.controls.confirmPassword.setValue('DifferentPass!2026');
+    fixture.detectChanges();
+
+    await component.submit();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const input = fixture.nativeElement.querySelector(
+      'input[formControlName="confirmPassword"]',
+    ) as HTMLInputElement;
+    const errorId = input.getAttribute('aria-describedby');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(input);
+    expect(errorId).toBeTruthy();
+    expect(fixture.nativeElement.querySelector(`#${errorId}`)?.textContent)
+      .toContain('Passwords do not match.');
+    expect(register).not.toHaveBeenCalled();
+  });
+
   it('rejects invalid email before registration', async () => {
     const component = TestBed.createComponent(AuthPageComponent).componentInstance;
     component.form.controls.displayName.setValue('Traveller');

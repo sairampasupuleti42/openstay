@@ -116,8 +116,32 @@ describe('AuthPageComponent login', () => {
     fixture.detectChanges();
 
     const rememberControl = fixture.nativeElement.querySelector('.remember-device') as HTMLLabelElement;
+    const checkbox = rememberControl.querySelector('input') as HTMLInputElement;
     expect(rememberControl.textContent).toContain('Remember this device');
-    expect((rememberControl.querySelector('input') as HTMLInputElement).checked).toBe(false);
+    expect(checkbox.checked).toBe(false);
+    expect(checkbox.getAttribute('aria-describedby')).toBe('remember-device-note');
+    expect(fixture.nativeElement.querySelector('#remember-device-note')?.textContent)
+      .toContain('8-hour maximum');
+  });
+
+  it('focuses and describes the first invalid field after submission', async () => {
+    const fixture = TestBed.createComponent(AuthPageComponent);
+    fixture.componentInstance.form.controls.email.setValue('invalid-email');
+    fixture.detectChanges();
+
+    await fixture.componentInstance.submit();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const email = fixture.nativeElement.querySelector('input[formControlName="email"]') as HTMLInputElement;
+    const errorId = email.getAttribute('aria-describedby');
+    expect(document.activeElement).toBe(email);
+    expect(email.getAttribute('aria-invalid')).toBe('true');
+    expect(errorId).toBeTruthy();
+    expect(fixture.nativeElement.querySelector(`#${errorId}`)?.textContent)
+      .toContain('Enter a valid email address.');
+    expect(signIn).not.toHaveBeenCalled();
   });
 
   it('ignores an external return URL and uses the normal destination', async () => {

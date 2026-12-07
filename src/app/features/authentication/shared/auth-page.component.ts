@@ -1,6 +1,7 @@
-import { Component, OnInit, computed, effect, inject, signal } from '@angular/core';
+import { Component, ElementRef, OnInit, computed, effect, inject, signal } from '@angular/core';
 import {
   AbstractControl,
+  FormControl,
   FormBuilder,
   ReactiveFormsModule,
   ValidationErrors,
@@ -32,6 +33,7 @@ export class AuthPageComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly formBuilder = inject(FormBuilder).nonNullable;
+  private readonly element: ElementRef<HTMLElement> = inject(ElementRef);
   readonly auth = inject(AuthService);
   private readonly mode = toSignal(
     this.route.data.pipe(
@@ -47,6 +49,10 @@ export class AuthPageComponent implements OnInit {
   readonly passwordVisible = signal(false);
   readonly errorMessage = signal('');
   readonly successMessage = signal('');
+  readonly confirmPasswordErrorState = {
+    isErrorState: (control: FormControl | null): boolean =>
+      !!control && control.touched && (control.invalid || control.parent?.hasError('passwordMismatch') === true),
+  };
   readonly form = this.formBuilder.group({
     displayName: ['', [Validators.required, Validators.pattern(/\S/), Validators.maxLength(100)]],
     username: ['', [Validators.required, Validators.pattern(/^[a-z0-9_]{3,20}$/)]],
@@ -119,6 +125,14 @@ export class AuthPageComponent implements OnInit {
       (this.isRegister() && this.form.hasError('passwordMismatch'))
     ) {
       requiredControls.forEach((control) => control.markAsTouched());
+      const firstInvalid = requiredControls.find((control) =>
+        control.invalid ||
+        (control === this.form.controls.confirmPassword && this.form.hasError('passwordMismatch')),
+      );
+      const field = Object.entries(this.form.controls).find(([, control]) => control === firstInvalid)?.[0];
+      if (field) {
+        this.element.nativeElement.querySelector<HTMLInputElement>(`input[formControlName="${field}"]`)?.focus();
+      }
       return;
     }
 

@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
+      FIREBASE_CONFIG_TARGET: preview
       FIREBASE_API_KEY: test-api-key
       FIREBASE_AUTH_DOMAIN: demo-openstay.example.test
       FIREBASE_PROJECT_ID: demo-openstay
