@@ -12,6 +12,7 @@ const node_crypto_1 = require("node:crypto");
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
+const sessions_js_1 = require("../auth/sessions.js");
 const firestore_db_js_1 = require("../firestore-db.js");
 const community_moderation_js_1 = require("./community-moderation.js");
 const review_moderation_js_1 = require("./review-moderation.js");
@@ -30,14 +31,8 @@ exports.getMyModerationAppeal = (0, https_1.onCall)(callableOptions, (request) =
 exports.listAppealsForReview = (0, https_1.onCall)(callableOptions, (request) => listReviewAppeals(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.claimAppealForReview = (0, https_1.onCall)(callableOptions, (request) => claimAppeal(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.decideModerationAppeal = (0, https_1.onCall)(callableOptions, (request) => decideAppeal(request, (0, firestore_db_js_1.getTargetFirestore)()));
-function caller(request) {
-    const uid = request.auth?.uid;
-    if (!uid)
-        throw new https_1.HttpsError('unauthenticated', 'Sign in to continue.');
-    if (request.auth?.token.email_verified !== true) {
-        throw new https_1.HttpsError('failed-precondition', 'Verify your email before continuing.');
-    }
-    return uid;
+async function caller(request, db) {
+    return (await (0, sessions_js_1.assertValidSession)(request, db)).uid;
 }
 function latestTimestamp(first, second) {
     return first && first.toMillis() > second.toMillis() ? first : second;
@@ -91,7 +86,7 @@ function assertIndependentReviewer(appeal, action, caseData, reviewerUid) {
     }
 }
 async function submitAppeal(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, [
         'decisionActionId', 'reason', 'additionalEvidence', 'idempotencyKey',
     ]);
@@ -246,7 +241,7 @@ async function submitAppeal(request, db) {
     });
 }
 async function listMemberAppeals(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['cursor']);
     const cursor = input['cursor'];
     if (cursor !== null && (typeof cursor !== 'string' || !idPattern.test(cursor))) {
@@ -276,7 +271,7 @@ async function listMemberAppeals(request, db) {
     };
 }
 async function listAppealableDecisions(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['cursor']);
     const cursor = input['cursor'];
     if (cursor !== null && (typeof cursor !== 'string' || !idPattern.test(cursor))) {
@@ -319,7 +314,7 @@ async function listAppealableDecisions(request, db) {
     };
 }
 async function getMemberAppeal(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['appealId']);
     const appealId = input['appealId'];
     if (typeof appealId !== 'string' || !idPattern.test(appealId)) {
@@ -343,7 +338,7 @@ async function getMemberAppeal(request, db) {
     };
 }
 async function listReviewAppeals(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['cursor']);
     const cursor = input['cursor'];
     if (cursor !== null && (typeof cursor !== 'string' || !idPattern.test(cursor))) {
@@ -441,7 +436,7 @@ async function listReviewAppeals(request, db) {
     };
 }
 async function claimAppeal(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['appealId']);
     const appealId = input['appealId'];
     if (typeof appealId !== 'string' || !idPattern.test(appealId)) {
@@ -493,7 +488,7 @@ async function claimAppeal(request, db) {
     });
 }
 async function decideAppeal(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, [
         'appealId', 'outcome', 'level', 'reason', 'idempotencyKey',
     ]);

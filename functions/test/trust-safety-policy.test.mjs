@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { ensureTestSession } from './helpers/session-fixture.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
@@ -25,10 +26,13 @@ after(async () => deleteApp(app));
 
 const userId = (value) => `${value}-${testRunId}`;
 const caseId = (value) => createHash('sha256').update(`${testRunId}:${value}`).digest('hex');
-const call = (uid, data, emailVerified = true) => ({
-  auth: uid ? { uid, token: { email_verified: emailVerified } } : undefined,
+const call = async (uid, data, emailVerified = true) => {
+  const sid = uid ? await ensureTestSession(db, uid) : undefined;
+  return {
+  auth: uid ? { uid, token: { email_verified: emailVerified , ...(sid ? { sid } : {})} } : undefined,
   data,
-});
+};
+};
 
 async function seedUser(uid, accountStatus = 'active') {
   await db.doc(`users/${uid}`).set({ uid, accountStatus });
@@ -77,30 +81,30 @@ test('staff role changes require current super-admin authority and cannot self-a
     idempotencyKey: key,
   });
 
-  await assert.rejects(changeStaffRole(call(null, input('MODERATOR')), db), {
+  await assert.rejects(changeStaffRole(await call(null, input('MODERATOR')), db), {
     code: 'unauthenticated',
   });
-  await assert.rejects(changeStaffRole(call(supportUid, input('MODERATOR')), db), {
+  await assert.rejects(changeStaffRole(await call(supportUid, input('MODERATOR')), db), {
     code: 'permission-denied',
   });
-  await assert.rejects(changeStaffRole(call(adminUid, {
+  await assert.rejects(changeStaffRole(await call(adminUid, {
     ...input('SUPER_ADMIN'),
     targetUid: adminUid,
   }), db), { code: 'failed-precondition' });
 
-  assert.deepEqual(await changeStaffRole(call(adminUid, input('MODERATOR')), db), {
+  assert.deepEqual(await changeStaffRole(await call(adminUid, input('MODERATOR')), db), {
     changed: true,
     role: 'MODERATOR',
   });
-  const staffPage = await readStaffRoles(call(adminUid, { cursor: null }), db);
+  const staffPage = await readStaffRoles(await call(adminUid, { cursor: null }), db);
   assert.ok(staffPage.items.some((member) => member.uid === targetUid && member.role === 'MODERATOR'));
-  await assert.rejects(readStaffRoles(call(supportUid, { cursor: null }), db), {
+  await assert.rejects(readStaffRoles(await call(supportUid, { cursor: null }), db), {
     code: 'permission-denied',
   });
-  await assert.rejects(changeStaffRole(call(revokedUid, input('SUPPORT')), db), {
+  await assert.rejects(changeStaffRole(await call(revokedUid, input('SUPPORT')), db), {
     code: 'permission-denied',
   });
-  await assert.doesNotReject(changeStaffRole(call(adminUid, {
+  await assert.doesNotReject(changeStaffRole(await call(adminUid, {
     ...input('SUPPORT', 'role-operation-revoke-0001'),
     role: null,
   }), db));
@@ -117,13 +121,13 @@ test('ordinary role management cannot grant or alter the Super Admin designation
     seedStaff(moderatorUid, 'MODERATOR'),
   ]);
 
-  await assert.rejects(changeStaffRole(call(firstAdminUid, {
+  await assert.rejects(changeStaffRole(await call(firstAdminUid, {
     targetUid: secondAdminUid,
     role: null,
     reason: 'Attempt to alter the protected administrator designation.',
     idempotencyKey: 'protected-admin-role-change-0001',
   }), db), { code: 'failed-precondition' });
-  await assert.rejects(changeStaffRole(call(firstAdminUid, {
+  await assert.rejects(changeStaffRole(await call(firstAdminUid, {
     targetUid: moderatorUid,
     role: 'SUPER_ADMIN',
     reason: 'Attempt to appoint another Super Admin.',
@@ -133,13 +137,13 @@ test('ordinary role management cannot grant or alter the Super Admin designation
   assert.equal((await db.doc(`staffRoles/${secondAdminUid}`).get()).data().role, 'SUPER_ADMIN');
   assert.equal((await db.doc('platformGovernance/superAdmin').get()).data().uid, firstAdminUid);
 
-  await changeStaffRole(call(firstAdminUid, {
+  await changeStaffRole(await call(firstAdminUid, {
     targetUid: moderatorUid,
     role: null,
     reason: 'Revoke the moderator permission.',
     idempotencyKey: 'revoke-current-moderator-001',
   }), db);
-  await assert.rejects(changeStaffRole(call(moderatorUid, {
+  await assert.rejects(changeStaffRole(await call(moderatorUid, {
     targetUid: userId('policy-revocation-target'),
     role: 'SUPPORT',
     reason: 'Attempt to assign an unauthorized role.',
@@ -168,19 +172,19 @@ test('inactive or fully restricted members cannot exercise or receive staff priv
     },
   });
 
-  await assert.rejects(changeStaffRole(call(suspendedStaffUid, {
+  await assert.rejects(changeStaffRole(await call(suspendedStaffUid, {
     targetUid: userId('policy-role-recipient'),
     role: 'SUPPORT',
     reason: 'Attempt to use privileges after suspension.',
     idempotencyKey: 'suspended-staff-role-operation-01',
   }), db), { code: 'failed-precondition' });
-  await assert.rejects(changeStaffRole(call(adminUid, {
+  await assert.rejects(changeStaffRole(await call(adminUid, {
     targetUid: restrictedTargetUid,
     role: 'MODERATOR',
     reason: 'Attempt to assign a fully restricted account.',
     idempotencyKey: 'restricted-target-role-operation-01',
   }), db), { code: 'failed-precondition' });
-  await assert.rejects(applyRestriction(call(suspendedStaffUid, {
+  await assert.rejects(applyRestriction(await call(suspendedStaffUid, {
     targetUid: reportedTargetUid,
     scope: 'HOSTING',
     level: 2,
@@ -201,7 +205,7 @@ test('all active restriction scopes prevent staff assignment and staff authoriza
     await assert.rejects(db.runTransaction((transaction) =>
       assertStaffPermission(transaction, db, targetUid, 'moderation.case.read')),
     { code: 'failed-precondition' });
-    await assert.rejects(changeStaffRole(call(adminUid, {
+    await assert.rejects(changeStaffRole(await call(adminUid, {
       targetUid, role: 'SUPPORT', reason: 'Role assignment test.',
       idempotencyKey: `role-restricted-${scope}-00001`,
     }), db), { code: 'failed-precondition' });
@@ -254,20 +258,20 @@ test('moderation decisions enforce role boundaries, configured duration, and coe
     reason: 'Reviewed case evidence and documented decision.',
     idempotencyKey: key,
   });
-  await assert.rejects(applyRestriction(call(supportUid, decision(
+  await assert.rejects(applyRestriction(await call(supportUid, decision(
     'HOSTING', caseHosting, 2, 'support-restriction-attempt-01',
   )), db), { code: 'permission-denied' });
-  await assert.rejects(applyRestriction(call(moderatorUid, decision(
+  await assert.rejects(applyRestriction(await call(moderatorUid, decision(
     'HOSTING', caseHosting, 5, 'moderator-permanent-attempt-01',
   )), db), { code: 'permission-denied' });
-  await assert.rejects(applyRestriction(call(moderatorUid, decision(
+  await assert.rejects(applyRestriction(await call(moderatorUid, decision(
     'HOSTING', caseReportedByModerator, 2, 'reporter-restriction-attempt-01',
   )), db), { code: 'failed-precondition' });
-  await assert.rejects(applyRestriction(call(moderatorUid, decision(
+  await assert.rejects(applyRestriction(await call(moderatorUid, decision(
     'HOSTING', caseAssignedToOther, 2, 'unassigned-moderator-action-01',
   )), db), { code: 'failed-precondition' });
 
-  const hostingResult = await applyRestriction(call(moderatorUid, decision(
+  const hostingResult = await applyRestriction(await call(moderatorUid, decision(
     'HOSTING', caseHosting, 2, 'hosting-restriction-action-01',
   )), db);
   assert.ok(hostingResult.restrictionId);
@@ -276,7 +280,7 @@ test('moderation decisions enforce role boundaries, configured duration, and coe
   assert.equal(hosting.level, 2);
   assert.ok(hosting.expiresAt.toMillis() > Timestamp.now().toMillis());
 
-  const repeatedHostingResult = await applyRestriction(call(moderatorUid, decision(
+  const repeatedHostingResult = await applyRestriction(await call(moderatorUid, decision(
     'HOSTING', caseHostingRepeat, 4, 'hosting-repeat-action-01',
   )), db);
   const repeatedHosting = (
@@ -288,7 +292,7 @@ test('moderation decisions enforce role boundaries, configured duration, and coe
   assert.equal(summaryAfterRepeatedHosting.activeScopes.HOSTING.expiresAt.toMillis(),
     repeatedHosting.expiresAt.toMillis());
 
-  const messagingResult = await applyRestriction(call(adminUid, decision(
+  const messagingResult = await applyRestriction(await call(adminUid, decision(
     'MESSAGING', caseMessaging, 3, 'messaging-restriction-action-01',
   )), db);
   assert.ok(messagingResult.restrictionId);
@@ -297,13 +301,13 @@ test('moderation decisions enforce role boundaries, configured duration, and coe
 
   const warningCase = caseId('warning-case');
   await seedCase(warningCase, targetUid);
-  const warning = await applyRestriction(call(moderatorUid, decision(
+  const warning = await applyRestriction(await call(moderatorUid, decision(
     'DISCOVERY', warningCase, 1, 'warning-decision-action-01',
   )), db);
   assert.equal(warning.restrictionId, null);
   assert.equal((await restrictionRef(db, targetUid, warning.actionId).get()).exists, false);
 
-  const permanent = await applyRestriction(call(adminUid, decision(
+  const permanent = await applyRestriction(await call(adminUid, decision(
     'FULL_ACCOUNT', casePermanent, 5, 'permanent-restriction-action-01',
   )), db);
   assert.ok(permanent.restrictionId);
@@ -336,7 +340,7 @@ test('restriction retries are idempotent and a reversal only changes the selecte
     seedCase(reversalCase, targetUid),
   ]);
 
-  const apply = (scope, caseId, key) => applyRestriction(call(adminUid, {
+  const apply = async (scope, caseId, key) => applyRestriction(await call(adminUid, {
     targetUid,
     scope,
     caseId,
@@ -354,7 +358,7 @@ test('restriction retries are idempotent and a reversal only changes the selecte
   );
   const messaging = await apply('MESSAGING', messagingCase, 'retry-messaging-restriction-01');
 
-  await assert.rejects(revokeRestriction(call(adminUid, {
+  await assert.rejects(revokeRestriction(await call(adminUid, {
     targetUid,
     scope: 'HOSTING',
     restrictionId: '2'.repeat(64),
@@ -362,7 +366,7 @@ test('restriction retries are idempotent and a reversal only changes the selecte
     reason: 'Attempt to revoke a different restriction.',
     idempotencyKey: 'wrong-restriction-reversal-01',
   }), db), { code: 'failed-precondition' });
-  assert.deepEqual(await revokeRestriction(call(adminUid, {
+  assert.deepEqual(await revokeRestriction(await call(adminUid, {
     targetUid,
     scope: 'HOSTING',
     restrictionId: hosting.restrictionId,

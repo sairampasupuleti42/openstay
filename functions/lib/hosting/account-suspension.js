@@ -49,6 +49,12 @@ async function suspendAccount(db, uid, expectedPreviousSuspensionId) {
             accountStatus: 'suspended',
             updatedAt: firestore_1.FieldValue.serverTimestamp(),
         });
+        transaction.set(db.doc(`userSecurityState/${uid}`), {
+            uid,
+            disabled: true,
+            revokedBefore: firestore_1.Timestamp.now(),
+            updatedAt: firestore_1.FieldValue.serverTimestamp(),
+        }, { merge: true });
     });
 }
 async function reactivateAccount(db, uid, expectedSuspensionId) {
@@ -72,6 +78,11 @@ async function reactivateAccount(db, uid, expectedSuspensionId) {
             accountStatus: 'active',
             updatedAt: firestore_1.FieldValue.serverTimestamp(),
         });
+        transaction.set(db.doc(`userSecurityState/${uid}`), {
+            uid,
+            disabled: false,
+            updatedAt: firestore_1.FieldValue.serverTimestamp(),
+        }, { merge: true });
     });
 }
 exports.pauseListingsOnAccountSuspension = (0, firestore_2.onDocumentUpdated)({

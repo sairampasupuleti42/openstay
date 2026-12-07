@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { ensureTestSession } from './helpers/session-fixture.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
@@ -26,10 +27,13 @@ after(async () => deleteApp(app));
 const uid = (label) => `${label}-${runId}`;
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 const username = (userId) => `member_${digest(userId).slice(0, 12)}`;
-const call = (userId, data, emailVerified = true) => ({
-  auth: userId ? { uid: userId, token: { email_verified: emailVerified } } : undefined,
+const call = async (userId, data, emailVerified = true) => {
+  const sid = userId ? await ensureTestSession(db, userId) : undefined;
+  return {
+  auth: userId ? { uid: userId, token: { email_verified: emailVerified , ...(sid ? { sid } : {})} } : undefined,
   data,
-});
+};
+};
 const key = (action, index = 1) =>
   `community-${action}-${String(index).padStart(4, '0')}`;
 
@@ -52,7 +56,7 @@ async function seedMember(userId, accountStatus = 'active') {
 }
 
 async function createDraft(userId, action = 'create', index = 1, body = 'A useful travel note.') {
-  return createPostDraft(call(userId, { body, idempotencyKey: key(action, index) }), db);
+  return createPostDraft(await call(userId, { body, idempotencyKey: key(action, index) }), db);
 }
 
 async function seedDraft(userId, index) {
@@ -74,7 +78,7 @@ async function seedDraft(userId, index) {
 }
 
 async function publish(userId, postId, index = 1, confirmed = true) {
-  return publishPost(call(userId, {
+  return publishPost(await call(userId, {
     postId,
     confirmed,
     idempotencyKey: key('publish', index),
@@ -101,30 +105,30 @@ test('draft and publish operations enforce caller, verification, ownership, and 
   const otherUid = uid('other');
   await Promise.all([seedMember(authorUid), seedMember(otherUid)]);
 
-  await assert.rejects(createPostDraft(call(null, {
+  await assert.rejects(createPostDraft(await call(null, {
     body: 'A draft',
     idempotencyKey: key('anonymous'),
   }), db), { code: 'unauthenticated' });
-  await assert.rejects(createPostDraft(call(authorUid, {
+  await assert.rejects(createPostDraft(await call(authorUid, {
     body: 'A draft',
     idempotencyKey: key('unverified'),
   }, false), db), { code: 'failed-precondition' });
-  await assert.rejects(createPostDraft(call(authorUid, {
+  await assert.rejects(createPostDraft(await call(authorUid, {
     body: 'A draft',
     authorUid: otherUid,
     idempotencyKey: key('forged-author'),
   }), db), { code: 'invalid-argument' });
-  await assert.rejects(createPostDraft(call(authorUid, {
+  await assert.rejects(createPostDraft(await call(authorUid, {
     body: 'x'.repeat(2049),
     idempotencyKey: key('oversized'),
   }), db), { code: 'invalid-argument' });
   const maximumUtf8Body = '🙂'.repeat(512);
-  const exactLimit = await createPostDraft(call(authorUid, {
+  const exactLimit = await createPostDraft(await call(authorUid, {
     body: maximumUtf8Body,
     idempotencyKey: key('utf8-limit'),
   }), db);
   assert.equal(Buffer.byteLength(exactLimit.body, 'utf8'), 2048);
-  await assert.rejects(createPostDraft(call(authorUid, {
+  await assert.rejects(createPostDraft(await call(authorUid, {
     body: '🙂'.repeat(513),
     idempotencyKey: key('utf8-oversized'),
   }), db), { code: 'invalid-argument' });
@@ -137,7 +141,7 @@ test('draft and publish operations enforce caller, verification, ownership, and 
   ]);
   assert.equal(draft.postId, digest(`community-post\0${authorUid}\0${key('create')}`));
 
-  await assert.rejects(updatePostDraft(call(otherUid, {
+  await assert.rejects(updatePostDraft(await call(otherUid, {
     postId: draft.postId,
     body: 'Spoofed update',
     idempotencyKey: key('edit'),
@@ -149,10 +153,10 @@ test('draft and publish operations enforce caller, verification, ownership, and 
   assert.equal(published.audience, 'community');
   assert.equal((await db.doc(`communityPosts/${draft.postId}`).get()).data().authorUid, authorUid);
 
-  await assert.rejects(readCommunityPost(call(null, { postId: draft.postId }), db), {
+  await assert.rejects(readCommunityPost(await call(null, { postId: draft.postId }), db), {
     code: 'unauthenticated',
   });
-  const readerResponse = await readCommunityPost(call(otherUid, { postId: draft.postId }), db);
+  const readerResponse = await readCommunityPost(await call(otherUid, { postId: draft.postId }), db);
   assert.deepEqual(readerResponse.author, {
     displayName: 'Community Member',
     username: username(authorUid),
@@ -173,31 +177,31 @@ test('author edits are safe, unpublishing revokes reads, and republishing needs 
   const draft = await createDraft(authorUid, 'create-lifecycle');
   await publish(authorUid, draft.postId, 11);
 
-  const edited = await updatePostDraft(call(authorUid, {
+  const edited = await updatePostDraft(await call(authorUid, {
     postId: draft.postId,
     body: 'Updated travel note.',
     idempotencyKey: key('edit-lifecycle'),
   }), db);
   assert.equal(edited.body, 'Updated travel note.');
   assert.equal(edited.status, 'published');
-  assert.equal((await readCommunityPost(call(readerUid, { postId: draft.postId }), db)).body,
+  assert.equal((await readCommunityPost(await call(readerUid, { postId: draft.postId }), db)).body,
     'Updated travel note.');
   await db.doc(`users/${authorUid}`).update({ displayName: 'writer@example.com' });
-  await assert.rejects(readCommunityPost(call(readerUid, { postId: draft.postId }), db), {
+  await assert.rejects(readCommunityPost(await call(readerUid, { postId: draft.postId }), db), {
     code: 'not-found',
   });
   await db.doc(`users/${authorUid}`).update({ displayName: 'Community Member' });
 
-  const unpublished = await unpublishPost(call(authorUid, {
+  const unpublished = await unpublishPost(await call(authorUid, {
     postId: draft.postId,
     idempotencyKey: key('unpublish-lifecycle'),
   }), db);
   assert.equal(unpublished.status, 'draft');
-  await assert.rejects(readCommunityPost(call(readerUid, { postId: draft.postId }), db), {
+  await assert.rejects(readCommunityPost(await call(readerUid, { postId: draft.postId }), db), {
     code: 'not-found',
   });
 
-  await assert.rejects(publishPost(call(authorUid, {
+  await assert.rejects(publishPost(await call(authorUid, {
     postId: draft.postId,
     confirmed: false,
     idempotencyKey: key('republish-lifecycle'),
@@ -241,7 +245,7 @@ test('published edits reject unsafe text and detail reads fail closed for legacy
 
   const draft = await createDraft(authorUid, 'safe-before-edit');
   await publish(authorUid, draft.postId, 31);
-  await assert.rejects(updatePostDraft(call(authorUid, {
+  await assert.rejects(updatePostDraft(await call(authorUid, {
     postId: draft.postId,
     body: 'Visit 221\u200bB Baker Street when you arrive.',
     idempotencyKey: key('unsafe-edit'),
@@ -249,7 +253,7 @@ test('published edits reject unsafe text and detail reads fail closed for legacy
     code: 'invalid-argument',
     message: /remove contact details, exact addresses, or coordinates/i,
   });
-  assert.equal((await readCommunityPost(call(readerUid, { postId: draft.postId }), db)).body,
+  assert.equal((await readCommunityPost(await call(readerUid, { postId: draft.postId }), db)).body,
     'A useful travel note.');
 
   const legacyDraft = await createDraft(authorUid, 'legacy-published');
@@ -257,7 +261,7 @@ test('published edits reject unsafe text and detail reads fail closed for legacy
   await db.doc(`communityPosts/${legacyDraft.postId}`).update({
     body: 'Find the home at 221\u200bB Baker Street.',
   });
-  await assert.rejects(readCommunityPost(call(readerUid, { postId: legacyDraft.postId }), db), {
+  await assert.rejects(readCommunityPost(await call(readerUid, { postId: legacyDraft.postId }), db), {
     code: 'not-found',
   });
 });
@@ -270,7 +274,7 @@ test('safe published text retains its original Unicode formatting', async () => 
 
   const draft = await createDraft(authorUid, 'safe-unicode-body', 1, safeBody);
   const published = await publish(authorUid, draft.postId, 33);
-  const read = await readCommunityPost(call(readerUid, { postId: draft.postId }), db);
+  const read = await readCommunityPost(await call(readerUid, { postId: draft.postId }), db);
 
   assert.equal(published.body, safeBody);
   assert.equal(read.body, safeBody);
@@ -288,7 +292,7 @@ test('block state hides community post detail without disclosing the relationshi
     targetUid: authorUid,
   });
 
-  await assert.rejects(readCommunityPost(call(readerUid, { postId: draft.postId }), db), {
+  await assert.rejects(readCommunityPost(await call(readerUid, { postId: draft.postId }), db), {
     code: 'not-found',
     message: 'This community post is unavailable.',
   });
@@ -310,14 +314,14 @@ test('restricted or unavailable accounts cannot publish or read, and unavailable
       FULL_ACCOUNT: { expiresAt: null },
     },
   });
-  await assert.rejects(readCommunityPost(call(readerUid, { postId: draft.postId }), db), {
+  await assert.rejects(readCommunityPost(await call(readerUid, { postId: draft.postId }), db), {
     code: 'failed-precondition',
   });
   await assert.rejects(createDraft(readerUid, 'restricted'), { code: 'failed-precondition' });
   await db.doc(`userRestrictions/${readerUid}`).delete();
 
   await db.doc(`users/${authorUid}`).update({ accountStatus: 'suspended' });
-  await assert.rejects(readCommunityPost(call(readerUid, { postId: draft.postId }), db), {
+  await assert.rejects(readCommunityPost(await call(readerUid, { postId: draft.postId }), db), {
     code: 'not-found',
   });
   await db.doc(`users/${authorUid}`).update({ accountStatus: 'active' });
@@ -327,19 +331,19 @@ test('restricted or unavailable accounts cannot publish or read, and unavailable
       FULL_ACCOUNT: { expiresAt: Timestamp.fromMillis(Date.now() + 60_000) },
     },
   });
-  await assert.rejects(readCommunityPost(call(readerUid, { postId: draft.postId }), db), {
+  await assert.rejects(readCommunityPost(await call(readerUid, { postId: draft.postId }), db), {
     code: 'not-found',
   });
   await db.doc(`userRestrictions/${authorUid}`).delete();
   await getAuth(app).updateUser(authorUid, { emailVerified: false });
-  await assert.rejects(readCommunityPost(call(readerUid, { postId: draft.postId }), db), {
+  await assert.rejects(readCommunityPost(await call(readerUid, { postId: draft.postId }), db), {
     code: 'not-found',
   });
   await getAuth(app).updateUser(authorUid, { emailVerified: true });
   await db.doc(`users/${authorUid}`).update({ accountStatus: 'active' });
-  await assert.doesNotReject(readCommunityPost(call(readerUid, { postId: draft.postId }), db));
+  await assert.doesNotReject(readCommunityPost(await call(readerUid, { postId: draft.postId }), db));
   await db.doc(`users/${authorUid}`).update({ accountStatus: 'deleted' });
-  await assert.rejects(readCommunityPost(call(readerUid, { postId: draft.postId }), db), {
+  await assert.rejects(readCommunityPost(await call(readerUid, { postId: draft.postId }), db), {
     code: 'not-found',
   });
 });
@@ -363,7 +367,7 @@ test('first publishes are capped at three and concurrent attempts cannot exceed 
   await seedMember(otherUid);
   const postIds = await Promise.all(Array.from({ length: 7 }, (_, index) =>
     seedDraft(otherUid, index + 1)));
-  const attempts = await Promise.allSettled(postIds.map((postId, index) =>
+  const attempts = await Promise.allSettled(postIds.map(async (postId, index) =>
     publish(otherUid, postId, 50 + index)));
   assert.equal(attempts.filter((attempt) => attempt.status === 'fulfilled').length, 3);
   assert.equal(attempts.filter((attempt) => attempt.status === 'rejected'
@@ -380,21 +384,21 @@ test('owner pagination is bounded and cursor is private to the author; deletion 
   const first = await createDraft(authorUid, 'create-page', 1);
   const second = await createDraft(authorUid, 'create-page', 2);
 
-  const page = await listMemberPosts(call(authorUid, { cursor: null }), db);
+  const page = await listMemberPosts(await call(authorUid, { cursor: null }), db);
   assert.equal(page.items.length, 2);
   assert.equal(page.hasMore, false);
-  await assert.rejects(listMemberPosts(call(outsiderUid, { cursor: first.postId }), db), {
+  await assert.rejects(listMemberPosts(await call(outsiderUid, { cursor: first.postId }), db), {
     code: 'invalid-argument',
   });
 
   await publish(authorUid, second.postId, 61);
-  const deleted = await deletePost(call(authorUid, {
+  const deleted = await deletePost(await call(authorUid, {
     postId: second.postId,
     idempotencyKey: key('delete'),
   }), db);
   assert.equal(deleted.status, 'deleted');
   assert.equal(deleted.body, '');
-  await assert.rejects(readCommunityPost(call(outsiderUid, { postId: second.postId }), db), {
+  await assert.rejects(readCommunityPost(await call(outsiderUid, { postId: second.postId }), db), {
     code: 'not-found',
   });
 });
@@ -405,11 +409,11 @@ test('owner pages return at most ten posts and continue without duplicates', asy
   await Promise.all(Array.from({ length: 11 }, (_, index) =>
     seedDraft(authorUid, index + 1)));
 
-  const firstPage = await listMemberPosts(call(authorUid, { cursor: null }), db);
+  const firstPage = await listMemberPosts(await call(authorUid, { cursor: null }), db);
   assert.equal(firstPage.items.length, 10);
   assert.equal(firstPage.hasMore, true);
   assert.ok(firstPage.nextCursor);
-  const secondPage = await listMemberPosts(call(authorUid, { cursor: firstPage.nextCursor }), db);
+  const secondPage = await listMemberPosts(await call(authorUid, { cursor: firstPage.nextCursor }), db);
   assert.equal(secondPage.items.length, 1);
   assert.equal(secondPage.hasMore, false);
   assert.equal(secondPage.nextCursor, null);
@@ -422,7 +426,7 @@ test('malformed post document shapes fail closed during owner reads', async () =
   const postId = await seedDraft(authorUid, 1);
   await db.doc(`communityPosts/${postId}`).update({ moderationStatus: 'approved' });
 
-  await assert.rejects(listMemberPosts(call(authorUid, { cursor: null }), db), {
+  await assert.rejects(listMemberPosts(await call(authorUid, { cursor: null }), db), {
     code: 'failed-precondition',
   });
 });
@@ -436,7 +440,7 @@ test('deletion preserves body only while the existing moderation case has a lega
   const caseId = digest(`case\0communityPost\0${draft.postId}`);
   await db.doc(`moderationCases/${caseId}`).set({ legalHold: true });
 
-  const deleted = await deletePost(call(authorUid, {
+  const deleted = await deletePost(await call(authorUid, {
     postId: draft.postId,
     idempotencyKey: key('delete-legal-hold'),
   }), db);
@@ -445,7 +449,7 @@ test('deletion preserves body only while the existing moderation case has a lega
   const stored = (await db.doc(`communityPosts/${draft.postId}`).get()).data();
   assert.equal(stored?.['body'], 'A useful travel note.');
   assert.equal(stored?.['audience'], 'private');
-  await assert.rejects(readCommunityPost(call(readerUid, { postId: draft.postId }), db), {
+  await assert.rejects(readCommunityPost(await call(readerUid, { postId: draft.postId }), db), {
     code: 'not-found',
   });
 });

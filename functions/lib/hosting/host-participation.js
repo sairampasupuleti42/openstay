@@ -6,6 +6,7 @@ const node_crypto_1 = require("node:crypto");
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
+const sessions_js_1 = require("../auth/sessions.js");
 const firestore_db_js_1 = require("../firestore-db.js");
 const listing_state_js_1 = require("./listing-state.js");
 const policy_js_1 = require("../trust-safety/policy.js");
@@ -20,12 +21,8 @@ const FUNCTIONS_REGION = 'us-central1';
 exports.acceptHostParticipation = (0, https_1.onCall)({ enforceAppCheck: app_check_js_1.enforceAppCheck, region: FUNCTIONS_REGION }, (request) => recordParticipationEvent(request, 'accepted'));
 exports.withdrawHostParticipation = (0, https_1.onCall)({ enforceAppCheck: app_check_js_1.enforceAppCheck, region: FUNCTIONS_REGION, timeoutSeconds: 300 }, (request) => recordParticipationEvent(request, 'withdrawn'));
 async function recordParticipationEvent(request, eventType) {
-    const uid = request.auth?.uid;
-    if (!uid)
-        throw new https_1.HttpsError('unauthenticated', 'Sign in to manage hosting consent.');
-    if (request.auth?.token.email_verified !== true) {
-        throw new https_1.HttpsError('failed-precondition', 'Verify your email before managing hosting consent.');
-    }
+    const db = (0, firestore_db_js_1.getTargetFirestore)();
+    const { uid } = await (0, sessions_js_1.assertValidSession)(request, db);
     const data = request.data;
     if (!data
         || Array.isArray(data)
@@ -45,7 +42,6 @@ async function recordParticipationEvent(request, eventType) {
         throw new https_1.HttpsError('failed-precondition', 'The hosting terms have changed. Reload and review them before agreeing.');
     }
     const idempotencyKey = data['idempotencyKey'];
-    const db = (0, firestore_db_js_1.getTargetFirestore)();
     const userRef = db.doc(`users/${uid}`);
     const eventId = (0, node_crypto_1.createHash)('sha256')
         .update(`${uid}\0${idempotencyKey}`)

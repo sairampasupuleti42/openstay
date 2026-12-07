@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { ensureTestSession } from './helpers/session-fixture.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
@@ -37,10 +38,13 @@ const digest = (value) => createHash('sha256').update(value).digest('hex');
 const username = (userId) => `member_${digest(userId).slice(0, 12)}`;
 const key = (action, index = 1) =>
   `community-${action}-${String(index).padStart(4, '0')}`;
-const call = (userId, data, verified = true) => ({
-  auth: userId ? { uid: userId, token: { email_verified: verified } } : undefined,
+const call = async (userId, data, verified = true) => {
+  const sid = userId ? await ensureTestSession(db, userId) : undefined;
+  return {
+  auth: userId ? { uid: userId, token: { email_verified: verified , ...(sid ? { sid } : {})} } : undefined,
   data,
-});
+};
+};
 
 async function seedMember(userId, { discoverable = false } = {}) {
   const memberUsername = username(userId);
@@ -133,7 +137,7 @@ test('Discover feed excludes drafts, non-discoverable authors and both-direction
     blockedUid: readerBlockedMember,
   });
 
-  const page = await listFeed(call(reader, { feed: 'discover', cursor: null }), db);
+  const page = await listFeed(await call(reader, { feed: 'discover', cursor: null }), db);
   assert.deepEqual(page.items.map((item) => item.postId), [publicPost]);
   assert.equal(page.items[0].body.includes(reader), false);
   assert.equal(page.items[0].own, false);
@@ -142,7 +146,7 @@ test('Discover feed excludes drafts, non-discoverable authors and both-direction
   assert.ok(privateAuthorPost);
   assert.ok(blockedPost);
   assert.ok(readerBlockedPost);
-  await assert.rejects(listFeed(call(reader, { feed: 'discover', cursor: null }, false), db), {
+  await assert.rejects(listFeed(await call(reader, { feed: 'discover', cursor: null }, false), db), {
     code: 'failed-precondition',
   });
 });
@@ -159,14 +163,14 @@ test('following is private, opt-in eligible, duplicate-safe, and capped at 50', 
   ]);
   const postId = await seedPost(followed, 'followed');
   const targetUsername = username(followed);
-  assert.deepEqual(await updateFollow(call(follower, {
+  assert.deepEqual(await updateFollow(await call(follower, {
     targetUsername, following: true, idempotencyKey: key('follow'),
   }), db), { following: true });
-  await updateFollow(call(follower, {
+  await updateFollow(await call(follower, {
     targetUsername, following: true, idempotencyKey: key('follow-repeat'),
   }), db);
   assert.equal((await db.collection(`communityFollows/${follower}/following`).get()).size, 1);
-  const feed = await listFeed(call(follower, { feed: 'following', cursor: null }), db);
+  const feed = await listFeed(await call(follower, { feed: 'following', cursor: null }), db);
   assert.deepEqual(feed.items.map((item) => item.postId), [postId]);
   assert.equal(feed.items[0].isFollowed, true);
   const followerNotifications = await db.collection('notifications')
@@ -174,12 +178,12 @@ test('following is private, opt-in eligible, duplicate-safe, and capped at 50', 
     .where('type', '==', 'community_new_follower').get();
   assert.equal(followerNotifications.size, 1);
   assert.equal(followerNotifications.docs[0].data().message.includes(follower), false);
-  await assert.rejects(updateFollow(call(follower, {
+  await assert.rejects(updateFollow(await call(follower, {
     targetUsername: username(privateMember),
     following: true,
     idempotencyKey: key('follow-private-target'),
   }), db), { code: 'not-found' });
-  await assert.rejects(updateFollow(call(follower, {
+  await assert.rejects(updateFollow(await call(follower, {
     targetUsername: username(follower), following: true, idempotencyKey: key('self-follow'),
   }), db), { code: 'failed-precondition' });
 
@@ -187,7 +191,7 @@ test('following is private, opt-in eligible, duplicate-safe, and capped at 50', 
   await seedMember(limited);
   const targetUid = uid('follow-limit-target');
   await seedMember(targetUid, { discoverable: true });
-  await Promise.all(Array.from({ length: 50 }, (_, index) => {
+  await Promise.all(Array.from({ length: 50 }, async (_, index) => {
     const followedUid = uid(`existing-follow-${index}`);
     return db.doc(`communityFollows/${limited}/following/${followedUid}`).set({
       followerUid: limited,
@@ -196,15 +200,15 @@ test('following is private, opt-in eligible, duplicate-safe, and capped at 50', 
       createdAt: Timestamp.now(),
     });
   }));
-  await assert.rejects(updateFollow(call(limited, {
+  await assert.rejects(updateFollow(await call(limited, {
     targetUsername: username(targetUid),
     following: true,
     idempotencyKey: key('over-follow-limit'),
   }), db), { code: 'resource-exhausted' });
-  assert.equal((await listFeed(call(limited, {
+  assert.equal((await listFeed(await call(limited, {
     feed: 'following', cursor: null,
   }), db)).items.length, 0);
-  assert.equal((await readNotificationPreferences(call(follower, {}), db)).followers, false);
+  assert.equal((await readNotificationPreferences(await call(follower, {}), db)).followers, false);
   assert.equal((await db.doc(`communityFollows/${follower}/following/${followed}`).get()).exists, true);
 });
 
@@ -217,7 +221,7 @@ test('concurrent follows cannot exceed the 50-member cap', async () => {
     seedMember(targetA, { discoverable: true }),
     seedMember(targetB, { discoverable: true }),
   ]);
-  await Promise.all(Array.from({ length: 49 }, (_, index) => {
+  await Promise.all(Array.from({ length: 49 }, async (_, index) => {
     const followedUid = uid(`follow-race-existing-${index}`);
     return db.doc(`communityFollows/${follower}/following/${followedUid}`).set({
       followerUid: follower,
@@ -227,12 +231,12 @@ test('concurrent follows cannot exceed the 50-member cap', async () => {
     });
   }));
   const outcomes = await Promise.allSettled([
-    updateFollow(call(follower, {
+    updateFollow(await call(follower, {
       targetUsername: username(targetA),
       following: true,
       idempotencyKey: key('follow-race-a'),
     }), db),
-    updateFollow(call(follower, {
+    updateFollow(await call(follower, {
       targetUsername: username(targetB),
       following: true,
       idempotencyKey: key('follow-race-b'),
@@ -251,25 +255,25 @@ test('likes toggle atomically, concurrent retries do not duplicate counts or not
   await Promise.all([seedMember(author), seedMember(member), enableNotifications(author)]);
   const postId = await seedPost(author, 'reaction');
   const likes = await Promise.all([
-    updateReaction(call(member, { postId, liked: true, idempotencyKey: key('like-a') }), db),
-    updateReaction(call(member, { postId, liked: true, idempotencyKey: key('like-b') }), db),
+    updateReaction(await call(member, { postId, liked: true, idempotencyKey: key('like-a') }), db),
+    updateReaction(await call(member, { postId, liked: true, idempotencyKey: key('like-b') }), db),
   ]);
   assert.ok(likes.every((result) => result.liked));
   assert.equal((await db.doc(`communityPosts/${postId}`).get()).data().reactionCount, 1);
-  await updateReaction(call(member, { postId, liked: true, idempotencyKey: key('like-a') }), db);
+  await updateReaction(await call(member, { postId, liked: true, idempotencyKey: key('like-a') }), db);
   assert.equal((await db.doc(`communityPosts/${postId}`).get()).data().reactionCount, 1);
   const notifications = await db.collection('notifications')
     .where('recipientUid', '==', author)
     .where('type', '==', 'community_post_liked').get();
   assert.equal(notifications.size, 1);
   assert.equal('body' in notifications.docs[0].data(), false);
-  await updateReaction(call(member, { postId, liked: false, idempotencyKey: key('unlike') }), db);
+  await updateReaction(await call(member, { postId, liked: false, idempotencyKey: key('unlike') }), db);
   assert.equal((await db.doc(`communityPosts/${postId}`).get()).data().reactionCount, 0);
-  await assert.rejects(updateReaction(call(member, {
+  await assert.rejects(updateReaction(await call(member, {
     postId, liked: true, idempotencyKey: key('unsafe-reaction', 1), forgedUid: author,
   }), db), { code: 'invalid-argument' });
   await db.doc(`userBlocks/${member}/blocked/${author}`).set({ ownerUid: member, blockedUid: author });
-  await assert.rejects(updateReaction(call(member, {
+  await assert.rejects(updateReaction(await call(member, {
     postId, liked: true, idempotencyKey: key('blocked-reaction'),
   }), db), { code: 'permission-denied' });
 });
@@ -278,10 +282,10 @@ test('members receive no engagement notifications for their own reactions or com
   const member = uid('self-engagement');
   await Promise.all([seedMember(member), enableNotifications(member)]);
   const postId = await seedPost(member, 'self-engagement');
-  await updateReaction(call(member, {
+  await updateReaction(await call(member, {
     postId, liked: true, idempotencyKey: key('self-like'),
   }), db);
-  await createComment(call(member, {
+  await createComment(await call(member, {
     postId,
     body: 'A note on my own post.',
     idempotencyKey: key('self-comment'),
@@ -301,44 +305,44 @@ test('comments are safe, flat, owner-controlled, paginated and reportable privat
     seedMember(other),
     enableNotifications(author),
   ]);
-  const postIds = await Promise.all(Array.from({ length: 21 }, (_, index) =>
+  const postIds = await Promise.all(Array.from({ length: 21 }, async (_, index) =>
     seedPost(author, `comments-${index}`)));
-  const commentCalls = await Promise.all(postIds.map((postId, index) =>
-    createComment(call(commenter, {
+  const commentCalls = await Promise.all(postIds.map(async (postId, index) =>
+    createComment(await call(commenter, {
       postId,
       body: `A safe comment ${index}.`,
       idempotencyKey: key('comment', index + 1),
     }), db)));
-  const duplicate = await createComment(call(commenter, {
+  const duplicate = await createComment(await call(commenter, {
     postId: postIds[0],
     body: 'A safe comment 0.',
     idempotencyKey: key('comment', 1),
   }), db);
   assert.equal(duplicate.commentId, commentCalls[0].commentId);
   assert.equal((await db.doc(`communityPosts/${postIds[0]}`).get()).data().commentCount, 1);
-  const firstPage = await listComments(call(other, { postId: postIds[0], cursor: null }), db);
+  const firstPage = await listComments(await call(other, { postId: postIds[0], cursor: null }), db);
   assert.equal(firstPage.items.length, 1);
   assert.equal(firstPage.items[0].body, 'A safe comment 0.');
   assert.equal(firstPage.items[0].own, false);
-  await assert.rejects(createComment(call(other, {
+  await assert.rejects(createComment(await call(other, {
     postId: postIds[0],
     body: 'Meet at 221B Baker Street.',
     idempotencyKey: key('unsafe-comment'),
   }), db), { code: 'invalid-argument' });
-  await assert.rejects(editComment(call(other, {
+  await assert.rejects(editComment(await call(other, {
     postId: postIds[0],
     commentId: commentCalls[0].commentId,
     body: 'A changed comment.',
     idempotencyKey: key('forged-comment-edit'),
   }), db), { code: 'not-found' });
-  const edited = await editComment(call(commenter, {
+  const edited = await editComment(await call(commenter, {
     postId: postIds[0],
     commentId: commentCalls[0].commentId,
     body: 'An edited safe comment.',
     idempotencyKey: key('comment-edit'),
   }), db);
   assert.equal(edited.body, 'An edited safe comment.');
-  const report = await submitReport(call(other, {
+  const report = await submitReport(await call(other, {
     targetType: 'communityComment',
     targetId: `${postIds[0]}/${commentCalls[0].commentId}`,
     category: 'SAFETY',
@@ -354,10 +358,10 @@ test('comments are safe, flat, owner-controlled, paginated and reportable privat
   assert.equal(notifications.size, 21);
   assert.equal(notifications.docs.every((item) => !('body' in item.data())), true);
 
-  const manyComments = await listComments(call(other, { postId: postIds[1], cursor: null }), db);
+  const manyComments = await listComments(await call(other, { postId: postIds[1], cursor: null }), db);
   assert.equal(manyComments.items.length, 1);
   await db.doc(`moderationCases/${report.caseId}`).update({ legalHold: true });
-  await assert.rejects(editComment(call(commenter, {
+  await assert.rejects(editComment(await call(commenter, {
     postId: postIds[0],
     commentId: commentCalls[0].commentId,
     body: 'This edit must not replace held content.',
@@ -366,7 +370,7 @@ test('comments are safe, flat, owner-controlled, paginated and reportable privat
   assert.equal((await db.doc(
     `communityPosts/${postIds[0]}/comments/${commentCalls[0].commentId}`,
   ).get()).data().body, 'An edited safe comment.');
-  const deleteResult = await removeComment(call(commenter, {
+  const deleteResult = await removeComment(await call(commenter, {
     postId: postIds[0],
     commentId: commentCalls[0].commentId,
     idempotencyKey: key('comment-delete'),
@@ -378,7 +382,7 @@ test('comments are safe, flat, owner-controlled, paginated and reportable privat
   ).get();
   assert.equal(retained.data().status, 'deleted');
   assert.equal(retained.data().body, 'An edited safe comment.');
-  await removeComment(call(commenter, {
+  await removeComment(await call(commenter, {
     postId: postIds[1],
     commentId: commentCalls[1].commentId,
     idempotencyKey: key('comment-delete-unheld'),
@@ -394,7 +398,7 @@ test('comments are safe, flat, owner-controlled, paginated and reportable privat
     audienceConsentAt: null,
     audienceConsentVersion: null,
   });
-  await assert.rejects(createComment(call(other, {
+  await assert.rejects(createComment(await call(other, {
     postId: postIds[1],
     body: 'A new comment.',
     idempotencyKey: key('unpublished-comment'),
@@ -407,7 +411,7 @@ test('reports cannot target posts or comments hidden by a block on the parent au
   const commenter = uid('blocked-report-commenter');
   await Promise.all([seedMember(reporter), seedMember(author), seedMember(commenter)]);
   const postId = await seedPost(author, 'blocked-report-parent');
-  const { commentId } = await createComment(call(commenter, {
+  const { commentId } = await createComment(await call(commenter, {
     postId, body: 'A reportable comment.', idempotencyKey: key('blocked-report-comment'),
   }), db);
   await db.doc(`userBlocks/${author}/blocked/${reporter}`).set({
@@ -417,7 +421,7 @@ test('reports cannot target posts or comments hidden by a block on the parent au
     ['communityPost', postId],
     ['communityComment', `${postId}/${commentId}`],
   ]) {
-    await assert.rejects(submitReport(call(reporter, {
+    await assert.rejects(submitReport(await call(reporter, {
       targetType, targetId, category: 'SAFETY',
       description: 'This content is not visible to the reporter.',
       idempotencyKey: key(`blocked-report-${targetType}`),
@@ -430,18 +434,18 @@ test('comment reports share the existing five-report rolling limit', async () =>
   const author = uid('comment-limit-post-author');
   const commenter = uid('comment-limit-author');
   await Promise.all([seedMember(reporter), seedMember(author), seedMember(commenter)]);
-  const postIds = await Promise.all(Array.from({ length: 6 }, (_, index) =>
+  const postIds = await Promise.all(Array.from({ length: 6 }, async (_, index) =>
     seedPost(author, `reported-comment-${index}`)));
   const commentIds = [];
   for (let index = 0; index < postIds.length; index += 1) {
-    commentIds.push(await createComment(call(commenter, {
+    commentIds.push(await createComment(await call(commenter, {
       postId: postIds[index],
       body: `Reportable comment ${index}.`,
       idempotencyKey: key('reportable-comment', index + 1),
     }), db));
   }
   for (let index = 0; index < 5; index += 1) {
-    await submitReport(call(reporter, {
+    await submitReport(await call(reporter, {
       targetType: 'communityComment',
       targetId: `${postIds[index]}/${commentIds[index].commentId}`,
       category: ['SAFETY', 'FRAUD', 'IDENTITY', 'BEHAVIOUR', 'LISTING'][index],
@@ -449,7 +453,7 @@ test('comment reports share the existing five-report rolling limit', async () =>
       idempotencyKey: key('report-rate', index + 1),
     }), db);
   }
-  await assert.rejects(submitReport(call(reporter, {
+  await assert.rejects(submitReport(await call(reporter, {
     targetType: 'communityComment',
     targetId: `${postIds[5]}/${commentIds[5].commentId}`,
     category: 'OTHER',
@@ -464,17 +468,17 @@ test('interaction pagination continues after the first bounded comment page', as
   await Promise.all([seedMember(author), seedMember(commenter)]);
   const postId = await seedPost(author, 'comment-page');
   for (let index = 0; index < 21; index += 1) {
-    await createComment(call(commenter, {
+    await createComment(await call(commenter, {
       postId,
       body: `Comment page entry ${index}.`,
       idempotencyKey: key('comment-page', index + 1),
     }), db);
   }
-  const first = await listComments(call(commenter, { postId, cursor: null }), db);
+  const first = await listComments(await call(commenter, { postId, cursor: null }), db);
   assert.equal(first.items.length, 20);
   assert.equal(first.hasMore, true);
   assert.ok(first.nextCursor);
-  const second = await listComments(call(commenter, {
+  const second = await listComments(await call(commenter, {
     postId, cursor: first.nextCursor,
   }), db);
   assert.equal(second.items.length, 1);
@@ -488,13 +492,13 @@ test('comments accept exactly 2 KiB of safe UTF-8 text and reject larger bodies'
   await Promise.all([seedMember(author), seedMember(commenter)]);
   const postId = await seedPost(author, 'comment-size');
   const maximum = 'a'.repeat(2048);
-  const accepted = await createComment(call(commenter, {
+  const accepted = await createComment(await call(commenter, {
     postId,
     body: maximum,
     idempotencyKey: key('comment-size-limit'),
   }), db);
   assert.equal(accepted.body, maximum);
-  await assert.rejects(createComment(call(commenter, {
+  await assert.rejects(createComment(await call(commenter, {
     postId,
     body: `${maximum}a`,
     idempotencyKey: key('comment-size-over'),
@@ -506,7 +510,7 @@ test('following feed merges 50 authors and paginates chronologically without dup
   const newerAuthor = uid('feed-page-z-author');
   const follower = uid('feed-page-reader');
   await Promise.all([seedMember(author), seedMember(newerAuthor), seedMember(follower)]);
-  const postIds = await Promise.all(Array.from({ length: 11 }, (_, index) =>
+  const postIds = await Promise.all(Array.from({ length: 11 }, async (_, index) =>
     seedPost(author, `feed-page-${index}`)));
   const sharedPublishedAt = Timestamp.fromMillis(Date.now() - 10_000);
   await Promise.all(postIds.map((postId) =>
@@ -531,18 +535,18 @@ test('following feed merges 50 authors and paginates chronologically without dup
     }),
   ));
 
-  const first = await listFeed(call(follower, { feed: 'following', cursor: null }), db);
+  const first = await listFeed(await call(follower, { feed: 'following', cursor: null }), db);
   assert.equal(first.items.length, 10);
   assert.equal(first.items[0].postId, newerPostId);
   assert.equal(first.hasMore, true);
   assert.ok(first.nextCursor);
-  const second = await listFeed(call(follower, {
+  const second = await listFeed(await call(follower, {
     feed: 'following', cursor: first.nextCursor,
   }), db);
   assert.equal(second.items.length, 2);
   assert.equal(second.hasMore, false);
   assert.equal(new Set([...first.items, ...second.items].map((item) => item.postId)).size, 12);
-  await assert.rejects(listFeed(call(follower, { feed: 'following', cursor: 'invalid' }), db), {
+  await assert.rejects(listFeed(await call(follower, { feed: 'following', cursor: 'invalid' }), db), {
     code: 'invalid-argument',
   });
 });
@@ -559,12 +563,12 @@ test('blocked or ineligible comment authors are absent from all previews', async
     seedMember(reader),
   ]);
   const postId = await seedPost(author, 'comment-block');
-  const comment = await createComment(call(commenter, {
+  const comment = await createComment(await call(commenter, {
     postId,
     body: 'A previously visible comment.',
     idempotencyKey: key('comment-block'),
   }), db);
-  await createComment(call(suspendedCommenter, {
+  await createComment(await call(suspendedCommenter, {
     postId,
     body: 'A comment from a suspended member.',
     idempotencyKey: key('comment-suspended'),
@@ -581,9 +585,9 @@ test('blocked or ineligible comment authors are absent from all previews', async
     blockedUid: reader,
   });
 
-  const comments = await listComments(call(reader, { postId, cursor: null }), db);
-  const feed = await listFeed(call(reader, { feed: 'following', cursor: null }), db);
-  const engagement = await readPostEngagement(call(reader, { postId }), db);
+  const comments = await listComments(await call(reader, { postId, cursor: null }), db);
+  const feed = await listFeed(await call(reader, { feed: 'following', cursor: null }), db);
+  const engagement = await readPostEngagement(await call(reader, { postId }), db);
   assert.deepEqual(comments.items, []);
   assert.deepEqual(feed.items[0].comments, []);
   assert.deepEqual(engagement.commentPreview, []);
@@ -594,36 +598,36 @@ test('notification preferences are private and off by default', async () => {
   const member = uid('notification-preferences');
   const actor = uid('notification-preferences-actor');
   await Promise.all([seedMember(member), seedMember(actor)]);
-  assert.deepEqual(await readNotificationPreferences(call(member, {}), db), {
+  assert.deepEqual(await readNotificationPreferences(await call(member, {}), db), {
     followers: false,
     likes: false,
     comments: false,
   });
   const postId = await seedPost(member, 'notification-preferences');
-  await updateReaction(call(actor, {
+  await updateReaction(await call(actor, {
     postId, liked: true, idempotencyKey: key('preference-default-like'),
   }), db);
-  await createComment(call(actor, {
+  await createComment(await call(actor, {
     postId,
     body: 'This notification is disabled by default.',
     idempotencyKey: key('preference-default-comment'),
   }), db);
   assert.equal((await db.collection('notifications')
     .where('recipientUid', '==', member).get()).size, 0);
-  const saved = await updateNotificationPreferences(call(member, {
+  const saved = await updateNotificationPreferences(await call(member, {
     followers: true,
     likes: false,
     comments: true,
   }), db);
   assert.deepEqual(saved, { followers: true, likes: false, comments: true });
-  await createComment(call(actor, {
+  await createComment(await call(actor, {
     postId,
     body: 'This preference enables comment notifications.',
     idempotencyKey: key('preference-enabled-comment'),
   }), db);
   assert.equal((await db.collection('notifications')
     .where('recipientUid', '==', member).get()).size, 1);
-  await assert.rejects(updateNotificationPreferences(call(member, {
+  await assert.rejects(updateNotificationPreferences(await call(member, {
     followers: true,
     likes: false,
     comments: true,

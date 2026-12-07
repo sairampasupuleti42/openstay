@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { ensureTestSession } from './helpers/session-fixture.mjs';
 import { after, test } from 'node:test';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
@@ -17,8 +18,9 @@ const db = getFirestore(app);
 
 after(async () => deleteApp(app));
 
-function request(uid, data) {
-  return { auth: { uid, token: { email_verified: true } }, data };
+async function request(uid, data) {
+  const sid = uid ? await ensureTestSession(db, uid) : undefined;
+  return { auth: { uid, token: { email_verified: true , ...(sid ? { sid } : {})} }, data };
 }
 
 async function seedHost(uid, introduction) {
@@ -32,7 +34,7 @@ async function seedHost(uid, introduction) {
       eventId: 'a'.repeat(64),
     }),
   ]);
-  return saveHostProfile(request(uid, {
+  return saveHostProfile(await request(uid, {
     action: 'create',
     expectedUid: uid,
     profile: {
@@ -47,7 +49,7 @@ test('public host profile writes block clear details and warn on uncertain match
   const uid = 'screened-host-profile';
   await seedHost(uid, 'A welcoming place to stay and enjoy the city.');
 
-  await assert.rejects(saveHostProfile(request(uid, {
+  await assert.rejects(saveHostProfile(await request(uid, {
     action: 'update',
     expectedUid: uid,
     updates: { visibility: 'public', introduction: 'Email host@example.com to arrange a visit.' },
@@ -55,7 +57,7 @@ test('public host profile writes block clear details and warn on uncertain match
     && /remove contact details, exact addresses, or coordinates/i.test(error.message)
     && !error.message.includes('host@example.com'));
 
-  await assert.rejects(saveHostProfile(request(uid, {
+  await assert.rejects(saveHostProfile(await request(uid, {
     action: 'update',
     expectedUid: uid,
     updates: { visibility: 'public', introduction: 'The reference number is 9876543210.' },
@@ -64,7 +66,7 @@ test('public host profile writes block clear details and warn on uncertain match
     && /review it and remove anything private, then resubmit/i.test(error.message)
     && !error.message.includes('9876543210'));
 
-  const corrected = await saveHostProfile(request(uid, {
+  const corrected = await saveHostProfile(await request(uid, {
     action: 'update',
     expectedUid: uid,
     updates: {
@@ -81,7 +83,7 @@ test('public host profile writes block clear details and warn on uncertain match
 test('host profile writes bind the target account to the authenticated UID', async () => {
   const uid = 'screened-host-profile-owner';
   await seedHost(uid, 'A welcoming place to stay and enjoy the city.');
-  await assert.rejects(saveHostProfile(request(uid, {
+  await assert.rejects(saveHostProfile(await request(uid, {
     action: 'update',
     expectedUid: 'another-member',
     updates: { visibility: 'public' },
@@ -91,7 +93,7 @@ test('host profile writes bind the target account to the authenticated UID', asy
 test('host profile creation requires current consent and active verified membership', async () => {
   const noConsentUid = 'host-profile-no-consent';
   await db.doc(`users/${noConsentUid}`).set({ accountStatus: 'active' });
-  await assert.rejects(saveHostProfile(request(noConsentUid, {
+  await assert.rejects(saveHostProfile(await request(noConsentUid, {
     action: 'create',
     expectedUid: noConsentUid,
     profile: { displayName: 'Openstay Host', languages: ['en'] },
@@ -106,7 +108,7 @@ test('host profile creation requires current consent and active verified members
     consentState: 'accepted',
     eventId: 'b'.repeat(64),
   });
-  await assert.rejects(saveHostProfile(request(suspendedUid, {
+  await assert.rejects(saveHostProfile(await request(suspendedUid, {
     action: 'create',
     expectedUid: suspendedUid,
     profile: { displayName: 'Openstay Host', languages: ['en'] },

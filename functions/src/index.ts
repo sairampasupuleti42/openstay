@@ -2,6 +2,17 @@ import { initializeApp } from 'firebase-admin/app';
 
 initializeApp();
 
+export {
+  createAuthChallenge,
+  establishGoogleSession,
+  reauthenticateGoogleSession,
+  reauthenticatePasswordSession,
+  registerWithPasswordSession,
+  revokeAllUserSessions,
+  revokeCurrentSession,
+  signInWithPasswordSession,
+} from './auth/sessions.js';
+
 export { getMyDataExportPage } from './account/data-export.js';
 export { saveOwnMemberProfile } from './account/member-profile.js';
 export {

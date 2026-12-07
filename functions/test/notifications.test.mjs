@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { ensureTestSession } from './helpers/session-fixture.mjs';
 import { createHash } from 'node:crypto';
 import { after, test } from 'node:test';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
@@ -19,10 +20,13 @@ const app = initializeApp({ projectId: 'demo-openstay' });
 const db = getFirestore(app);
 after(async () => deleteApp(app));
 
-const call = (uid, data, emailVerified = true) => ({
-  auth: uid ? { uid, token: { email_verified: emailVerified } } : undefined,
+const call = async (uid, data, emailVerified = true) => {
+  const sid = uid ? await ensureTestSession(db, uid) : undefined;
+  return {
+  auth: uid ? { uid, token: { email_verified: emailVerified , ...(sid ? { sid } : {})} } : undefined,
   data,
-});
+};
+};
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 const notificationId = (path) => hash(path);
 const requestId = (value) => hash(`notification-request-${value}`);
@@ -224,20 +228,20 @@ test('notification read operations are owner-only, idempotent and count-consiste
   await assert.rejects(readOneNotification({ data: {
     notificationId: notificationId(paths[0]),
   } }, db), { code: 'unauthenticated' });
-  await assert.rejects(readOneNotification(call(hostUid, {
+  await assert.rejects(readOneNotification(await call(hostUid, {
     notificationId: notificationId(paths[0]),
   }), db), { code: 'not-found' });
-  await assert.rejects(readOneNotification(call(travellerUid, {
+  await assert.rejects(readOneNotification(await call(travellerUid, {
     notificationId: notificationId(paths[0]), recipientUid: hostUid,
   }), db), { code: 'invalid-argument' });
-  await readOneNotification(call(travellerUid, { notificationId: notificationId(paths[0]) }), db);
-  await readOneNotification(call(travellerUid, { notificationId: notificationId(paths[0]) }), db);
+  await readOneNotification(await call(travellerUid, { notificationId: notificationId(paths[0]) }), db);
+  await readOneNotification(await call(travellerUid, { notificationId: notificationId(paths[0]) }), db);
   assert.equal((await db.doc(`notifications/${notificationId(paths[0])}`).get()).exists, false);
   assert.equal((await db.doc(`notificationCounts/${travellerUid}`).get()).data().unreadCount, 1);
 
   const results = await Promise.all([
-    readAllNotifications(call(travellerUid, {}), db),
-    readAllNotifications(call(travellerUid, {}), db),
+    readAllNotifications(await call(travellerUid, {}), db),
+    readAllNotifications(await call(travellerUid, {}), db),
   ]);
   assert.ok(results.every((result) => Number.isInteger(result.markedRead)));
   assert.equal((await db.doc(`notificationCounts/${travellerUid}`).get()).data().unreadCount, 0);
@@ -255,11 +259,11 @@ test('deleted notifications do not reappear when an event is retried', async () 
   const event = { requestId: reqId, data: { requestId: reqId, hostUid, travellerUid, status: 'pending' } };
   await processRequestCreatedNotification(event, db);
   const id = notificationId(`hostingRequests/${reqId}`);
-  await readOneNotification(call(hostUid, { notificationId: id }), db);
+  await readOneNotification(await call(hostUid, { notificationId: id }), db);
   await processRequestCreatedNotification(event, db);
   assert.equal((await db.doc(`notifications/${id}`).get()).exists, false);
   assert.equal((await db.doc(`notificationCounts/${hostUid}`).get()).data().unreadCount, 0);
-  await assert.rejects(readOneNotification(call(travellerUid, { notificationId: id }), db), {
+  await assert.rejects(readOneNotification(await call(travellerUid, { notificationId: id }), db), {
     code: 'not-found',
   });
   const legacyRequest = requestId('legacy-replay');
@@ -272,7 +276,7 @@ test('deleted notifications do not reappear when an event is retried', async () 
     recipientUid: hostUid, createdAt: Timestamp.now(), read: false,
   });
   await db.doc(`notificationCounts/${hostUid}`).update({ unreadCount: 1 });
-  await readOneNotification(call(hostUid, { notificationId: legacyId }), db);
+  await readOneNotification(await call(hostUid, { notificationId: legacyId }), db);
   await processRequestCreatedNotification(legacyEvent, db);
   assert.equal((await db.doc(`notifications/${legacyId}`).get()).exists, false);
   assert.equal((await db.doc(`notificationCounts/${hostUid}`).get()).data().unreadCount, 0);
@@ -300,7 +304,7 @@ test('cleanup deletes notifications at 24 hours and legacy read records without 
   assert.equal((await db.doc(`notifications/${legacyRead}`).get()).exists, false);
   assert.equal((await db.doc(`notifications/${fresh}`).get()).exists, true);
   assert.equal((await db.doc(`notificationCounts/${hostUid}`).get()).data().unreadCount, 1);
-  await readOneNotification(call(hostUid, { notificationId: expired }), db);
+  await readOneNotification(await call(hostUid, { notificationId: expired }), db);
   await deleteExpiredNotifications(db, now);
   assert.equal((await db.doc(`notificationCounts/${hostUid}`).get()).data().unreadCount, 1);
 });
@@ -316,7 +320,7 @@ test('concurrent read and expiry decrement the unread count only once', async ()
   });
   await db.doc(`notificationCounts/${hostUid}`).set({ recipientUid: hostUid, unreadCount: 1 });
   await Promise.all([
-    readOneNotification(call(hostUid, { notificationId: id }), db),
+    readOneNotification(await call(hostUid, { notificationId: id }), db),
     deleteExpiredNotifications(db, now),
   ]);
   assert.equal((await db.doc(`notifications/${id}`).get()).exists, false);

@@ -10,6 +10,7 @@ exports.listBlocks = listBlocks;
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
+const sessions_js_1 = require("../auth/sessions.js");
 const firestore_db_js_1 = require("../firestore-db.js");
 const public_listings_js_1 = require("../hosting/public-listings.js");
 const options = {
@@ -22,14 +23,8 @@ exports.blockUser = (0, https_1.onCall)(options, (request) => setBlock(request, 
 exports.blockRequestParticipant = (0, https_1.onCall)(options, (request) => setBlockRequestParticipant(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.unblockUser = (0, https_1.onCall)(options, (request) => removeBlock(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.listBlockedUsers = (0, https_1.onCall)(options, (request) => listBlocks(request, (0, firestore_db_js_1.getTargetFirestore)()));
-function caller(request) {
-    const uid = request.auth?.uid;
-    if (!uid)
-        throw new https_1.HttpsError('unauthenticated', 'Sign in to manage blocked users.');
-    if (request.auth?.token.email_verified !== true) {
-        throw new https_1.HttpsError('failed-precondition', 'Verify your email before managing blocked users.');
-    }
-    return uid;
+async function caller(request, db) {
+    return (await (0, sessions_js_1.assertValidSession)(request, db)).uid;
 }
 function inputObject(data, fields) {
     if (!data || typeof data !== 'object' || Array.isArray(data)
@@ -54,7 +49,7 @@ async function readBlockRelationship(transaction, db, firstUid, secondUid) {
     };
 }
 async function setBlock(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['targetUid']);
     const targetUid = input['targetUid'];
     if (typeof targetUid !== 'string' || !uidPattern.test(targetUid)) {
@@ -66,7 +61,7 @@ async function setBlock(request, db) {
     return createBlock(uid, targetUid, db);
 }
 async function setBlockRequestParticipant(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['requestId']);
     const requestId = input['requestId'];
     if (typeof requestId !== 'string' || !/^[a-f0-9]{64}$/.test(requestId)) {
@@ -115,7 +110,7 @@ async function createBlock(uid, targetUid, db) {
     return { blocked: true };
 }
 async function removeBlock(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['targetUid']);
     const targetUid = input['targetUid'];
     if (typeof targetUid !== 'string' || !uidPattern.test(targetUid) || targetUid === uid) {
@@ -142,7 +137,7 @@ async function removeBlock(request, db) {
     return { blocked: false };
 }
 async function listBlocks(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['cursor']);
     const cursor = input['cursor'];
     if (cursor !== null && cursor !== undefined

@@ -10,6 +10,7 @@ const logger_1 = require("firebase-functions/logger");
 const scheduler_1 = require("firebase-functions/v2/scheduler");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
+const sessions_js_1 = require("../auth/sessions.js");
 const firestore_db_js_1 = require("../firestore-db.js");
 const policy_js_1 = require("./policy.js");
 const review_moderation_js_1 = require("./review-moderation.js");
@@ -57,14 +58,8 @@ exports.setModerationCaseLegalHold = (0, https_1.onCall)(retentionCallableOption
 exports.purgeExpiredTrustSafetyRecords = (0, scheduler_1.onSchedule)({ schedule: 'every 24 hours', timeZone: 'UTC', region: 'us-central1' }, async () => {
     await purgeExpiredRecords((0, firestore_db_js_1.getTargetFirestore)());
 });
-function caller(request) {
-    const uid = request.auth?.uid;
-    if (!uid)
-        throw new https_1.HttpsError('unauthenticated', 'Sign in to continue.');
-    if (request.auth?.token.email_verified !== true) {
-        throw new https_1.HttpsError('failed-precondition', 'Verify your email before continuing.');
-    }
-    return uid;
+async function caller(request, db) {
+    return (await (0, sessions_js_1.assertValidSession)(request, db)).uid;
 }
 function inputObject(data, fields) {
     if (!data || typeof data !== 'object' || Array.isArray(data)
@@ -156,7 +151,7 @@ function validReviewCaseForHold(caseId, data) {
         && conflicts.includes(authorUid) && conflicts.includes(subjectUid);
 }
 async function updateCaseLegalHold(request, db) {
-    const actorUid = caller(request);
+    const actorUid = await caller(request, db);
     const input = inputObject(request.data, ['caseId', 'held', 'reason', 'idempotencyKey']);
     const { caseId, held, reason, idempotencyKey } = input;
     if (typeof caseId !== 'string' || !idPattern.test(caseId)

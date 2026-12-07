@@ -12,6 +12,7 @@ const node_crypto_1 = require("node:crypto");
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
+const sessions_js_1 = require("../auth/sessions.js");
 const firestore_db_js_1 = require("../firestore-db.js");
 const scheduler_1 = require("firebase-functions/v2/scheduler");
 const logger_1 = require("firebase-functions/logger");
@@ -32,14 +33,8 @@ exports.confirmStayCompletion = (0, https_1.onCall)(options, (request) => confir
 exports.disputeStayCompletion = (0, https_1.onCall)(options, (request) => disputeCompletion(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.submitStayReview = (0, https_1.onCall)(options, (request) => submitReview(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.expireStayCompletionWindows = (0, scheduler_1.onSchedule)({ region: 'us-central1', schedule: 'every 5 minutes', timeoutSeconds: 540 }, async () => expireCompletionWindows((0, firestore_db_js_1.getTargetFirestore)()));
-function caller(request) {
-    const uid = request.auth?.uid;
-    if (!uid)
-        throw new https_1.HttpsError('unauthenticated', 'Sign in to confirm your stay.');
-    if (request.auth?.token.email_verified !== true) {
-        throw new https_1.HttpsError('failed-precondition', 'Verify your email before confirming your stay.');
-    }
-    return uid;
+async function caller(request, db) {
+    return (await (0, sessions_js_1.assertValidSession)(request, db)).uid;
 }
 function inputObject(data, fields) {
     if (!data || typeof data !== 'object' || Array.isArray(data)
@@ -215,7 +210,7 @@ async function expireCompletionWindows(db) {
         throw new Error(`Failed to expire ${failures} stay completion window(s).`);
 }
 async function initiateCompletion(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const requestId = requestIdFrom(inputObject(request.data, ['requestId']));
     const requestRef = db.doc(`hostingRequests/${requestId}`);
     return db.runTransaction(async (tx) => {
@@ -298,7 +293,7 @@ async function initiateCompletion(request, db) {
     });
 }
 async function confirmCompletion(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const requestId = requestIdFrom(inputObject(request.data, ['requestId']));
     const requestRef = db.doc(`hostingRequests/${requestId}`);
     const result = await db.runTransaction(async (tx) => {
@@ -425,7 +420,7 @@ async function confirmCompletion(request, db) {
     return result.completion;
 }
 async function disputeCompletion(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const requestId = requestIdFrom(inputObject(request.data, ['requestId']));
     const requestRef = db.doc(`hostingRequests/${requestId}`);
     return db.runTransaction(async (tx) => {
@@ -493,7 +488,7 @@ function reviewId(requestId, authorUid) {
     return (0, node_crypto_1.createHash)('sha256').update(JSON.stringify([requestId, authorUid])).digest('hex');
 }
 async function submitReview(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['requestId', 'rating', 'text']);
     const requestId = requestIdFrom(input);
     const rating = input['rating'];

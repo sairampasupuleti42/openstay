@@ -1,6 +1,7 @@
 import { AggregateField, FieldPath, Timestamp } from 'firebase-admin/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { assertValidSession } from '../auth/sessions.js';
 import { getTargetFirestore } from '../firestore-db.js';
 import { assertEligibleOutsideTransaction } from '../trust-safety/policy.js';
 
@@ -54,7 +55,7 @@ export async function loadMyDashboardSummary(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ): Promise<MyDashboardSummary> {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   if (!request.data || typeof request.data !== 'object' || Array.isArray(request.data)
       || Object.keys(request.data).length > 0) {
     throw new HttpsError('invalid-argument', 'The dashboard summary request is invalid.');
@@ -95,13 +96,8 @@ export async function loadMyDashboardSummary(
   return { travellerRequests, incomingRequests, listings, unreadMessages, warnings };
 }
 
-function caller(request: CallableRequest<unknown>): string {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError('unauthenticated', 'Sign in to view your dashboard summary.');
-  if (request.auth?.token.email_verified !== true) {
-    throw new HttpsError('failed-precondition', 'Verify your email before viewing your dashboard summary.');
-  }
-  return uid;
+async function caller(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore): Promise<string> {
+  return (await assertValidSession(request, db)).uid;
 }
 
 async function summarizeHostData(

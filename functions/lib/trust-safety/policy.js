@@ -20,6 +20,7 @@ const node_crypto_1 = require("node:crypto");
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
+const sessions_js_1 = require("../auth/sessions.js");
 const firestore_db_js_1 = require("../firestore-db.js");
 exports.STAFF_ROLES = [
     'SUPER_ADMIN',
@@ -291,14 +292,8 @@ async function assertStaffPermission(transaction, db, uid, permission) {
     }
     return staffRole;
 }
-function requireCaller(request) {
-    const uid = request.auth?.uid;
-    if (!uid)
-        throw new https_1.HttpsError('unauthenticated', 'Sign in to continue.');
-    if (request.auth?.token.email_verified !== true) {
-        throw new https_1.HttpsError('failed-precondition', 'Verify your email before continuing.');
-    }
-    return uid;
+async function requireCaller(request, db) {
+    return (await (0, sessions_js_1.assertValidSession)(request, db)).uid;
 }
 function parseObject(data, fields) {
     if (!isRecord(data)
@@ -344,7 +339,7 @@ function caseConflictsActor(data, uid) {
             && (!Array.isArray(reporters) || !reporters.every((value) => typeof value === 'string'));
 }
 async function changeStaffRole(request, db) {
-    const actorUid = requireCaller(request);
+    const actorUid = await requireCaller(request, db);
     const input = parseObject(request.data, ['targetUid', 'role', 'reason', 'idempotencyKey']);
     const { targetUid, role, reason, idempotencyKey } = input;
     if (typeof targetUid !== 'string' || !uidPattern.test(targetUid)
@@ -439,7 +434,7 @@ async function changeStaffRole(request, db) {
     });
 }
 async function readStaffRoles(request, db) {
-    const uid = requireCaller(request);
+    const uid = await requireCaller(request, db);
     const input = parseObject(request.data, ['cursor']);
     const cursor = input['cursor'];
     if (cursor !== null && (typeof cursor !== 'string' || !uidPattern.test(cursor))) {
@@ -468,7 +463,7 @@ async function readStaffRoles(request, db) {
     };
 }
 async function applyRestriction(request, db) {
-    const actorUid = requireCaller(request);
+    const actorUid = await requireCaller(request, db);
     const input = parseObject(request.data, [
         'targetUid', 'scope', 'level', 'reason', 'caseId', 'idempotencyKey', 'emergency',
     ]);
@@ -630,7 +625,7 @@ async function applyRestriction(request, db) {
     });
 }
 async function revokeRestriction(request, db) {
-    const actorUid = requireCaller(request);
+    const actorUid = await requireCaller(request, db);
     const input = parseObject(request.data, [
         'targetUid', 'scope', 'restrictionId', 'reason', 'caseId', 'idempotencyKey',
     ]);

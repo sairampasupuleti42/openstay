@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { FieldPath, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { assertValidSession } from '../auth/sessions.js';
 import { getTargetFirestore } from '../firestore-db.js';
 import { HOST_PARTICIPATION_TERMS_DIGEST, HOST_PARTICIPATION_TERMS_VERSION } from './host-participation.js';
 import { isSafePublicText } from './public-listings.js';
@@ -42,13 +43,8 @@ function inputObject(data: unknown, fields: string[]): Record<string, unknown> {
   return data as Record<string, unknown>;
 }
 
-function caller(request: CallableRequest<unknown>): string {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError('unauthenticated', 'Sign in to access conversations.');
-  if (request.auth?.token.email_verified !== true) {
-    throw new HttpsError('failed-precondition', 'Verify your email before accessing conversations.');
-  }
-  return uid;
+async function caller(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore): Promise<string> {
+  return (await assertValidSession(request, db)).uid;
 }
 
 function assertRequestParticipants(data: FirebaseFirestore.DocumentData | undefined, requestId: string) {
@@ -286,7 +282,7 @@ export async function getOrCreateConversation(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['requestId']);
   const requestId = input['requestId'];
   if (typeof requestId !== 'string' || !idPattern.test(requestId)) {
@@ -405,7 +401,7 @@ export async function sendMessage(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['requestId', 'text', 'idempotencyKey', 'replyToMessageId']);
   const requestId = input['requestId'];
   const idempotencyKey = input['idempotencyKey'];
@@ -537,7 +533,7 @@ export async function toggleMessageReaction(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['requestId', 'messageId', 'emoji']);
   const requestId = input['requestId'];
   const messageId = input['messageId'];
@@ -620,7 +616,7 @@ export async function deleteMessage(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['requestId', 'messageId']);
   const requestId = input['requestId'];
   const messageId = input['messageId'];
@@ -684,7 +680,7 @@ export async function listParticipantConversations(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['cursor']);
   const cursor = await resolveConversationCursor(input['cursor'], uid, db);
   const actor = await db.doc(`users/${uid}`).get();
@@ -796,7 +792,7 @@ export async function listParticipantConversations(
 }
 
 export async function markRead(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['requestId']);
   const requestId = input['requestId'];
   if (typeof requestId !== 'string' || !idPattern.test(requestId)) {

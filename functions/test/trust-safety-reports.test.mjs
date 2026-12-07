@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { ensureTestSession } from './helpers/session-fixture.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
@@ -29,10 +30,13 @@ after(async () => deleteApp(app));
 
 const uid = (label) => `${label}-${runId}`;
 const id = (value) => createHash('sha256').update(`${runId}:${value}`).digest('hex');
-const call = (userId, data) => ({
-  auth: userId ? { uid: userId, token: { email_verified: true } } : undefined,
+const call = async (userId, data) => {
+  const sid = userId ? await ensureTestSession(db, userId) : undefined;
+  return {
+  auth: userId ? { uid: userId, token: { email_verified: true , ...(sid ? { sid } : {})} } : undefined,
   data,
-});
+};
+};
 
 async function seedMember(userId, role) {
   await db.doc(`users/${userId}`).set({ uid: userId, accountStatus: 'active' });
@@ -79,14 +83,14 @@ test('reports require eligible relationships, validate category, and idempotentl
   ]);
   await seedRequest(hostUid, reporterUid, listingId);
 
-  await assert.rejects(submitReport(call(outsiderUid, {
+  await assert.rejects(submitReport(await call(outsiderUid, {
     targetType: 'user',
     targetId: targetUid,
     category: 'SAFETY',
     description: 'This target has no relationship with the reporter.',
     idempotencyKey: 'report-user-no-relationship-01',
   }), db), { code: 'not-found' });
-  await assert.rejects(submitReport(call(reporterUid, {
+  await assert.rejects(submitReport(await call(reporterUid, {
     targetType: 'user',
     targetId: targetUid,
     category: 'UNAPPROVED',
@@ -101,18 +105,18 @@ test('reports require eligible relationships, validate category, and idempotentl
     description: 'A report requiring confidential review.',
     idempotencyKey: 'report-user-valid-submission-01',
   };
-  const first = await submitReport(call(reporterUid, reportInput), db);
-  const retry = await submitReport(call(reporterUid, reportInput), db);
+  const first = await submitReport(await call(reporterUid, reportInput), db);
+  const retry = await submitReport(await call(reporterUid, reportInput), db);
   assert.deepEqual(retry, first);
   await Promise.all([
     db.doc(`reports/${first.reportId}`).update({ status: 'under_review' }),
     db.doc(`reportStatuses/${first.reportId}`).update({ status: 'under_review' }),
   ]);
-  assert.deepEqual(await submitReport(call(reporterUid, reportInput), db), {
+  assert.deepEqual(await submitReport(await call(reporterUid, reportInput), db), {
     ...first,
     status: 'under_review',
   });
-  const secondReport = await submitReport(call(reporterUid, {
+  const secondReport = await submitReport(await call(reporterUid, {
     ...reportInput,
     idempotencyKey: 'report-user-duplicate-linked-01',
   }), db);
@@ -125,17 +129,17 @@ test('reports require eligible relationships, validate category, and idempotentl
   assert.ok(reports.docs.every((report) =>
     report.data().reporterUid === reporterUid
     && report.data().description === reportInput.description));
-  await submitReport(call(reporterUid, {
+  await submitReport(await call(reporterUid, {
     ...reportInput,
     description: 'A new report with materially different details.',
     idempotencyKey: 'report-user-distinct-followup-01',
   }), db);
   assert.equal((await db.doc(`moderationCases/${first.caseId}`).get()).data().reportCount, 2);
-  const statuses = await listReporterReports(call(reporterUid, { cursor: null }), db);
+  const statuses = await listReporterReports(await call(reporterUid, { cursor: null }), db);
   assert.equal(statuses.items.length, 2);
   assert.ok(statuses.items.some((report) => report.status === 'under_review'));
   assert.ok(statuses.items.some((report) => report.status === 'submitted'));
-  await assert.rejects(listReporterReports(call(outsiderUid, { cursor: statuses.items[0].reportId }), db), {
+  await assert.rejects(listReporterReports(await call(outsiderUid, { cursor: statuses.items[0].reportId }), db), {
     code: 'invalid-argument',
   });
 });
@@ -158,17 +162,17 @@ test('report submissions enforce the rolling 24-hour limit and preserve accepted
 
   const accepted = [];
   for (let index = 1; index <= 5; index += 1) {
-    accepted.push(await submitReport(call(reporterUid, submission(index)), db));
+    accepted.push(await submitReport(await call(reporterUid, submission(index)), db));
   }
-  const duplicate = await submitReport(call(reporterUid, {
+  const duplicate = await submitReport(await call(reporterUid, {
     ...submission(1),
     idempotencyKey: 'report-rate-limit-duplicate-0001',
   }), db);
   assert.deepEqual(duplicate, accepted[0]);
-  await assert.rejects(submitReport(call(reporterUid, submission(6, {
+  await assert.rejects(submitReport(await call(reporterUid, submission(6, {
     rateLimitOverrideReason: 'Member-supplied override attempt.',
   })), db), { code: 'invalid-argument' });
-  await assert.rejects(submitReport(call(reporterUid, submission(6)), db), {
+  await assert.rejects(submitReport(await call(reporterUid, submission(6)), db), {
     code: 'resource-exhausted',
   });
   assert.equal(await db.collection('reports').where('reporterUid', '==', reporterUid).count().get()
@@ -181,7 +185,7 @@ test('report submissions enforce the rolling 24-hour limit and preserve accepted
   });
   await Promise.all(accepted.map(({ reportId }) =>
     db.doc(`reports/${reportId}`).update({ createdAt: old })));
-  const afterWindow = await submitReport(call(reporterUid, submission(6)), db);
+  const afterWindow = await submitReport(await call(reporterUid, submission(6)), db);
   assert.ok(afterWindow.reportId);
   assert.equal(await db.collection('reports').where('reporterUid', '==', reporterUid).count().get()
     .then((snapshot) => snapshot.data().count), 6);
@@ -238,31 +242,31 @@ test('stay review reports are subject-only, private, idempotent and do not hide 
     description: 'This review concerns me.',
     idempotencyKey: 'stay-review-report-key-0001',
   };
-  await assert.rejects(submitReport(call(authorUid, reportInput), db), { code: 'not-found' });
-  const report = await submitReport(call(subjectUid, reportInput), db);
-  assert.deepEqual(await submitReport(call(subjectUid, reportInput), db), report);
+  await assert.rejects(submitReport(await call(authorUid, reportInput), db), { code: 'not-found' });
+  const report = await submitReport(await call(subjectUid, reportInput), db);
+  assert.deepEqual(await submitReport(await call(subjectUid, reportInput), db), report);
   const beforeModeration = (await db.doc(`publishedStayReviews/${reviewId}`).get()).data();
   assert.equal(beforeModeration.status, 'published');
   assert.equal(beforeModeration.rating, 4);
   assert.equal(beforeModeration.text, null);
   assert.equal((await db.doc(`profileReviewStats/${subjectUid}`).get()).data().reviewCount, 1);
-  await assert.rejects(getCase(call(subjectUid, { caseId: report.caseId }), db), {
+  await assert.rejects(getCase(await call(subjectUid, { caseId: report.caseId }), db), {
     code: 'not-found',
   });
-  assert.ok(!(await listCases(call(subjectUid, { cursor: null }), db)).items
+  assert.ok(!(await listCases(await call(subjectUid, { cursor: null }), db)).items
     .some((item) => item.caseId === report.caseId));
-  await assert.rejects(updateCase(call(subjectUid, {
+  await assert.rejects(updateCase(await call(subjectUid, {
     caseId: report.caseId,
     status: 'investigating',
   }), db), { code: 'not-found' });
-  await assert.rejects(addCaseNote(call(subjectUid, {
+  await assert.rejects(addCaseNote(await call(subjectUid, {
     caseId: report.caseId,
     note: 'Conflicted staff note attempt.',
   }), db), { code: 'not-found' });
-  await assert.rejects(getCase(call(authorUid, { caseId: report.caseId }), db), {
+  await assert.rejects(getCase(await call(authorUid, { caseId: report.caseId }), db), {
     code: 'permission-denied',
   });
-  await assert.rejects(moderateReview(call(subjectUid, {
+  await assert.rejects(moderateReview(await call(subjectUid, {
     caseId: report.caseId,
     action: 'hide',
     reason: 'Self-conflicted moderator.',
@@ -282,7 +286,7 @@ test('stay review reports are subject-only, private, idempotent and do not hide 
     status: 'investigating',
     assignedTo: null,
   });
-  await assert.rejects(moderateReview(call(moderatorUid, {
+  await assert.rejects(moderateReview(await call(moderatorUid, {
     caseId: reportlessCaseId,
     action: 'hide',
     reason: 'A reportless case must not moderate content.',
@@ -290,7 +294,7 @@ test('stay review reports are subject-only, private, idempotent and do not hide 
   }), db), { code: 'failed-precondition' });
   assert.equal((await db.doc(`publishedStayReviews/${reviewId}`).get()).exists, true);
 
-  const staffCase = await getCase(call(moderatorUid, { caseId: report.caseId }), db);
+  const staffCase = await getCase(await call(moderatorUid, { caseId: report.caseId }), db);
   assert.equal(staffCase.stayReview.text, 'Private review note.');
   assert.equal(Object.hasOwn(staffCase, 'reporterUids'), false);
   const hideInput = {
@@ -299,8 +303,8 @@ test('stay review reports are subject-only, private, idempotent and do not hide 
     reason: 'The reported review violates policy.',
     idempotencyKey: 'review-hide-idempotency-0001',
   };
-  const hidden = await moderateReview(call(moderatorUid, hideInput), db);
-  assert.deepEqual(await moderateReview(call(moderatorUid, hideInput), db), hidden);
+  const hidden = await moderateReview(await call(moderatorUid, hideInput), db);
+  assert.deepEqual(await moderateReview(await call(moderatorUid, hideInput), db), hidden);
   assert.equal((await db.doc(`stayReviews/${reviewId}`).get()).data().status, 'moderation_hidden');
   assert.equal((await db.doc(`publishedStayReviews/${reviewId}`).get()).exists, false);
   assert.equal((await db.doc(`profileReviewStats/${subjectUid}`).get()).data().reviewCount, 0);
@@ -309,7 +313,7 @@ test('stay review reports are subject-only, private, idempotent and do not hide 
     .where('recipientUid', '==', authorUid).get();
   assert.ok(authorNotices.docs.some((notice) => notice.data().type === 'stay_review_hidden'));
 
-  await moderateReview(call(moderatorUid, {
+  await moderateReview(await call(moderatorUid, {
     caseId: report.caseId,
     action: 'restore',
     reason: 'The review may be republished.',
@@ -348,7 +352,7 @@ test('community post reports reuse private M5.3 intake and reject unavailable or
     audienceConsentVersion: 'community-audience-v1',
   });
 
-  const report = await submitReport(call(reporterUid, {
+  const report = await submitReport(await call(reporterUid, {
     targetType: 'communityPost',
     targetId: postId,
     category: 'SAFETY',
@@ -385,16 +389,16 @@ test('community post reports reuse private M5.3 intake and reject unavailable or
     reason: 'The content violates the community safety rules.',
     idempotencyKey: 'community-content-removal-action-0001',
   };
-  await assert.rejects(moderateContent(call(reporterUid, remove), db), {
+  await assert.rejects(moderateContent(await call(reporterUid, remove), db), {
     code: 'permission-denied',
   });
-  await assert.rejects(moderateContent(call(inactiveModeratorUid, remove), db), {
+  await assert.rejects(moderateContent(await call(inactiveModeratorUid, remove), db), {
     code: 'failed-precondition',
   });
-  await assert.rejects(moderateContent(call(restrictedModeratorUid, remove), db), {
+  await assert.rejects(moderateContent(await call(restrictedModeratorUid, remove), db), {
     code: 'failed-precondition',
   });
-  const removed = await moderateContent(call(moderatorUid, remove), db);
+  const removed = await moderateContent(await call(moderatorUid, remove), db);
   assert.equal(removed.action, 'remove');
   const removedPost = (await db.doc(`communityPosts/${postId}`).get()).data();
   assert.equal(removedPost.status, 'moderation_removed');
@@ -427,19 +431,19 @@ test('community post reports reuse private M5.3 intake and reject unavailable or
   assert.equal(moderationAudits.docs[0].data().actorUid, moderatorUid);
   assert.equal(moderationAudits.docs[0].data().reason, remove.reason);
 
-  await assert.rejects(readCommunityPost(call(reporterUid, { postId }), db), {
+  await assert.rejects(readCommunityPost(await call(reporterUid, { postId }), db), {
     code: 'not-found',
   });
-  const publicFeed = await listFeed(call(reporterUid, { feed: 'discover', cursor: null }), db);
+  const publicFeed = await listFeed(await call(reporterUid, { feed: 'discover', cursor: null }), db);
   assert.ok(!publicFeed.items.some((item) => item.postId === postId));
-  await assert.rejects(readComments(call(reporterUid, { postId, cursor: null }), db), {
+  await assert.rejects(readComments(await call(reporterUid, { postId, cursor: null }), db), {
     code: 'not-found',
   });
-  const authorPosts = await listMemberPosts(call(authorUid, { cursor: null }), db);
+  const authorPosts = await listMemberPosts(await call(authorUid, { cursor: null }), db);
   assert.equal(authorPosts.items.find((item) => item.postId === postId).body,
     'A published community post.');
 
-  const restored = await moderateContent(call(moderatorUid, {
+  const restored = await moderateContent(await call(moderatorUid, {
     ...remove,
     action: 'restore',
     reason: 'Independent case review found restoration appropriate.',
@@ -454,7 +458,7 @@ test('community post reports reuse private M5.3 intake and reject unavailable or
   assert.equal(restorationNotices.docs.filter((doc) =>
     doc.data().type === 'community_content_moderated').length, 2);
 
-  await assert.rejects(submitReport(call(authorUid, {
+  await assert.rejects(submitReport(await call(authorUid, {
     targetType: 'communityPost',
     targetId: postId,
     category: 'SAFETY',
@@ -463,7 +467,7 @@ test('community post reports reuse private M5.3 intake and reject unavailable or
   }), db), { code: 'not-found' });
 
   await db.doc(`communityPosts/${postId}`).update({ status: 'deleted', audience: 'private' });
-  await assert.rejects(submitReport(call(reporterUid, {
+  await assert.rejects(submitReport(await call(reporterUid, {
     targetType: 'communityPost',
     targetId: postId,
     category: 'SAFETY',
@@ -509,18 +513,18 @@ test('community case details show current content and history only to eligible i
       caseId, actorUid: moderatorUid, action: 'warning_issued', reason: 'Prior action',
       scope: 'HOSTING', level: 1, createdAt: now,
     });
-    const details = await getCase(call(moderatorUid, { caseId }), db);
+    const details = await getCase(await call(moderatorUid, { caseId }), db);
     assert.equal(details.communityContent.body, expected);
     assert.equal(details.actions[0].reason, 'Prior action');
     assert.equal(JSON.stringify(details).includes(reporterUid), false);
-    await assert.rejects(getCase(call(reporterUid, { caseId }), db), { code: 'not-found' });
-    await assert.rejects(getCase(call(authorUid, { caseId }), db), { code: 'permission-denied' });
-    const summary = await getCase(call(supportUid, { caseId }), db);
+    await assert.rejects(getCase(await call(reporterUid, { caseId }), db), { code: 'not-found' });
+    await assert.rejects(getCase(await call(authorUid, { caseId }), db), { code: 'permission-denied' });
+    const summary = await getCase(await call(supportUid, { caseId }), db);
     assert.equal(summary.communityContent, undefined);
     assert.equal(summary.actions, undefined);
     if (type === 'communityComment') {
       await db.doc(`communityPosts/${postId}/comments/${commentId}`).delete();
-      assert.equal((await getCase(call(moderatorUid, { caseId }), db)).communityContent, null);
+      assert.equal((await getCase(await call(moderatorUid, { caseId }), db)).communityContent, null);
     }
   }
 });
@@ -583,24 +587,24 @@ test('comment moderation removes public visibility and keeps parent comment coun
     }),
   ]);
 
-  assert.equal((await readComments(call(reporterUid, { postId, cursor: null }), db)).items.length, 1);
-  const removed = await moderateContent(call(moderatorUid, {
+  assert.equal((await readComments(await call(reporterUid, { postId, cursor: null }), db)).items.length, 1);
+  const removed = await moderateContent(await call(moderatorUid, {
     caseId,
     action: 'remove',
     reason: 'The comment breaches the community rules.',
     idempotencyKey: 'comment-moderation-remove-action-001',
   }), db);
   assert.equal((await db.doc(`communityPosts/${postId}`).get()).data().commentCount, 0);
-  assert.deepEqual((await readComments(call(reporterUid, { postId, cursor: null }), db)).items, []);
+  assert.deepEqual((await readComments(await call(reporterUid, { postId, cursor: null }), db)).items, []);
 
-  await moderateContent(call(moderatorUid, {
+  await moderateContent(await call(moderatorUid, {
     caseId,
     action: 'restore',
     reason: 'The comment is appropriate after review.',
     idempotencyKey: 'comment-moderation-restore-action-001',
   }), db);
   assert.equal((await db.doc(`communityPosts/${postId}`).get()).data().commentCount, 1);
-  const restored = await readComments(call(reporterUid, { postId, cursor: null }), db);
+  const restored = await readComments(await call(reporterUid, { postId, cursor: null }), db);
   assert.equal(restored.items[0].commentId, commentId);
   assert.equal(restored.items[0].body, 'A comment subject to moderation.');
   assert.ok((await db.doc(`communityModerationEvidence/${removed.actionId}`).get()).exists);
@@ -612,7 +616,7 @@ test('staff access presentation excludes members with an active scoped restricti
   await db.doc(`userRestrictions/${moderatorUid}`).set({
     uid: moderatorUid, activeScopes: { MESSAGING: { expiresAt: null } },
   });
-  const access = await getStaffAccess(call(moderatorUid, {}), db);
+  const access = await getStaffAccess(await call(moderatorUid, {}), db);
   assert.equal(access.role, null);
   assert.equal(access.canManageCases, false);
   assert.equal(access.canReviewCases, false);
@@ -650,7 +654,7 @@ test('first use counts recent pre-existing reports without changing them', async
   }));
   const existingReportValues = reportValues(before);
 
-  await assert.rejects(submitReport(call(reporterUid, {
+  await assert.rejects(submitReport(await call(reporterUid, {
     targetType: 'user',
     targetId: targetUid,
     category: 'SAFETY',
@@ -685,12 +689,12 @@ test('the five-report rolling limit also applies to the bound SUPER_ADMIN', asyn
     ...overrides,
   });
   for (let index = 1; index <= 5; index += 1) {
-    await submitReport(call(reporterUid, submission(index)), db);
+    await submitReport(await call(reporterUid, submission(index)), db);
   }
-  await assert.rejects(submitReport(call(reporterUid, submission(6, {
+  await assert.rejects(submitReport(await call(reporterUid, submission(6, {
     rateLimitOverrideReason: 'Super Admin exception attempt.',
   })), db), { code: 'invalid-argument' });
-  await assert.rejects(submitReport(call(reporterUid, submission(6)), db), {
+  await assert.rejects(submitReport(await call(reporterUid, submission(6)), db), {
     code: 'resource-exhausted',
   });
   const audits = await db.collection('auditLogs')
@@ -709,7 +713,7 @@ test('concurrent report submissions cannot exceed the member limit', async () =>
   await Promise.all([seedMember(reporterUid), seedMember(targetUid)]);
   await seedRequest(targetUid, reporterUid, listingId);
 
-  const attempts = Array.from({ length: 6 }, (_, index) => submitReport(call(reporterUid, {
+  const attempts = Array.from({ length: 6 }, async (_, index) => submitReport(await call(reporterUid, {
     targetType: 'user',
     targetId: targetUid,
     category: 'SAFETY',
@@ -740,7 +744,7 @@ test('staff queues, case assignment and notes enforce current role and case inde
     seedMember(unrelatedModeratorUid, 'MODERATOR'),
   ]);
   await seedRequest(targetUid, reporterUid, listingId);
-  const report = await submitReport(call(reporterUid, {
+  const report = await submitReport(await call(reporterUid, {
     targetType: 'user',
     targetId: targetUid,
     category: 'SAFETY',
@@ -748,17 +752,17 @@ test('staff queues, case assignment and notes enforce current role and case inde
     idempotencyKey: 'case-access-report-submission-01',
   }), db);
 
-  await assert.rejects(listCases(call(reporterUid, { cursor: null }), db), {
+  await assert.rejects(listCases(await call(reporterUid, { cursor: null }), db), {
     code: 'permission-denied',
   });
-  assert.equal((await getCase(call(moderatorUid, { caseId: report.caseId }), db))
+  assert.equal((await getCase(await call(moderatorUid, { caseId: report.caseId }), db))
     .reports[0].reporterUid, undefined);
-  await updateCase(call(moderatorUid, {
+  await updateCase(await call(moderatorUid, {
     caseId: report.caseId,
     status: 'investigating',
     assignTo: moderatorUid,
   }), db);
-  await updateCase(call(moderatorUid, {
+  await updateCase(await call(moderatorUid, {
     caseId: report.caseId,
     status: 'closed',
     resolution: 'substantiated',
@@ -767,9 +771,9 @@ test('staff queues, case assignment and notes enforce current role and case inde
   const caseReports = await db.collection('reports')
     .where('caseId', '==', report.caseId).limit(1).get();
   assert.ok(caseReports.docs[0].data().retentionAt.toMillis() > Timestamp.now().toMillis());
-  assert.equal((await listReporterReports(call(reporterUid, { cursor: null }), db))
+  assert.equal((await listReporterReports(await call(reporterUid, { cursor: null }), db))
     .items[0].status, 'closed');
-  await assert.rejects(updateCase(call(supportUid, {
+  await assert.rejects(updateCase(await call(supportUid, {
     caseId: report.caseId,
     status: 'investigating',
     assignTo: supportUid,
@@ -777,20 +781,20 @@ test('staff queues, case assignment and notes enforce current role and case inde
   const staffReportedTargetUid = uid('staff-reported-target');
   await seedMember(staffReportedTargetUid);
   await seedRequest(staffReportedTargetUid, moderatorUid, id('staff-report-listing'));
-  const staffReportedCase = await submitReport(call(moderatorUid, {
+  const staffReportedCase = await submitReport(await call(moderatorUid, {
     targetType: 'user',
     targetId: staffReportedTargetUid,
     category: 'OTHER',
     description: 'Staff reporter must not investigate this case.',
     idempotencyKey: 'staff-reporter-case-submission-01',
   }), db);
-  await assert.rejects(getCase(call(moderatorUid, { caseId: staffReportedCase.caseId }), db), {
+  await assert.rejects(getCase(await call(moderatorUid, { caseId: staffReportedCase.caseId }), db), {
     code: 'not-found',
   });
 
-  const supportQueue = await listCases(call(supportUid, { cursor: null }), db);
+  const supportQueue = await listCases(await call(supportUid, { cursor: null }), db);
   assert.ok(supportQueue.items.some((item) => item.caseId === report.caseId));
-  const supportCase = await getCase(call(supportUid, { caseId: report.caseId }), db);
+  const supportCase = await getCase(await call(supportUid, { caseId: report.caseId }), db);
   assert.equal(supportCase.targetUid, undefined);
   assert.equal(supportCase.targetId, undefined);
   assert.equal(supportCase.reports, undefined);
@@ -808,30 +812,30 @@ test('staff queues, case assignment and notes enforce current role and case inde
     openedAt: Timestamp.now(),
     updatedAt: Timestamp.now(),
   });
-  const assigned = await updateCase(call(moderatorUid, {
+  const assigned = await updateCase(await call(moderatorUid, {
     caseId: targetlessCaseId,
     status: 'investigating',
     assignTo: moderatorUid,
   }), db);
   assert.equal(assigned.assignedTo, moderatorUid);
-  await assert.rejects(updateCase(call(unrelatedModeratorUid, {
+  await assert.rejects(updateCase(await call(unrelatedModeratorUid, {
     caseId: targetlessCaseId,
     status: 'closed',
     resolution: 'unsubstantiated',
     assignTo: unrelatedModeratorUid,
   }), db), { code: 'permission-denied' });
-  await addCaseNote(call(moderatorUid, {
+  await addCaseNote(await call(moderatorUid, {
     caseId: targetlessCaseId,
     note: 'Confidential investigation note.',
   }), db);
-  const closed = await updateCase(call(moderatorUid, {
+  const closed = await updateCase(await call(moderatorUid, {
     caseId: targetlessCaseId,
     status: 'closed',
     resolution: 'unsubstantiated',
     assignTo: moderatorUid,
   }), db);
   assert.equal(closed.status, 'closed');
-  await assert.rejects(addCaseNote(call(unrelatedModeratorUid, {
+  await assert.rejects(addCaseNote(await call(unrelatedModeratorUid, {
     caseId: targetlessCaseId,
     note: 'Cannot access another moderator’s assignment.',
   }), db), { code: 'permission-denied' });

@@ -6,6 +6,7 @@ import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { error as logError } from 'firebase-functions/logger';
 import { enforceAppCheck } from '../app-check.js';
+import { assertValidSession } from '../auth/sessions.js';
 import { getTargetFirestore, TARGET_FIRESTORE_DATABASE_ID } from '../firestore-db.js';
 import {
   isSuperAdminUidBound,
@@ -92,13 +93,8 @@ export async function processDueAccountDeletions(db: FirebaseFirestore.Firestore
   }
 }
 
-function caller(request: CallableRequest<unknown>): string {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError('unauthenticated', 'Sign in to manage your account.');
-  if (request.auth?.token.email_verified !== true) {
-    throw new HttpsError('failed-precondition', 'Verify your email before managing your account.');
-  }
-  return uid;
+async function caller(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore): Promise<string> {
+  return (await assertValidSession(request, db)).uid;
 }
 
 function inputObject(data: unknown, fields: string[]): Record<string, unknown> {
@@ -234,7 +230,7 @@ export async function readLifecycle(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   inputObject(request.data, []);
   const [user, lifecycle, superAdminBinding] = await Promise.all([
     db.doc(`users/${uid}`).get(),
@@ -280,7 +276,7 @@ export async function deactivateAccount(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   inputObject(request.data, []);
   const userRef = db.doc(`users/${uid}`);
   const lifecycleRef = db.doc(`accountLifecycle/${uid}`);
@@ -314,7 +310,7 @@ export async function reactivateAccount(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   inputObject(request.data, []);
   const userRef = db.doc(`users/${uid}`);
   const lifecycleRef = db.doc(`accountLifecycle/${uid}`);
@@ -357,7 +353,7 @@ export async function requestAccountDeletion(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['confirmation']);
   if (input['confirmation'] !== DELETION_CONFIRMATION) {
     throw new HttpsError('invalid-argument', 'Type DELETE to confirm account deletion.');
@@ -404,7 +400,7 @@ export async function cancelAccountDeletion(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['requestId']);
   const requestId = input['requestId'];
   if (typeof requestId !== 'string'

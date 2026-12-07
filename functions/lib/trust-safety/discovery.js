@@ -13,6 +13,7 @@ const firestore_1 = require("firebase-admin/firestore");
 const firestore_2 = require("firebase-functions/v2/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
+const sessions_js_1 = require("../auth/sessions.js");
 const firestore_db_js_1 = require("../firestore-db.js");
 const blocking_js_1 = require("../trust/blocking.js");
 const public_listings_js_1 = require("../hosting/public-listings.js");
@@ -54,14 +55,8 @@ exports.getDiscoverableMemberProfile = (0, https_1.onCall)(callableOptions, (req
 exports.syncMemberDiscoveryProjection = (0, firestore_2.onDocumentWritten)({ document: 'users/{uid}', database: firestore_db_js_1.TARGET_FIRESTORE_DATABASE_ID, region: 'us-central1' }, (event) => syncProjection((0, firestore_db_js_1.getTargetFirestore)(), event.params['uid']));
 exports.syncMemberDiscoveryRestrictions = (0, firestore_2.onDocumentWritten)({ document: 'userRestrictions/{uid}', database: firestore_db_js_1.TARGET_FIRESTORE_DATABASE_ID, region: 'us-central1' }, (event) => syncProjection((0, firestore_db_js_1.getTargetFirestore)(), event.params['uid']));
 exports.syncMemberDiscoverySettings = (0, firestore_2.onDocumentWritten)({ document: 'memberDiscoverySettings/{uid}', database: firestore_db_js_1.TARGET_FIRESTORE_DATABASE_ID, region: 'us-central1' }, (event) => syncProjection((0, firestore_db_js_1.getTargetFirestore)(), event.params['uid']));
-function caller(request) {
-    const uid = request.auth?.uid;
-    if (!uid)
-        throw new https_1.HttpsError('unauthenticated', 'Sign in to discover members.');
-    if (request.auth?.token.email_verified !== true) {
-        throw new https_1.HttpsError('failed-precondition', 'Verify your email before discovering members.');
-    }
-    return uid;
+async function caller(request, db) {
+    return (await (0, sessions_js_1.assertValidSession)(request, db)).uid;
 }
 function inputObject(data, fields) {
     if (!data || typeof data !== 'object' || Array.isArray(data)
@@ -79,7 +74,7 @@ function isLookupTimestampArray(value) {
         && value.every((timestamp) => timestamp instanceof firestore_1.Timestamp);
 }
 async function updateDiscoveryConsent(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['enabled', 'idempotencyKey']);
     const { enabled, idempotencyKey } = input;
     if (typeof enabled !== 'boolean'
@@ -146,7 +141,7 @@ async function updateDiscoveryConsent(request, db) {
     });
 }
 async function readDiscoveryConsent(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const snapshot = await db.doc(`memberDiscoverySettings/${uid}`).get();
     return {
         enabled: snapshot.data()?.['enabled'] === true,
@@ -154,7 +149,7 @@ async function readDiscoveryConsent(request, db) {
     };
 }
 async function updateDiscoveryVisibility(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['field', 'visible']);
     const field = input['field'];
     const visible = input['visible'];
@@ -338,7 +333,7 @@ function parseSearchRequest(data) {
     };
 }
 async function searchMembers(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const { filters, pageSize, cursor } = parseSearchRequest(request.data);
     const items = [];
     let scanned = 0;
@@ -457,7 +452,7 @@ function matchesSearchFilters(profile, filters) {
             || (Array.isArray(profile['roles']) && profile['roles'].includes(filters.role)));
 }
 async function readDiscoverableMemberProfile(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['username']);
     const rawUsername = input['username'];
     if (typeof rawUsername !== 'string') {

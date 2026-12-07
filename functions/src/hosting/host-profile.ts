@@ -1,6 +1,7 @@
 import { Timestamp } from 'firebase-admin/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { assertValidSession } from '../auth/sessions.js';
 import { getTargetFirestore } from '../firestore-db.js';
 import { assertEligible } from '../trust-safety/policy.js';
 import { assertPublicTextAllowed } from './public-listings.js';
@@ -27,11 +28,7 @@ export async function saveHostProfile(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ): Promise<{ saved: true }> {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError('unauthenticated', 'Sign in to update your host profile.');
-  if (request.auth?.token.email_verified !== true) {
-    throw new HttpsError('failed-precondition', 'Verify your email before updating your host profile.');
-  }
+  const { uid } = await assertValidSession(request, db);
   const input = record(request.data);
   if (!input
       || !hasOnlyKeys(input, ['action', 'expectedUid', 'profile', 'updates'])

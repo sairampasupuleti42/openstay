@@ -4,6 +4,7 @@ import { warn as logWarning } from 'firebase-functions/logger';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { assertValidSession } from '../auth/sessions.js';
 import { getTargetFirestore } from '../firestore-db.js';
 import { assertStaffPermission, TRUST_SAFETY_POLICY } from './policy.js';
 import { reviewRetentionDeadline, reviewRetentionHistoryAuditId } from './review-moderation.js';
@@ -62,13 +63,8 @@ export const purgeExpiredTrustSafetyRecords = onSchedule(
   },
 );
 
-function caller(request: CallableRequest<unknown>): string {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError('unauthenticated', 'Sign in to continue.');
-  if (request.auth?.token.email_verified !== true) {
-    throw new HttpsError('failed-precondition', 'Verify your email before continuing.');
-  }
-  return uid;
+async function caller(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore): Promise<string> {
+  return (await assertValidSession(request, db)).uid;
 }
 
 function inputObject(data: unknown, fields: string[]): Record<string, unknown> {
@@ -184,7 +180,7 @@ export async function updateCaseLegalHold(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const actorUid = caller(request);
+  const actorUid = await caller(request, db);
   const input = inputObject(request.data, ['caseId', 'held', 'reason', 'idempotencyKey']);
   const { caseId, held, reason, idempotencyKey } = input;
   if (typeof caseId !== 'string' || !idPattern.test(caseId)

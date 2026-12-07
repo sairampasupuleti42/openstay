@@ -1,6 +1,7 @@
 import { FieldPath, FieldValue } from 'firebase-admin/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { assertValidSession } from '../auth/sessions.js';
 import { getTargetFirestore } from '../firestore-db.js';
 import { isSafePublicText } from '../hosting/public-listings.js';
 
@@ -17,13 +18,8 @@ export const blockRequestParticipant = onCall(options, (request) =>
 export const unblockUser = onCall(options, (request) => removeBlock(request, getTargetFirestore()));
 export const listBlockedUsers = onCall(options, (request) => listBlocks(request, getTargetFirestore()));
 
-function caller(request: CallableRequest<unknown>): string {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError('unauthenticated', 'Sign in to manage blocked users.');
-  if (request.auth?.token.email_verified !== true) {
-    throw new HttpsError('failed-precondition', 'Verify your email before managing blocked users.');
-  }
-  return uid;
+async function caller(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore): Promise<string> {
+  return (await assertValidSession(request, db)).uid;
 }
 
 function inputObject(data: unknown, fields: string[]): Record<string, unknown> {
@@ -64,7 +60,7 @@ export async function setBlock(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['targetUid']);
   const targetUid = input['targetUid'];
   if (typeof targetUid !== 'string' || !uidPattern.test(targetUid)) {
@@ -81,7 +77,7 @@ export async function setBlockRequestParticipant(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['requestId']);
   const requestId = input['requestId'];
   if (typeof requestId !== 'string' || !/^[a-f0-9]{64}$/.test(requestId)) {
@@ -139,7 +135,7 @@ export async function removeBlock(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['targetUid']);
   const targetUid = input['targetUid'];
   if (typeof targetUid !== 'string' || !uidPattern.test(targetUid) || targetUid === uid) {
@@ -169,7 +165,7 @@ export async function listBlocks(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['cursor']);
   const cursor = input['cursor'];
   if (cursor !== null && cursor !== undefined

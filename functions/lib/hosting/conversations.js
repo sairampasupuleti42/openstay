@@ -12,6 +12,7 @@ const node_crypto_1 = require("node:crypto");
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
+const sessions_js_1 = require("../auth/sessions.js");
 const firestore_db_js_1 = require("../firestore-db.js");
 const host_participation_js_1 = require("./host-participation.js");
 const public_listings_js_1 = require("./public-listings.js");
@@ -44,14 +45,8 @@ function inputObject(data, fields) {
     }
     return data;
 }
-function caller(request) {
-    const uid = request.auth?.uid;
-    if (!uid)
-        throw new https_1.HttpsError('unauthenticated', 'Sign in to access conversations.');
-    if (request.auth?.token.email_verified !== true) {
-        throw new https_1.HttpsError('failed-precondition', 'Verify your email before accessing conversations.');
-    }
-    return uid;
+async function caller(request, db) {
+    return (await (0, sessions_js_1.assertValidSession)(request, db)).uid;
 }
 function assertRequestParticipants(data, requestId) {
     if (!data
@@ -240,7 +235,7 @@ function newConversation(requestId, listingId, hostUid, travellerUid) {
     };
 }
 async function getOrCreateConversation(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['requestId']);
     const requestId = input['requestId'];
     if (typeof requestId !== 'string' || !idPattern.test(requestId)) {
@@ -339,7 +334,7 @@ function normalizeReactionBuckets(raw, allowedParticipants) {
     return result;
 }
 async function sendMessage(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['requestId', 'text', 'idempotencyKey', 'replyToMessageId']);
     const requestId = input['requestId'];
     const idempotencyKey = input['idempotencyKey'];
@@ -463,7 +458,7 @@ async function sendMessage(request, db) {
     return { messageId, conversationId: requestId };
 }
 async function toggleMessageReaction(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['requestId', 'messageId', 'emoji']);
     const requestId = input['requestId'];
     const messageId = input['messageId'];
@@ -540,7 +535,7 @@ async function toggleMessageReaction(request, db) {
     return { conversationId: requestId, messageId, reactions };
 }
 async function deleteMessage(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['requestId', 'messageId']);
     const requestId = input['requestId'];
     const messageId = input['messageId'];
@@ -596,7 +591,7 @@ async function deleteMessage(request, db) {
     return { deleted: true, conversationId: requestId, messageId };
 }
 async function listParticipantConversations(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['cursor']);
     const cursor = await resolveConversationCursor(input['cursor'], uid, db);
     const actor = await db.doc(`users/${uid}`).get();
@@ -702,7 +697,7 @@ async function listParticipantConversations(request, db) {
     };
 }
 async function markRead(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['requestId']);
     const requestId = input['requestId'];
     if (typeof requestId !== 'string' || !idPattern.test(requestId)) {

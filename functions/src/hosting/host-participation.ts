@@ -9,6 +9,7 @@ import {
   onCall,
 } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { assertValidSession } from '../auth/sessions.js';
 import { getTargetFirestore } from '../firestore-db.js';
 import { pausePublishedListings } from './listing-state.js';
 import { assertEligible } from '../trust-safety/policy.js';
@@ -36,11 +37,8 @@ export async function recordParticipationEvent(
   request: CallableRequest<unknown>,
   eventType: 'accepted' | 'withdrawn',
 ): Promise<{ eventId: string }> {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError('unauthenticated', 'Sign in to manage hosting consent.');
-  if (request.auth?.token.email_verified !== true) {
-    throw new HttpsError('failed-precondition', 'Verify your email before managing hosting consent.');
-  }
+  const db = getTargetFirestore();
+  const { uid } = await assertValidSession(request, db);
 
   const data = request.data as Record<string, unknown> | null;
   if (
@@ -68,7 +66,6 @@ export async function recordParticipationEvent(
   }
   const idempotencyKey = data['idempotencyKey'];
 
-  const db = getTargetFirestore();
   const userRef = db.doc(`users/${uid}`);
   const eventId = createHash('sha256')
     .update(`${uid}\0${idempotencyKey}`)

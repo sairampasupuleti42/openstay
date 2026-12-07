@@ -9,6 +9,7 @@ const node_crypto_1 = require("node:crypto");
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
+const sessions_js_1 = require("../auth/sessions.js");
 const firestore_db_js_1 = require("../firestore-db.js");
 const policy_js_1 = require("./policy.js");
 const callableOptions = { region: 'us-central1', enforceAppCheck: app_check_js_1.enforceAppCheck };
@@ -56,14 +57,8 @@ const moderationNotificationCopy = {
 };
 exports.moderateCommunityContent = (0, https_1.onCall)(callableOptions, (request) => moderateContent(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.listMyCommunityModerationDecisions = (0, https_1.onCall)(callableOptions, (request) => listMemberDecisions(request, (0, firestore_db_js_1.getTargetFirestore)()));
-function caller(request) {
-    const uid = request.auth?.uid;
-    if (!uid)
-        throw new https_1.HttpsError('unauthenticated', 'Sign in to continue.');
-    if (request.auth?.token.email_verified !== true) {
-        throw new https_1.HttpsError('failed-precondition', 'Verify your email before continuing.');
-    }
-    return uid;
+async function caller(request, db) {
+    return (await (0, sessions_js_1.assertValidSession)(request, db)).uid;
 }
 function inputObject(data, fields) {
     if (!data || typeof data !== 'object' || Array.isArray(data)
@@ -116,7 +111,7 @@ async function queueModerationNotification(transaction, db, recipientUid, source
     transaction.set(countRef, { recipientUid, unreadCount: unreadCount + 1, updatedAt: now });
 }
 async function moderateContent(request, db) {
-    const actorUid = caller(request);
+    const actorUid = await caller(request, db);
     const input = inputObject(request.data, [
         'caseId', 'action', 'reason', 'idempotencyKey',
     ]);
@@ -340,7 +335,7 @@ async function moderateContent(request, db) {
     });
 }
 async function listMemberDecisions(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     inputObject(request.data, []);
     const decisions = await db.collection('moderationActions')
         .where('targetUid', '==', uid)

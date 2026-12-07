@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { ensureTestSession } from './helpers/session-fixture.mjs';
 import { randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { deleteApp, initializeApp } from 'firebase-admin/app';
@@ -13,9 +14,10 @@ const app = initializeApp({ projectId: 'demo-openstay' });
 const db = getFirestore(app);
 after(async () => deleteApp(app));
 
-function call(uid) {
+async function call(uid) {
+  const sid = uid ? await ensureTestSession(db, uid) : undefined;
   return {
-    auth: { uid, token: { email_verified: true } },
+    auth: { uid, token: { email_verified: true , ...(sid ? { sid } : {})} },
     data: {},
   };
 }
@@ -57,7 +59,7 @@ test('aggregates owner-scoped dashboard totals beyond a first page', async () =>
     await batch.commit();
   }
 
-  const summary = await loadMyDashboardSummary(call(uid), db);
+  const summary = await loadMyDashboardSummary(await call(uid), db);
   assert.deepEqual(summary.travellerRequests, {
     total: batchSize,
     pendingCount: batchSize,
@@ -85,7 +87,7 @@ test('returns zero summaries for an eligible member with no dashboard records', 
   const uid = `dashboard-empty-${randomUUID()}`;
   await db.doc(`users/${uid}`).set({ uid, accountStatus: 'active' });
 
-  const summary = await loadMyDashboardSummary(call(uid), db);
+  const summary = await loadMyDashboardSummary(await call(uid), db);
   assert.equal(summary.travellerRequests?.total, 0);
   assert.equal(summary.incomingRequests?.total, 0);
   assert.equal(summary.listings?.total, 0);

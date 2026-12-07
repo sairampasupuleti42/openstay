@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Timestamp } from 'firebase-admin/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { assertValidSession } from '../auth/sessions.js';
 import { getTargetFirestore } from '../firestore-db.js';
 import { assertStaffPermission, TRUST_SAFETY_POLICY } from './policy.js';
 
@@ -67,13 +68,8 @@ export const moderateCommunityContent = onCall(callableOptions, (request) =>
 export const listMyCommunityModerationDecisions = onCall(callableOptions, (request) =>
   listMemberDecisions(request, getTargetFirestore()));
 
-function caller(request: CallableRequest<unknown>): string {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError('unauthenticated', 'Sign in to continue.');
-  if (request.auth?.token.email_verified !== true) {
-    throw new HttpsError('failed-precondition', 'Verify your email before continuing.');
-  }
-  return uid;
+async function caller(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore): Promise<string> {
+  return (await assertValidSession(request, db)).uid;
 }
 
 function inputObject(data: unknown, fields: string[]): Record<string, unknown> {
@@ -140,7 +136,7 @@ export async function moderateContent(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const actorUid = caller(request);
+  const actorUid = await caller(request, db);
   const input = inputObject(request.data, [
     'caseId', 'action', 'reason', 'idempotencyKey',
   ]);
@@ -376,7 +372,7 @@ export async function listMemberDecisions(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   inputObject(request.data, []);
   const decisions = await db.collection('moderationActions')
     .where('targetUid', '==', uid)

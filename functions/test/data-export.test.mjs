@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { ensureTestSession } from './helpers/session-fixture.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
@@ -15,7 +16,10 @@ if (!process.env.FIRESTORE_EMULATOR_HOST || process.env.GCLOUD_PROJECT !== 'demo
 const app = initializeApp({ projectId: 'demo-openstay' });
 const db = getFirestore(app);
 after(async () => deleteApp(app));
-const call = (uid, data) => ({ auth: uid ? { uid, token: { email_verified: true } } : undefined, data });
+const call = async (uid, data) => {
+  const sid = uid ? await ensureTestSession(db, uid) : undefined;
+  return { auth: uid ? { uid, token: { email_verified: true , ...(sid ? { sid } : {})} } : undefined, data };
+};
 
 test('review export preserves a safe appeal outcome after retention cleanup', async () => {
   const author = `review-export-${randomUUID()}`;
@@ -71,7 +75,7 @@ test('review export preserves a safe appeal outcome after retention cleanup', as
     let cursor = null;
     do {
       const page = await readDataExportPage(
-        call(uid, { category: 'reviews', cursor }), db,
+        await call(uid, { category: 'reviews', cursor }), db,
       );
       items.push(...page.items);
       cursor = page.nextCursor;
@@ -110,11 +114,11 @@ test('export isolates owners, pages records and excludes retained deleted text',
     })),
     db.doc(`communityPosts/${other}-post`).set({ authorUid: other, body: 'other member private post', status: 'draft' }),
   ]);
-  const account = await readDataExportPage(call(uid, { category: 'account', cursor: null }), db);
+  const account = await readDataExportPage(await call(uid, { category: 'account', cursor: null }), db);
   assert.equal(account.items[0].profile.displayName, 'Owner');
   assert.equal(JSON.stringify(account).includes('never-export'), false);
-  const first = await readDataExportPage(call(uid, { category: 'posts', cursor: null }), db);
-  const second = await readDataExportPage(call(uid, { category: 'posts', cursor: first.nextCursor }), db);
+  const first = await readDataExportPage(await call(uid, { category: 'posts', cursor: null }), db);
+  const second = await readDataExportPage(await call(uid, { category: 'posts', cursor: first.nextCursor }), db);
   assert.equal(first.items.length, 10);
   assert.equal(second.items.length, 2);
   assert.equal(second.nextCursor, null);
@@ -122,25 +126,25 @@ test('export isolates owners, pages records and excludes retained deleted text',
   assert.equal(result.includes('other member private post'), false);
   assert.equal(result.includes('retained legal hold text'), false);
   assert.equal(result.includes('never-export'), false);
-  await assert.rejects(readDataExportPage(call(uid, { category: 'posts', cursor: 'users/other' }), db),
+  await assert.rejects(readDataExportPage(await call(uid, { category: 'posts', cursor: 'users/other' }), db),
     (error) => error.code === 'invalid-argument');
-  await assert.rejects(readDataExportPage(call(uid, { category: 'posts', uid: other }), db),
+  await assert.rejects(readDataExportPage(await call(uid, { category: 'posts', uid: other }), db),
     (error) => error.code === 'invalid-argument');
 });
 
 test('export and discovery writes reject non-active accounts and malformed requests', async () => {
   const uid = `inactive-${randomUUID()}`;
   await db.doc(`users/${uid}`).set({ uid, accountStatus: 'deactivated' });
-  await assert.rejects(readDataExportPage(call(null, { category: 'posts' }), db),
+  await assert.rejects(readDataExportPage(await call(null, { category: 'posts' }), db),
     (error) => error.code === 'unauthenticated');
-  await assert.rejects(readDataExportPage(call(uid, { category: 'posts' }), db),
+  await assert.rejects(readDataExportPage(await call(uid, { category: 'posts' }), db),
     (error) => error.code === 'failed-precondition');
-  await assert.rejects(updateDiscoveryConsent(call(uid, { enabled: false, idempotencyKey: 'privacy-test-key-123456' }), db),
+  await assert.rejects(updateDiscoveryConsent(await call(uid, { enabled: false, idempotencyKey: 'privacy-test-key-123456' }), db),
     (error) => error.code === 'failed-precondition');
-  await assert.rejects(updateDiscoveryVisibility(call(uid, { field: 'city', visible: false }), db),
+  await assert.rejects(updateDiscoveryVisibility(await call(uid, { field: 'city', visible: false }), db),
     (error) => error.code === 'failed-precondition');
   await db.doc(`users/${uid}`).update({ accountStatus: 'deletion_pending' });
-  await assert.rejects(readDataExportPage(call(uid, { category: 'account' }), db),
+  await assert.rejects(readDataExportPage(await call(uid, { category: 'account' }), db),
     (error) => error.code === 'failed-precondition');
 });
 
@@ -153,8 +157,8 @@ test('export omits comments and reactions on unavailable parent posts', async ()
     db.doc(`communityPosts/${postId}/comments/comment`).set({ authorUid: uid, status: 'active', body: 'hidden parent' }),
     db.doc(`communityPosts/${postId}/reactions/${uid}`).set({ memberUid: uid }),
   ]);
-  assert.deepEqual((await readDataExportPage(call(uid, { category: 'comments' }), db)).items, []);
-  assert.deepEqual((await readDataExportPage(call(uid, { category: 'reactions' }), db)).items, []);
+  assert.deepEqual((await readDataExportPage(await call(uid, { category: 'comments' }), db)).items, []);
+  assert.deepEqual((await readDataExportPage(await call(uid, { category: 'reactions' }), db)).items, []);
 });
 
 test('discovery changes update the projection and cannot be replayed after deactivation', async () => {
@@ -164,12 +168,12 @@ test('discovery changes update the projection and cannot be replayed after deact
     uid, accountStatus: 'active', displayName: 'Member', username: 'privacymember',
     city: 'Pune', country: 'India', roles: ['traveller'], languages: [], interests: [],
   });
-  await updateDiscoveryConsent(call(uid, { enabled: true, idempotencyKey: key }), db);
+  await updateDiscoveryConsent(await call(uid, { enabled: true, idempotencyKey: key }), db);
   assert.equal((await db.doc(`publicMemberDiscovery/${uid}`).get()).data().city, 'Pune');
-  await updateDiscoveryVisibility(call(uid, { field: 'city', visible: false }), db);
+  await updateDiscoveryVisibility(await call(uid, { field: 'city', visible: false }), db);
   assert.equal((await db.doc(`publicMemberDiscovery/${uid}`).get()).data().city, undefined);
   await db.doc(`users/${uid}`).update({ accountStatus: 'deactivated' });
-  await assert.rejects(updateDiscoveryConsent(call(uid, { enabled: true, idempotencyKey: key }), db),
+  await assert.rejects(updateDiscoveryConsent(await call(uid, { enabled: true, idempotencyKey: key }), db),
     (error) => error.code === 'failed-precondition');
 });
 
@@ -244,22 +248,22 @@ test('discovery changes update the projection and cannot be replayed after deact
         targetUid: traveller, action: 'stay_review_hidden',
       }),
     ]);
-    const ownMessages = await readDataExportPage(call(traveller, { category: 'messages' }), db);
+    const ownMessages = await readDataExportPage(await call(traveller, { category: 'messages' }), db);
     const output = JSON.stringify(ownMessages);
     assert.match(output, /my message/);
     assert.doesNotMatch(output, /private other message|retained deleted text/);
-    assert.equal((await readDataExportPage(call(outsider, { category: 'conversations' }), db)).items.length, 0);
-    const reviews = (await readDataExportPage(call(traveller, { category: 'reviews' }), db)).items;
+    assert.equal((await readDataExportPage(await call(outsider, { category: 'conversations' }), db)).items.length, 0);
+    const reviews = (await readDataExportPage(await call(traveller, { category: 'reviews' }), db)).items;
     assert.deepEqual(reviews.map((item) => item.text), ['my review', 'my hidden review']);
     const hiddenReview = reviews.find((item) => item.id === '2'.repeat(64));
     assert.equal(hiddenReview.moderationAppeal.outcome, 'overturned');
     assert.equal(hiddenReview.moderationAppeal.decisionReason, null);
     assert.doesNotMatch(JSON.stringify(hiddenReview), /private-reporter|never export/);
-    const travel = await readDataExportPage(call(traveller, { category: 'travel' }), db);
+    const travel = await readDataExportPage(await call(traveller, { category: 'travel' }), db);
     assert.equal(travel.items[0].completion.status, 'completed');
     await db.doc(`users/${host}`).update({ accountStatus: 'deactivated' });
-    assert.deepEqual((await readDataExportPage(call(traveller, { category: 'messages' }), db)).items, []);
-    assert.deepEqual((await readDataExportPage(call(traveller, { category: 'conversations' }), db)).items, []);
+    assert.deepEqual((await readDataExportPage(await call(traveller, { category: 'messages' }), db)).items, []);
+    assert.deepEqual((await readDataExportPage(await call(traveller, { category: 'conversations' }), db)).items, []);
   });
 
   test('follow identity is included only for eligible discoverable unblocked members', async () => {
@@ -272,13 +276,13 @@ test('discovery changes update the projection and cannot be replayed after deact
       db.doc(`memberDiscoverySettings/${target}`).set({ uid: target, enabled: true }),
       db.doc(`communityFollows/${uid}/following/${target}`).set({ followerUid: uid, followedUid: target, createdAt: Timestamp.now() }),
     ]);
-    const visible = await readDataExportPage(call(uid, { category: 'follows' }), db);
+    const visible = await readDataExportPage(await call(uid, { category: 'follows' }), db);
     assert.deepEqual(visible.items[0].member, { displayName: 'Target', username: 'target_member' });
     await db.doc(`userBlocks/${target}/blocked/${uid}`).set({ ownerUid: target, blockedUid: uid });
-    const blocked = await readDataExportPage(call(uid, { category: 'follows' }), db);
+    const blocked = await readDataExportPage(await call(uid, { category: 'follows' }), db);
     assert.equal(blocked.items[0].member, undefined);
     await db.doc(`memberDiscoverySettings/${target}`).update({ enabled: false });
-    const hidden = await readDataExportPage(call(uid, { category: 'follows' }), db);
+    const hidden = await readDataExportPage(await call(uid, { category: 'follows' }), db);
     assert.equal(hidden.items[0].member, undefined);
   });
 
@@ -287,10 +291,10 @@ test('discovery changes update the projection and cannot be replayed after deact
     await db.doc(`users/${uid}`).set({ uid, accountStatus: 'active' });
     await Promise.all(Array.from({ length: 4 }, (_, i) =>
       db.doc(`communityPosts/${uid}-${i}`).set({ authorUid: uid, status: 'draft', body: 'x'.repeat(200_000) })));
-    const first = await readDataExportPage(call(uid, { category: 'posts', cursor: null }), db);
+    const first = await readDataExportPage(await call(uid, { category: 'posts', cursor: null }), db);
     assert.equal(first.items.length, 2);
-    assert.deepEqual(await readDataExportPage(call(uid, { category: 'posts', cursor: null }), db), first);
-    const second = await readDataExportPage(call(uid, { category: 'posts', cursor: first.nextCursor }), db);
+    assert.deepEqual(await readDataExportPage(await call(uid, { category: 'posts', cursor: null }), db), first);
+    const second = await readDataExportPage(await call(uid, { category: 'posts', cursor: first.nextCursor }), db);
     assert.equal(second.items.length, 2);
     assert.equal(second.nextCursor, null);
     assert.equal(new Set([...first.items, ...second.items].map((item) => item.id)).size, 4);

@@ -12,6 +12,7 @@ const node_crypto_1 = require("node:crypto");
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
+const sessions_js_1 = require("../auth/sessions.js");
 const firestore_db_js_1 = require("../firestore-db.js");
 const blocking_js_1 = require("../trust/blocking.js");
 const public_listings_js_1 = require("../hosting/public-listings.js");
@@ -54,14 +55,8 @@ exports.unpublishCommunityPost = (0, https_1.onCall)(callableOptions, (request) 
 exports.deleteCommunityPost = (0, https_1.onCall)(callableOptions, (request) => deletePost(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.getCommunityPost = (0, https_1.onCall)(callableOptions, (request) => readCommunityPost(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.listMyCommunityPosts = (0, https_1.onCall)(callableOptions, (request) => listMemberPosts(request, (0, firestore_db_js_1.getTargetFirestore)()));
-function caller(request) {
-    const uid = request.auth?.uid;
-    if (!uid)
-        throw new https_1.HttpsError('unauthenticated', 'Sign in to continue.');
-    if (request.auth?.token.email_verified !== true) {
-        throw new https_1.HttpsError('failed-precondition', 'Verify your email before continuing.');
-    }
-    return uid;
+async function caller(request, db) {
+    return (await (0, sessions_js_1.assertValidSession)(request, db)).uid;
 }
 function inputObject(data, fields) {
     if (!data || typeof data !== 'object' || Array.isArray(data)
@@ -253,7 +248,7 @@ async function runMutation(uid, db, action, postId, key, inputFingerprint, plan)
     });
 }
 async function createPostDraft(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['body', 'idempotencyKey']);
     const body = typeof input['body'] === 'string' ? input['body'].trim() : '';
     const key = input['idempotencyKey'];
@@ -305,7 +300,7 @@ async function createPostDraft(request, db) {
     });
 }
 async function updatePostDraft(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['postId', 'body', 'idempotencyKey']);
     const { postId, idempotencyKey: key } = input;
     const body = typeof input['body'] === 'string' ? input['body'].trim() : '';
@@ -330,7 +325,7 @@ async function updatePostDraft(request, db) {
     });
 }
 async function publishPost(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['postId', 'confirmed', 'idempotencyKey']);
     const { postId, confirmed, idempotencyKey: key } = input;
     if (!postIdValue(postId) || confirmed !== true || !idempotencyKey(key)) {
@@ -374,7 +369,7 @@ async function publishPost(request, db) {
     });
 }
 async function unpublishPost(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['postId', 'idempotencyKey']);
     const { postId, idempotencyKey: key } = input;
     if (!postIdValue(postId) || !idempotencyKey(key)) {
@@ -412,7 +407,7 @@ async function unpublishPost(request, db) {
     });
 }
 async function deletePost(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['postId', 'idempotencyKey']);
     const { postId, idempotencyKey: key } = input;
     if (!postIdValue(postId) || !idempotencyKey(key)) {
@@ -461,7 +456,7 @@ async function deletePost(request, db) {
     });
 }
 async function readCommunityPost(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['postId']);
     const postId = input['postId'];
     if (!postIdValue(postId)) {
@@ -511,7 +506,7 @@ async function readCommunityPost(request, db) {
     });
 }
 async function listMemberPosts(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['cursor']);
     const cursor = input['cursor'];
     if (cursor !== null && !postIdValue(cursor)) {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { ensureTestSession } from './helpers/session-fixture.mjs';
 import { createHash } from 'node:crypto';
 import { after, test } from 'node:test';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
@@ -14,9 +15,12 @@ if (!process.env.FIRESTORE_EMULATOR_HOST || process.env.GCLOUD_PROJECT !== 'demo
 const app = initializeApp({ projectId: 'demo-openstay' });
 const db = getFirestore(app);
 after(async () => deleteApp(app));
-const call = (uid, data, emailVerified = true) => ({
-  auth: { uid, token: { email_verified: emailVerified } }, data,
-});
+const call = async (uid, data, emailVerified = true) => {
+  const sid = uid ? await ensureTestSession(db, uid) : undefined;
+  return {
+  auth: { uid, token: { email_verified: emailVerified , ...(sid ? { sid } : {})} }, data,
+};
+};
 const input = (listingId, overrides = {}) => ({
   listingId, startDate: '2030-01-10', endDate: '2030-01-15', guestCount: 2,
   introductoryMessage: 'Hello, I would love to visit.', ...overrides,
@@ -45,8 +49,8 @@ async function seed(suffix) {
 
 test('concurrent duplicates serialize, participant queries and details are projected', async () => {
   const { host, traveller, listingId } = await seed('concurrent');
-  const results = await Promise.allSettled(Array.from({ length: 5 }, () =>
-    createRequest(call(traveller, input(listingId)), db)));
+  const results = await Promise.allSettled(Array.from({ length: 5 }, async () =>
+    createRequest(await call(traveller, input(listingId)), db)));
   assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
   assert.equal(results.filter((result) => result.status === 'rejected' && result.reason.code === 'already-exists').length, 4);
   const { requestId } = results.find((result) => result.status === 'fulfilled').value;
@@ -59,36 +63,36 @@ test('concurrent duplicates serialize, participant queries and details are proje
   assert.equal(reservation?.activeRequestId, requestId);
   assert.ok(saved.createdAt instanceof Timestamp);
   for (const [uid, field] of [[host, 'hostUid'], [traveller, 'travellerUid']]) {
-    const page = await listRequests(call(uid, {}), field, db);
+    const page = await listRequests(await call(uid, {}), field, db);
     assert.equal(page.items.length, 1);
     assert.equal(page.items[0].requestId, requestId);
     assert.equal('hostUid' in page.items[0], false);
   }
-  const details = await getRequest(call(host, { requestId }), db);
+  const details = await getRequest(await call(host, { requestId }), db);
   assert.equal(details.viewerIsHost, true);
-  assert.equal((await getRequest(call(traveller, { requestId }), db)).viewerIsHost, false);
+  assert.equal((await getRequest(await call(traveller, { requestId }), db)).viewerIsHost, false);
   assert.deepEqual(details.traveller, { displayName: 'Traveller' });
   assert.equal(details.listingTitle, 'A lovely stay');
   assert.equal(JSON.stringify(details).includes('private'), false);
   await db.doc('users/request-outsider').set({ accountStatus: 'active' });
-  await assert.rejects(getRequest(call('request-outsider', { requestId }), db), { code: 'not-found' });
+  await assert.rejects(getRequest(await call('request-outsider', { requestId }), db), { code: 'not-found' });
 });
 
 test('a cancelled or declined tuple can be requested again without allowing two active requests', async () => {
   const { host, traveller, listingId } = await seed('resubmit');
-  const first = await createRequest(call(traveller, input(listingId)), db);
-  await assert.rejects(createRequest(call(traveller, input(listingId)), db), { code: 'already-exists' });
-  await transitionRequest(call(traveller, { ...first, action: 'cancel' }), db);
-  const second = await createRequest(call(traveller, input(listingId)), db);
+  const first = await createRequest(await call(traveller, input(listingId)), db);
+  await assert.rejects(createRequest(await call(traveller, input(listingId)), db), { code: 'already-exists' });
+  await transitionRequest(await call(traveller, { ...first, action: 'cancel' }), db);
+  const second = await createRequest(await call(traveller, input(listingId)), db);
   assert.notEqual(second.requestId, first.requestId);
   assert.equal((await db.doc(`hostingRequests/${first.requestId}`).get()).data().status, 'cancelled');
-  await transitionRequest(call(host, { ...second, action: 'decline' }), db);
-  const third = await createRequest(call(traveller, input(listingId)), db);
+  await transitionRequest(await call(host, { ...second, action: 'decline' }), db);
+  const third = await createRequest(await call(traveller, input(listingId)), db);
   assert.notEqual(third.requestId, second.requestId);
-  await assert.rejects(createRequest(call(traveller, input(listingId)), db), { code: 'already-exists' });
-  await transitionRequest(call(host, { ...third, action: 'accept' }), db);
-  await transitionRequest(call(host, { ...third, action: 'cancel' }), db);
-  const fourth = await createRequest(call(traveller, input(listingId)), db);
+  await assert.rejects(createRequest(await call(traveller, input(listingId)), db), { code: 'already-exists' });
+  await transitionRequest(await call(host, { ...third, action: 'accept' }), db);
+  await transitionRequest(await call(host, { ...third, action: 'cancel' }), db);
+  const fourth = await createRequest(await call(traveller, input(listingId)), db);
   assert.notEqual(fourth.requestId, third.requestId);
 });
 
@@ -104,9 +108,9 @@ test('active legacy deterministic requests still block duplicates and terminal l
     introductoryMessage: 'Legacy request', status: 'pending',
     createdAt: Timestamp.now(), updatedAt: Timestamp.now(),
   });
-  await assert.rejects(createRequest(call(traveller, requestInput), db), { code: 'already-exists' });
-  await transitionRequest(call(traveller, { requestId: legacyId, action: 'cancel' }), db);
-  const retry = await createRequest(call(traveller, requestInput), db);
+  await assert.rejects(createRequest(await call(traveller, requestInput), db), { code: 'already-exists' });
+  await transitionRequest(await call(traveller, { requestId: legacyId, action: 'cancel' }), db);
+  const retry = await createRequest(await call(traveller, requestInput), db);
   assert.notEqual(retry.requestId, legacyId);
 });
 
@@ -117,21 +121,21 @@ test('validates input, caller and current listing and host eligibility', async (
     { guestCount: 1.5 }, { introductoryMessage: ' ' }, { introductoryMessage: 'x'.repeat(2001) },
     { hostUid: host }, { status: 'accepted' }, { introductoryMessage: 'Contact me at person@example.com' },
   ]) {
-    await assert.rejects(createRequest(call(traveller, input(listingId, changes)), db), { code: 'invalid-argument' });
+    await assert.rejects(createRequest(await call(traveller, input(listingId, changes)), db), { code: 'invalid-argument' });
   }
   await assert.rejects(createRequest({ data: input(listingId) }, db), { code: 'unauthenticated' });
-  await assert.rejects(createRequest(call(traveller, input(listingId), false), db), {
+  await assert.rejects(createRequest(await call(traveller, input(listingId), false), db), {
     code: 'failed-precondition',
   });
-  await assert.rejects(createRequest(call(host, input(listingId)), db), { code: 'failed-precondition' });
+  await assert.rejects(createRequest(await call(host, input(listingId)), db), { code: 'failed-precondition' });
   await db.doc(`listings/${listingId}`).update({ status: 'paused' });
-  await assert.rejects(createRequest(call(traveller, input(listingId)), db), { code: 'failed-precondition' });
+  await assert.rejects(createRequest(await call(traveller, input(listingId)), db), { code: 'failed-precondition' });
   await db.doc(`listings/${listingId}`).update({ status: 'published' });
   await db.doc(`hostPrivate/${host}`).update({ consentState: 'withdrawn' });
-  await assert.rejects(createRequest(call(traveller, input(listingId)), db), { code: 'failed-precondition' });
+  await assert.rejects(createRequest(await call(traveller, input(listingId)), db), { code: 'failed-precondition' });
   await db.doc(`hostPrivate/${host}`).update({ consentState: 'accepted' });
   await db.doc(`hostPrivate/${host}/listingLifecycleState/current`).set({ leaseExpiresAt: Timestamp.fromMillis(Date.now() + 60000) });
-  await assert.rejects(createRequest(call(traveller, input(listingId)), db), { code: 'failed-precondition' });
+  await assert.rejects(createRequest(await call(traveller, input(listingId)), db), { code: 'failed-precondition' });
 });
 
 test('arrival eligibility uses the server UTC date', async () => {
@@ -143,29 +147,29 @@ test('arrival eligibility uses the server UTC date', async () => {
     .toISOString().slice(0, 10);
 
   await assert.rejects(
-    createRequest(call(traveller, input(listingId, {
+    createRequest(await call(traveller, input(listingId, {
       startDate: yesterday,
       endDate: utcToday,
     })), db),
     (error) => error.code === 'invalid-argument'
       && /arrival date has passed/i.test(error.message),
   );
-  const result = await createRequest(call(traveller, input(listingId, {
+  const result = await createRequest(await call(traveller, input(listingId, {
     startDate: utcToday,
     endDate: tomorrow,
   })), db);
   assert.ok(result.requestId);
-  await transitionRequest(call(host, { requestId: result.requestId, action: 'accept' }), db);
+  await transitionRequest(await call(host, { requestId: result.requestId, action: 'accept' }), db);
 
   const dayAfter = new Date(Date.parse(`${tomorrow}T00:00:00.000Z`) + 86_400_000)
     .toISOString().slice(0, 10);
-  const future = await createRequest(call(traveller, input(listingId, {
+  const future = await createRequest(await call(traveller, input(listingId, {
     startDate: tomorrow,
     endDate: dayAfter,
   })), db);
   await db.doc(`hostingRequests/${future.requestId}`).update({ startDate: yesterday, endDate: utcToday });
   await assert.rejects(
-    transitionRequest(call(host, { requestId: future.requestId, action: 'accept' }), db),
+    transitionRequest(await call(host, { requestId: future.requestId, action: 'accept' }), db),
     (error) => error.code === 'failed-precondition'
       && /arrival date has passed/i.test(error.message),
   );
@@ -175,15 +179,15 @@ test('arrival eligibility uses the server UTC date', async () => {
 test('limits creation transactionally and rejects inactive users and hosts', async () => {
   const { host, traveller, listingId } = await seed('rate');
   await db.doc(`users/${traveller}`).update({ accountStatus: 'suspended' });
-  await assert.rejects(createRequest(call(traveller, input(listingId)), db), { code: 'failed-precondition' });
+  await assert.rejects(createRequest(await call(traveller, input(listingId)), db), { code: 'failed-precondition' });
   await db.doc(`users/${traveller}`).update({ accountStatus: 'active' });
   await db.doc(`users/${host}`).update({ accountStatus: 'suspended' });
-  await assert.rejects(createRequest(call(traveller, input(listingId)), db), { code: 'failed-precondition' });
+  await assert.rejects(createRequest(await call(traveller, input(listingId)), db), { code: 'failed-precondition' });
   await db.doc(`users/${host}`).update({ accountStatus: 'active' });
   await db.doc(`hostingRequestRateLimits/${traveller}`).set({ windowStart: Timestamp.now(), count: 9 });
   const results = await Promise.allSettled([
-    createRequest(call(traveller, input(listingId)), db),
-    createRequest(call(traveller, input(listingId, { startDate: '2030-01-11' })), db),
+    createRequest(await call(traveller, input(listingId)), db),
+    createRequest(await call(traveller, input(listingId, { startDate: '2030-01-11' })), db),
   ]);
   assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
   assert.equal(results.filter((result) => result.status === 'rejected' && result.reason.code === 'resource-exhausted').length, 1);
@@ -201,15 +205,15 @@ test('paginates only the caller’s requests and screens public profile data', a
     });
   }
   await batch.commit();
-  const first = await listRequests(call(host, {}), 'hostUid', db);
+  const first = await listRequests(await call(host, {}), 'hostUid', db);
   assert.equal(first.items.length, 20);
   assert.ok(first.nextCursor);
   assert.equal('privateField' in first.items[0], false);
-  const second = await listRequests(call(host, { cursor: first.nextCursor }), 'hostUid', db);
+  const second = await listRequests(await call(host, { cursor: first.nextCursor }), 'hostUid', db);
   assert.equal(second.items.length, 1);
   assert.equal(second.nextCursor, null);
   await db.doc(`users/${traveller}`).update({ displayName: 'person@example.com' });
-  const detail = await getRequest(call(host, { requestId: first.items[0].requestId }), db);
+  const detail = await getRequest(await call(host, { requestId: first.items[0].requestId }), db);
   assert.equal(detail.traveller, null);
   assert.equal('privateField' in detail, false);
 });
@@ -217,23 +221,23 @@ test('paginates only the caller’s requests and screens public profile data', a
 test('orders participant request pages by stay start date and rejects foreign cursors', async () => {
   const { host, traveller, listingId } = await seed('ordered-pages');
   for (const startDate of ['2030-03-10', '2030-01-10', '2030-02-10']) {
-    await createRequest(call(traveller, input(listingId, {
+    await createRequest(await call(traveller, input(listingId, {
       startDate,
       endDate: startDate.replace(/10$/, '15'),
     })), db);
   }
-  const first = await listRequests(call(traveller, { cursor: null }), 'travellerUid', db);
+  const first = await listRequests(await call(traveller, { cursor: null }), 'travellerUid', db);
   assert.deepEqual(first.items.map((item) => item.startDate), ['2030-01-10', '2030-02-10', '2030-03-10']);
   assert.equal(first.nextCursor, null);
-  await assert.rejects(listRequests(call(host, {
+  await assert.rejects(listRequests(await call(host, {
     cursor: 'f'.repeat(64),
   }), 'hostUid', db), { code: 'invalid-argument' });
 });
 
 test('overlapping acceptances serialize, adjacent stays do not conflict, and cancellation frees the interval', async () => {
   const { host, traveller, listingId } = await seed('schedule');
-  const first = await createRequest(call(traveller, input(listingId)), db);
-  const second = await createRequest(call(traveller, input(listingId, {
+  const first = await createRequest(await call(traveller, input(listingId)), db);
+  const second = await createRequest(await call(traveller, input(listingId, {
     startDate: '2030-01-14', endDate: '2030-01-17',
   })), db);
   let queryReads = 0;
@@ -259,35 +263,35 @@ test('overlapping acceptances serialize, adjacent stays do not conflict, and can
       },
     }))),
   };
-  const outcomes = await Promise.allSettled([first, second].map(({ requestId }) =>
-    transitionRequest(call(host, { requestId, action: 'accept' }), synchronizedDb)));
+  const outcomes = await Promise.allSettled([first, second].map(async ({ requestId }) =>
+    transitionRequest(await call(host, { requestId, action: 'accept' }), synchronizedDb)));
   assert.equal(queryReads, 2);
   assert.equal(outcomes.filter((result) => result.status === 'fulfilled').length, 1);
   assert.equal(outcomes.filter((result) => result.status === 'rejected' && result.reason.code === 'failed-precondition').length, 1);
   const winner = outcomes[0].status === 'fulfilled' ? first : second;
   const loser = winner === first ? second : first;
   const saved = (await db.doc(`hostingRequests/${winner.requestId}`).get()).data();
-  const adjacent = await createRequest(call(traveller, input(listingId, {
+  const adjacent = await createRequest(await call(traveller, input(listingId, {
     startDate: saved.endDate, endDate: '2030-01-20',
   })), db);
-  await transitionRequest(call(host, { ...adjacent, action: 'accept' }), db);
-  await transitionRequest(call(traveller, { ...winner, action: 'cancel' }), db);
+  await transitionRequest(await call(host, { ...adjacent, action: 'accept' }), db);
+  await transitionRequest(await call(traveller, { ...winner, action: 'cancel' }), db);
   // The other request may overlap the adjacent stay, so cancel it before retrying.
-  await transitionRequest(call(host, { ...adjacent, action: 'cancel' }), db);
-  await transitionRequest(call(host, { ...loser, action: 'accept' }), db);
+  await transitionRequest(await call(host, { ...adjacent, action: 'cancel' }), db);
+  await transitionRequest(await call(host, { ...loser, action: 'accept' }), db);
   assert.equal((await db.doc(`hostingRequests/${loser.requestId}`).get()).data().status, 'accepted');
 });
 
 test('decisions enforce authentication, participant roles, transitions and idempotent retries', async () => {
   const { host, traveller, listingId } = await seed('decisions');
-  const { requestId } = await createRequest(call(traveller, input(listingId)), db);
-  const decision = (uid, action) => transitionRequest(call(uid, { requestId, action }), db);
+  const { requestId } = await createRequest(await call(traveller, input(listingId)), db);
+  const decision = async (uid, action) => transitionRequest(await call(uid, { requestId, action }), db);
   await assert.rejects(transitionRequest({ data: { requestId, action: 'accept' } }, db), { code: 'unauthenticated' });
   await db.doc('users/decision-outsider').set({ accountStatus: 'active' });
   await assert.rejects(decision('decision-outsider', 'accept'), { code: 'not-found' });
   await assert.rejects(decision(traveller, 'accept'), { code: 'permission-denied' });
   await assert.rejects(decision(host, 'cancel'), { code: 'permission-denied' });
-  await assert.rejects(transitionRequest(call(host, { requestId, action: 'accept', status: 'accepted' }), db), { code: 'invalid-argument' });
+  await assert.rejects(transitionRequest(await call(host, { requestId, action: 'accept', status: 'accepted' }), db), { code: 'invalid-argument' });
   await decision(host, 'decline');
   await decision(host, 'decline');
   await assert.rejects(decision(host, 'accept'), { code: 'failed-precondition' });
@@ -299,8 +303,8 @@ test('decisions enforce authentication, participant roles, transitions and idemp
 
 test('acceptance rechecks listing, capacity, consent, account status and dates', async () => {
   const { host, traveller, listingId } = await seed('recheck');
-  const { requestId } = await createRequest(call(traveller, input(listingId)), db);
-  const decide = () => transitionRequest(call(host, { requestId, action: 'accept' }), db);
+  const { requestId } = await createRequest(await call(traveller, input(listingId)), db);
+  const decide = async () => transitionRequest(await call(host, { requestId, action: 'accept' }), db);
   const listing = db.doc(`listings/${listingId}`);
   for (const status of ['paused', 'archived']) {
     await listing.update({ status });
@@ -333,24 +337,24 @@ test('acceptance rechecks listing, capacity, consent, account status and dates',
 
 test('blocks in either direction prevent new requests and pending acceptance without cancelling stays', async () => {
   const { host, traveller, listingId } = await seed('blocking');
-  await setBlock(call(traveller, { targetUid: host }), db);
-  await assert.rejects(createRequest(call(traveller, input(listingId)), db), {
+  await setBlock(await call(traveller, { targetUid: host }), db);
+  await assert.rejects(createRequest(await call(traveller, input(listingId)), db), {
     code: 'failed-precondition',
   });
-  await removeBlock(call(traveller, { targetUid: host }), db);
+  await removeBlock(await call(traveller, { targetUid: host }), db);
 
-  const pending = await createRequest(call(traveller, input(listingId)), db);
-  await setBlock(call(host, { targetUid: traveller }), db);
-  await assert.rejects(transitionRequest(call(host, {
+  const pending = await createRequest(await call(traveller, input(listingId)), db);
+  await setBlock(await call(host, { targetUid: traveller }), db);
+  await assert.rejects(transitionRequest(await call(host, {
     requestId: pending.requestId, action: 'accept',
   }), db), { code: 'failed-precondition' });
   assert.equal((await db.doc(`hostingRequests/${pending.requestId}`).get()).data().status, 'pending');
 
-  await removeBlock(call(host, { targetUid: traveller }), db);
-  await transitionRequest(call(host, { requestId: pending.requestId, action: 'accept' }), db);
-  await setBlock(call(traveller, { targetUid: host }), db);
+  await removeBlock(await call(host, { targetUid: traveller }), db);
+  await transitionRequest(await call(host, { requestId: pending.requestId, action: 'accept' }), db);
+  await setBlock(await call(traveller, { targetUid: host }), db);
   assert.equal((await db.doc(`hostingRequests/${pending.requestId}`).get()).data().status, 'accepted');
-  await transitionRequest(call(traveller, { requestId: pending.requestId, action: 'cancel' }), db);
+  await transitionRequest(await call(traveller, { requestId: pending.requestId, action: 'cancel' }), db);
   assert.equal((await db.doc(`hostingRequests/${pending.requestId}`).get()).data().status, 'cancelled');
 });
 
@@ -381,9 +385,9 @@ test('a concurrent block conflicts with hosting-request creation and wins on ret
       },
     }))),
   };
-  const creation = createRequest(call(traveller, input(listingId)), racingDb);
+  const creation = createRequest(await call(traveller, input(listingId)), racingDb);
   await pairRead;
-  await setBlock(call(host, { targetUid: traveller }), db);
+  await setBlock(await call(host, { targetUid: traveller }), db);
   releaseReads();
   await assert.rejects(creation, { code: 'failed-precondition' });
   assert.equal((await db.collection('hostingRequests').where('listingId', '==', listingId).get()).size, 0);
@@ -391,41 +395,41 @@ test('a concurrent block conflicts with hosting-request creation and wins on ret
 
 test('concurrent cancellation and acceptance result in one consistent transition', async () => {
   const { host, traveller, listingId } = await seed('cancel-race');
-  const { requestId } = await createRequest(call(traveller, input(listingId)), db);
+  const { requestId } = await createRequest(await call(traveller, input(listingId)), db);
   const results = await Promise.allSettled([
-    transitionRequest(call(host, { requestId, action: 'accept' }), db),
-    transitionRequest(call(traveller, { requestId, action: 'cancel' }), db),
+    transitionRequest(await call(host, { requestId, action: 'accept' }), db),
+    transitionRequest(await call(traveller, { requestId, action: 'cancel' }), db),
   ]);
   assert.equal(results[1].status, 'fulfilled');
   const data = (await db.doc(`hostingRequests/${requestId}`).get()).data();
   assert.equal(data.status, 'cancelled');
   assert.equal((await db.collection(`listingSchedules/${listingId}/confirmed`).get()).size, 0);
-  await transitionRequest(call(traveller, { requestId, action: 'cancel' }), db);
-  await assert.rejects(transitionRequest(call(host, { requestId, action: 'accept' }), db), { code: 'failed-precondition' });
+  await transitionRequest(await call(traveller, { requestId, action: 'cancel' }), db);
+  await assert.rejects(transitionRequest(await call(host, { requestId, action: 'accept' }), db), { code: 'failed-precondition' });
 });
 
 test('half-open overlap boundaries reject containment and allow adjacency on both sides', async () => {
   const { host, traveller, listingId } = await seed('boundaries');
-  const middle = await createRequest(call(traveller, input(listingId)), db);
-  await transitionRequest(call(host, { ...middle, action: 'accept' }), db);
+  const middle = await createRequest(await call(traveller, input(listingId)), db);
+  await transitionRequest(await call(host, { ...middle, action: 'accept' }), db);
   for (const [startDate, endDate] of [
     ['2030-01-09', '2030-01-11'], ['2030-01-14', '2030-01-16'],
     ['2030-01-09', '2030-01-16'], ['2030-01-11', '2030-01-14'],
   ]) {
-    const request = await createRequest(call(traveller, input(listingId, { startDate, endDate })), db);
-    await assert.rejects(transitionRequest(call(host, { ...request, action: 'accept' }), db), { code: 'failed-precondition' });
+    const request = await createRequest(await call(traveller, input(listingId, { startDate, endDate })), db);
+    await assert.rejects(transitionRequest(await call(host, { ...request, action: 'accept' }), db), { code: 'failed-precondition' });
   }
   for (const [startDate, endDate] of [['2030-01-08', '2030-01-10'], ['2030-01-15', '2030-01-18']]) {
-    const request = await createRequest(call(traveller, input(listingId, { startDate, endDate })), db);
-    await transitionRequest(call(host, { ...request, action: 'accept' }), db);
+    const request = await createRequest(await call(traveller, input(listingId, { startDate, endDate })), db);
+    await transitionRequest(await call(host, { ...request, action: 'accept' }), db);
   }
 });
 
 test('concurrent duplicate acceptance is idempotent and produces one audit event', async () => {
   const { host, traveller, listingId } = await seed('accept-retry');
-  const { requestId } = await createRequest(call(traveller, input(listingId)), db);
-  const results = await Promise.all(Array.from({ length: 4 }, () =>
-    transitionRequest(call(host, { requestId, action: 'accept' }), db)));
+  const { requestId } = await createRequest(await call(traveller, input(listingId)), db);
+  const results = await Promise.all(Array.from({ length: 4 }, async () =>
+    transitionRequest(await call(host, { requestId, action: 'accept' }), db)));
   assert.ok(results.every((result) => result.status === 'accepted'));
   assert.equal((await db.collection(`hostingRequests/${requestId}/events`).get()).size, 1);
   assert.equal((await db.collection(`listingSchedules/${listingId}/confirmed`).get()).size, 1);
@@ -433,27 +437,27 @@ test('concurrent duplicate acceptance is idempotent and produces one audit event
 
 test('schedule inconsistencies fail closed without modifying request state', async () => {
   const { host, traveller, listingId } = await seed('schedule-corruption');
-  const { requestId } = await createRequest(call(traveller, input(listingId)), db);
+  const { requestId } = await createRequest(await call(traveller, input(listingId)), db);
   const entry = db.doc(`listingSchedules/${listingId}/confirmed/bad`);
   await entry.set({ startDate: 'invalid', endDate: '2030-01-11' });
-  await assert.rejects(transitionRequest(call(host, { requestId, action: 'accept' }), db), { code: 'failed-precondition' });
+  await assert.rejects(transitionRequest(await call(host, { requestId, action: 'accept' }), db), { code: 'failed-precondition' });
   await entry.delete();
   await db.doc(`listingSchedules/${listingId}/confirmed/stale-valid`).set({
     startDate: '2030-01-11', endDate: '2030-01-12',
   });
-  await assert.rejects(transitionRequest(call(host, { requestId, action: 'accept' }), db), { code: 'failed-precondition' });
+  await assert.rejects(transitionRequest(await call(host, { requestId, action: 'accept' }), db), { code: 'failed-precondition' });
   await db.doc(`listingSchedules/${listingId}/confirmed/stale-valid`).delete();
-  await transitionRequest(call(host, { requestId, action: 'accept' }), db);
+  await transitionRequest(await call(host, { requestId, action: 'accept' }), db);
   await db.doc(`listingSchedules/${listingId}/confirmed/${requestId}`).delete();
-  await assert.rejects(transitionRequest(call(host, { requestId, action: 'accept' }), db), { code: 'failed-precondition' });
-  await assert.rejects(transitionRequest(call(traveller, { requestId, action: 'cancel' }), db), { code: 'failed-precondition' });
+  await assert.rejects(transitionRequest(await call(host, { requestId, action: 'accept' }), db), { code: 'failed-precondition' });
+  await assert.rejects(transitionRequest(await call(traveller, { requestId, action: 'cancel' }), db), { code: 'failed-precondition' });
   assert.equal((await db.doc(`hostingRequests/${requestId}`).get()).data().status, 'accepted');
 });
 
 test('acceptance races with eligibility changes cannot commit after an ineligible change', async () => {
   for (const change of ['paused', 'archived', 'withdrawn', 'host-suspended', 'traveller-suspended', 'capacity']) {
     const { host, traveller, listingId } = await seed(`eligibility-race-${change}`);
-    const { requestId } = await createRequest(call(traveller, input(listingId)), db);
+    const { requestId } = await createRequest(await call(traveller, input(listingId)), db);
     const listing = db.doc(`listings/${listingId}`);
     const changes = {
       paused: () => listing.update({ status: 'paused' }),
@@ -461,10 +465,10 @@ test('acceptance races with eligibility changes cannot commit after an ineligibl
       withdrawn: () => db.doc(`hostPrivate/${host}`).update({ consentState: 'withdrawn' }),
       'host-suspended': () => db.doc(`users/${host}`).update({ accountStatus: 'suspended' }),
       'traveller-suspended': () => db.doc(`users/${traveller}`).update({ accountStatus: 'suspended' }),
-      capacity: () => listing.update({ guestCapacity: 1 }),
+      capacity: async () => listing.update({ guestCapacity: 1 }),
     };
     const [decision, mutation] = await Promise.allSettled([
-      transitionRequest(call(host, { requestId, action: 'accept' }), db),
+      transitionRequest(await call(host, { requestId, action: 'accept' }), db),
       changes[change](),
     ]);
     assert.equal(mutation.status, 'fulfilled');
@@ -481,13 +485,13 @@ test('acceptance races with eligibility changes cannot commit after an ineligibl
 
 test('acceptance racing with the actual consent withdrawal workflow remains serialized', async () => {
   const { host, traveller, listingId } = await seed('withdrawal-race');
-  const { requestId } = await createRequest(call(traveller, input(listingId)), db);
-  const withdrawal = recordParticipationEvent({
-    auth: { uid: host, token: { email_verified: true } },
-    data: { idempotencyKey: 'request-withdrawal-race-01', expectedEventId: 'a'.repeat(64) },
-  }, 'withdrawn');
+  const { requestId } = await createRequest(await call(traveller, input(listingId)), db);
+  const withdrawal = recordParticipationEvent(
+    await call(host, { idempotencyKey: 'request-withdrawal-race-01', expectedEventId: 'a'.repeat(64) }),
+    'withdrawn',
+  );
   const results = await Promise.allSettled([
-    transitionRequest(call(host, { requestId, action: 'accept' }), db),
+    transitionRequest(await call(host, { requestId, action: 'accept' }), db),
     withdrawal,
   ]);
   assert.equal(results[1].status, 'fulfilled');
@@ -505,28 +509,28 @@ test('acceptance racing with the actual consent withdrawal workflow remains seri
 
 test('calendar dates remain date-only across leap and daylight-saving boundaries', async () => {
   const { host, traveller, listingId } = await seed('date-boundaries');
-  const leapStay = await createRequest(call(traveller, input(listingId, {
+  const leapStay = await createRequest(await call(traveller, input(listingId, {
     startDate: '2032-02-28', endDate: '2032-03-01',
   })), db);
-  await transitionRequest(call(host, { ...leapStay, action: 'accept' }), db);
-  const adjacent = await createRequest(call(traveller, input(listingId, {
+  await transitionRequest(await call(host, { ...leapStay, action: 'accept' }), db);
+  const adjacent = await createRequest(await call(traveller, input(listingId, {
     startDate: '2032-03-01', endDate: '2032-03-02',
   })), db);
-  await transitionRequest(call(host, { ...adjacent, action: 'accept' }), db);
+  await transitionRequest(await call(host, { ...adjacent, action: 'accept' }), db);
 
-  const daylightSavingStay = await createRequest(call(traveller, input(listingId, {
+  const daylightSavingStay = await createRequest(await call(traveller, input(listingId, {
     startDate: '2030-11-02', endDate: '2030-11-03',
   })), db);
-  await transitionRequest(call(host, { ...daylightSavingStay, action: 'accept' }), db);
-  const daylightSavingAdjacent = await createRequest(call(traveller, input(listingId, {
+  await transitionRequest(await call(host, { ...daylightSavingStay, action: 'accept' }), db);
+  const daylightSavingAdjacent = await createRequest(await call(traveller, input(listingId, {
     startDate: '2030-11-03', endDate: '2030-11-04',
   })), db);
-  await transitionRequest(call(host, { ...daylightSavingAdjacent, action: 'accept' }), db);
+  await transitionRequest(await call(host, { ...daylightSavingAdjacent, action: 'accept' }), db);
 
-  await assert.rejects(createRequest(call(traveller, input(listingId, {
+  await assert.rejects(createRequest(await call(traveller, input(listingId, {
     startDate: '2031-02-29', endDate: '2031-03-01',
   })), db), { code: 'invalid-argument' });
-  await assert.rejects(createRequest(call(traveller, input(listingId, {
+  await assert.rejects(createRequest(await call(traveller, input(listingId, {
     startDate: '2030-01-15', endDate: '2030-01-14',
   })), db), { code: 'invalid-argument' });
 });

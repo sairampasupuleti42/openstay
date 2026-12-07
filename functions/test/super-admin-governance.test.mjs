@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { ensureTestSession } from './helpers/session-fixture.mjs';
 import { randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { deleteApp, initializeApp } from 'firebase-admin/app';
@@ -32,13 +33,16 @@ after(async () => deleteApp(app));
 
 const uid = (label) => `${label}-${runId}`;
 const nowSeconds = () => Math.floor(Date.now() / 1000);
-const call = (userId, data = {}, token = {}) => ({
+const call = async (userId, data = {}, token = {}) => {
+  const sid = userId ? await ensureTestSession(db, userId) : undefined;
+  return {
   auth: {
     uid: userId,
-    token: { email_verified: true, auth_time: nowSeconds(), ...token },
+    token: { email_verified: true, ...(sid ? { sid } : {}), auth_time: nowSeconds(), ...token },
   },
   data,
-});
+};
+};
 const approval = {
   operatorPrincipal: 'bootstrap-operator@example.org',
   approverPrincipal: 'security-approver@example.org',
@@ -134,7 +138,7 @@ test('signed client email and role claims cannot create Super Admin authority', 
     status: 'active',
   });
 
-  assert.deepEqual(await getStaffAccess(call(forgedUid, {}, {
+  assert.deepEqual(await getStaffAccess(await call(forgedUid, {}, {
     email: SUPER_ADMIN_EMAIL,
     role: 'SUPER_ADMIN',
   }), db), {
@@ -148,7 +152,7 @@ test('signed client email and role claims cannot create Super Admin authority', 
     assertStaffPermission(transaction, db, forgedUid, 'platform.manage')), {
     code: 'permission-denied',
   });
-  await assert.rejects(getStaffAccess(call(forgedUid, {}, {
+  await assert.rejects(getStaffAccess(await call(forgedUid, {}, {
     email: SUPER_ADMIN_EMAIL,
     role: 'SUPER_ADMIN',
     email_verified: false,
@@ -170,19 +174,19 @@ test('ordinary staff cannot grant, revoke, or replace the Super Admin designatio
     db.doc(`users/${targetUid}`).set({ uid: targetUid, accountStatus: 'active' }),
   ]);
 
-  await assert.rejects(changeStaffRole(call(supportUid, {
+  await assert.rejects(changeStaffRole(await call(supportUid, {
     targetUid: superAdminUid,
     role: null,
     reason: 'Attempt to revoke the designated Super Admin.',
     idempotencyKey: `revoke-designated-${runId}`,
   }), db), { code: 'permission-denied' });
-  await assert.rejects(changeStaffRole(call(superAdminUid, {
+  await assert.rejects(changeStaffRole(await call(superAdminUid, {
     targetUid,
     role: 'SUPER_ADMIN',
     reason: 'Attempt to appoint a replacement administrator.',
     idempotencyKey: `replace-designated-${runId}`,
   }), db), { code: 'failed-precondition' });
-  await assert.rejects(changeStaffRole(call(superAdminUid, {
+  await assert.rejects(changeStaffRole(await call(superAdminUid, {
     targetUid: superAdminUid,
     role: null,
     reason: 'Attempt to revoke the bound account role.',
@@ -208,14 +212,14 @@ test('ordinary restrictions still block global authority and lifecycle deletion 
     assertStaffPermission(transaction, db, superAdminUid, 'platform.manage')), {
     code: 'failed-precondition',
   });
-  assert.equal((await getStaffAccess(call(superAdminUid), db)).role, null);
-  await assert.rejects(deactivateAccount(call(superAdminUid), db), {
+  assert.equal((await getStaffAccess(await call(superAdminUid), db)).role, null);
+  await assert.rejects(deactivateAccount(await call(superAdminUid), db), {
     code: 'failed-precondition',
   });
-  await assert.rejects(requestAccountDeletion(call(superAdminUid, {
+  await assert.rejects(requestAccountDeletion(await call(superAdminUid, {
     confirmation: 'DELETE',
   }), db), { code: 'failed-precondition' });
-  const lifecycle = await readLifecycle(call(superAdminUid), db);
+  const lifecycle = await readLifecycle(await call(superAdminUid), db);
   assert.equal(lifecycle.canDeactivate, false);
   assert.equal(lifecycle.canRequestDeletion, false);
 
@@ -230,7 +234,7 @@ test('ordinary restrictions still block global authority and lifecycle deletion 
     deletionScheduledAt: Timestamp.fromMillis(Date.now() - 1000),
     deletionRequestId,
   });
-  await assert.rejects(cancelAccountDeletion(call(superAdminUid, {
+  await assert.rejects(cancelAccountDeletion(await call(superAdminUid, {
     requestId: deletionRequestId,
   }), db), { code: 'failed-precondition' });
   assert.equal(await processAccountDeletion(db, superAdminUid), 'skipped');

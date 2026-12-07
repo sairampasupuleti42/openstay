@@ -9,6 +9,7 @@ import {
   onCall,
 } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { assertValidSession } from '../auth/sessions.js';
 import { getTargetFirestore } from '../firestore-db.js';
 import {
   HOST_PARTICIPATION_TERMS_DIGEST,
@@ -109,11 +110,7 @@ export async function transitionListing(
   action: ListingLifecycleAction,
   db: FirebaseFirestore.Firestore = getTargetFirestore(),
 ): Promise<{ listingId: string; status: ListingLifecycleStatus }> {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError('unauthenticated', 'Sign in to manage this listing.');
-  if (request.auth?.token.email_verified !== true) {
-    throw new HttpsError('failed-precondition', 'Verify your email before managing listings.');
-  }
+  const { uid } = await assertValidSession(request, db);
 
   const input = validateRequestData(request.data, action);
   const userRef = db.doc(`users/${uid}`);

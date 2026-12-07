@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { after, test } from 'node:test';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { ensureTestSession } from './helpers/session-fixture.mjs';
 import {
   getPublicListingDetails,
   assertPublicTextAllowed,
@@ -32,9 +33,10 @@ function request(data) {
   return { data };
 }
 
-function lifecycleRequest(uid, listingId, idempotencyKey) {
+async function lifecycleRequest(uid, listingId, idempotencyKey) {
+  const sid = uid ? await ensureTestSession(db, uid) : undefined;
   return {
-    auth: { uid, token: { email_verified: true } },
+    auth: { uid, token: { email_verified: true, ...(sid ? { sid } : {}) } },
     data: { listingId, idempotencyKey, publicContentReviewed: true },
   };
 }
@@ -350,7 +352,7 @@ test('trusted lifecycle transitions control public discovery visibility', async 
 
   assert.equal((await searchPublicListings(request({ filters }), db)).items.length, 0);
   await transitionListing(
-    lifecycleRequest(uid, listingId, 'public-lifecycle-publish-01'),
+    await lifecycleRequest(uid, listingId, 'public-lifecycle-publish-01'),
     'publish',
     db,
   );
@@ -360,7 +362,7 @@ test('trusted lifecycle transitions control public discovery visibility', async 
   );
 
   await transitionListing(
-    lifecycleRequest(uid, listingId, 'public-lifecycle-pause-001'),
+    await lifecycleRequest(uid, listingId, 'public-lifecycle-pause-001'),
     'pause',
     db,
   );
@@ -368,13 +370,13 @@ test('trusted lifecycle transitions control public discovery visibility', async 
   assert.equal(await loadPublicListingDetails(request({ listingId }), db), null);
 
   await transitionListing(
-    lifecycleRequest(uid, listingId, 'public-lifecycle-resume-01'),
+    await lifecycleRequest(uid, listingId, 'public-lifecycle-resume-01'),
     'resume',
     db,
   );
   assert.equal((await searchPublicListings(request({ filters }), db)).items.length, 1);
   await transitionListing(
-    lifecycleRequest(uid, listingId, 'public-lifecycle-archive-01'),
+    await lifecycleRequest(uid, listingId, 'public-lifecycle-archive-01'),
     'archive',
     db,
   );
@@ -435,7 +437,7 @@ test('screens each listing text field during publish, resume, and legacy public 
       const listingId = `${baseId}-${status}`;
       await seedListing(uid, listingId, { ...overrides, status });
       await assert.rejects(
-        transitionListing(lifecycleRequest(uid, listingId, `${baseId}-${action}-request`), action, db),
+        transitionListing(await lifecycleRequest(uid, listingId, `${baseId}-${action}-request`), action, db),
         { code: 'invalid-argument' },
       );
       assert.equal((await db.doc(`listings/${listingId}`).get()).data().status, status);
@@ -469,7 +471,7 @@ test('Indian numbered-road addresses and native-digit phones fail lifecycle and 
     await seedListing(uid, draftId, { status: 'draft', publishedAt: null, description });
     await assert.rejects(
       transitionListing(
-        lifecycleRequest(uid, draftId, `native-private-publish-${index}-request`),
+        await lifecycleRequest(uid, draftId, `native-private-publish-${index}-request`),
         'publish',
         db,
       ),
@@ -503,7 +505,7 @@ test('date ranges remain publishable and visible without exposing areaDescriptio
     areaDescription: 'Near the waterfront',
   });
   await transitionListing(
-    lifecycleRequest(uid, listingId, 'screening-dates-publish-request'),
+    await lifecycleRequest(uid, listingId, 'screening-dates-publish-request'),
     'publish',
     db,
   );

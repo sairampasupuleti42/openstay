@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { assertValidSession } from '../auth/sessions.js';
 import { getTargetFirestore } from '../firestore-db.js';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { error as logError } from 'firebase-functions/logger';
@@ -35,13 +36,8 @@ export const expireStayCompletionWindows = onSchedule(
   async () => expireCompletionWindows(getTargetFirestore()),
 );
 
-function caller(request: CallableRequest<unknown>): string {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError('unauthenticated', 'Sign in to confirm your stay.');
-  if (request.auth?.token.email_verified !== true) {
-    throw new HttpsError('failed-precondition', 'Verify your email before confirming your stay.');
-  }
-  return uid;
+async function caller(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore): Promise<string> {
+  return (await assertValidSession(request, db)).uid;
 }
 
 function inputObject(data: unknown, fields: string[]): Record<string, unknown> {
@@ -253,7 +249,7 @@ export async function initiateCompletion(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const requestId = requestIdFrom(inputObject(request.data, ['requestId']));
   const requestRef = db.doc(`hostingRequests/${requestId}`);
   return db.runTransaction(async (tx) => {
@@ -340,7 +336,7 @@ export async function confirmCompletion(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const requestId = requestIdFrom(inputObject(request.data, ['requestId']));
   const requestRef = db.doc(`hostingRequests/${requestId}`);
   const result = await db.runTransaction(async (tx) => {
@@ -472,7 +468,7 @@ export async function disputeCompletion(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const requestId = requestIdFrom(inputObject(request.data, ['requestId']));
   const requestRef = db.doc(`hostingRequests/${requestId}`);
   return db.runTransaction(async (tx) => {
@@ -545,7 +541,7 @@ export async function submitReview(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['requestId', 'rating', 'text']);
   const requestId = requestIdFrom(input);
   const rating = input['rating'];

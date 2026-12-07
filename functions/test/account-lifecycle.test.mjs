@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { ensureTestSession } from './helpers/session-fixture.mjs';
 import { randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
@@ -26,10 +27,13 @@ after(async () => deleteApp(app));
 
 const uid = (label) => `${label}-${runId}`;
 const nowSeconds = () => Math.floor(Date.now() / 1000);
-const call = (userId, data, authTime = nowSeconds()) => ({
-  auth: { uid: userId, token: { email_verified: true, auth_time: authTime } },
-  data,
-});
+const call = async (userId, data, authTime = nowSeconds()) => {
+  const sid = userId ? await ensureTestSession(db, userId) : undefined;
+  return {
+    auth: { uid: userId, token: { email_verified: true, auth_time: authTime, ...(sid ? { sid } : {}) } },
+    data,
+  };
+};
 
 async function seedMember(userId, accountStatus = 'active') {
   const now = Timestamp.now();
@@ -63,27 +67,27 @@ test('deactivation waits for open obligations, is idempotent, and is reversible'
   const requestRef = db.doc(`hostingRequests/${uid('request')}`);
   await requestRef.set({ hostUid: other, travellerUid: member, status: 'pending' });
 
-  let lifecycle = await readLifecycle(call(member, null), db);
+  let lifecycle = await readLifecycle(await call(member, null), db);
   assert.equal(lifecycle.canDeactivate, false);
   assert.deepEqual(lifecycle.blockers, [{ code: 'pending_requests', count: 1 }]);
-  await rejects(deactivateAccount(call(member, {}), db), 'failed-precondition');
+  await rejects(deactivateAccount(await call(member, {}), db), 'failed-precondition');
   assert.equal((await db.doc(`users/${member}`).get()).data().accountStatus, 'active');
 
   await requestRef.update({ status: 'accepted', completionStatus: 'not_started' });
-  lifecycle = await readLifecycle(call(member, {}), db);
+  lifecycle = await readLifecycle(await call(member, {}), db);
   assert.deepEqual(lifecycle.blockers, [{ code: 'open_stays', count: 1 }]);
 
   await requestRef.update({ completionStatus: 'completed' });
-  assert.deepEqual(await deactivateAccount(call(member, {}), db), { status: 'deactivated' });
-  assert.deepEqual(await deactivateAccount(call(member, {}), db), { status: 'deactivated' });
+  assert.deepEqual(await deactivateAccount(await call(member, {}), db), { status: 'deactivated' });
+  assert.deepEqual(await deactivateAccount(await call(member, {}), db), { status: 'deactivated' });
   assert.deepEqual(await auditActions(member), ['account_deactivated']);
   assert.equal((await requestRef.get()).data().status, 'accepted');
-  await rejects(requestAccountDeletion(call(member, { confirmation: 'nope' }), db), 'invalid-argument');
+  await rejects(requestAccountDeletion(await call(member, { confirmation: 'nope' }), db), 'invalid-argument');
 
-  assert.deepEqual(await reactivateAccount(call(member, {}), db), { status: 'active' });
-  assert.deepEqual(await reactivateAccount(call(member, {}), db), { status: 'active' });
+  assert.deepEqual(await reactivateAccount(await call(member, {}), db), { status: 'active' });
+  assert.deepEqual(await reactivateAccount(await call(member, {}), db), { status: 'active' });
   assert.deepEqual(await auditActions(member), ['account_deactivated', 'account_reactivated']);
-  await rejects(deactivateAccount(call(member, { extra: true }), db), 'invalid-argument');
+  await rejects(deactivateAccount(await call(member, { extra: true }), db), 'invalid-argument');
 });
 
 test('deletion needs recent sign-in and defers to restrictions and appeals', async () => {
@@ -91,7 +95,7 @@ test('deletion needs recent sign-in and defers to restrictions and appeals', asy
   await seedMember(member);
   const stale = nowSeconds() - 3600;
   await rejects(
-    requestAccountDeletion(call(member, { confirmation: 'DELETE' }, stale), db),
+    requestAccountDeletion(await call(member, { confirmation: 'DELETE' }, stale), db),
     'failed-precondition',
   );
   assert.throws(() => assertRecentSignIn(undefined), (error) => error.code === 'failed-precondition');
@@ -101,7 +105,7 @@ test('deletion needs recent sign-in and defers to restrictions and appeals', asy
     uid: member,
     activeScopes: { MESSAGING: { expiresAt: null } },
   });
-  let lifecycle = await readLifecycle(call(member, {}), db);
+  let lifecycle = await readLifecycle(await call(member, {}), db);
   assert.equal(lifecycle.canRequestDeletion, false);
   assert.equal(lifecycle.canDeactivate, true);
   assert.deepEqual(lifecycle.blockers, [{ code: 'active_restriction', count: null }]);
@@ -109,11 +113,11 @@ test('deletion needs recent sign-in and defers to restrictions and appeals', asy
 
   const appealRef = db.doc(`appeals/${uid('appeal')}`);
   await appealRef.set({ targetUid: member, status: 'under_review' });
-  await rejects(requestAccountDeletion(call(member, { confirmation: 'DELETE' }), db), 'failed-precondition');
-  lifecycle = await readLifecycle(call(member, {}), db);
+  await rejects(requestAccountDeletion(await call(member, { confirmation: 'DELETE' }), db), 'failed-precondition');
+  lifecycle = await readLifecycle(await call(member, {}), db);
   assert.deepEqual(lifecycle.blockers, [{ code: 'open_appeal', count: null }]);
   await appealRef.update({ status: 'decided' });
-  assert.equal((await readLifecycle(call(member, {}), db)).canRequestDeletion, true);
+  assert.equal((await readLifecycle(await call(member, {}), db)).canRequestDeletion, true);
   assert.equal((await db.doc(`users/${member}`).get()).data().accountStatus, 'active');
 });
 
@@ -155,15 +159,15 @@ test('deletion erases personal data, keeps shared history, and resumes safely', 
   ]);
 
   assert.deepEqual(
-    await requestAccountDeletion(call(member, { confirmation: 'DELETE' }), db),
+    await requestAccountDeletion(await call(member, { confirmation: 'DELETE' }), db),
     { status: 'deletion_pending' },
   );
   assert.deepEqual(
-    await requestAccountDeletion(call(member, { confirmation: 'DELETE' }, nowSeconds() - 9999), db),
+    await requestAccountDeletion(await call(member, { confirmation: 'DELETE' }, nowSeconds() - 9999), db),
     { status: 'deletion_pending' },
   );
-  await rejects(deactivateAccount(call(member, {}), db), 'failed-precondition');
-  await rejects(reactivateAccount(call(member, {}), db), 'failed-precondition');
+  await rejects(deactivateAccount(await call(member, {}), db), 'failed-precondition');
+  await rejects(reactivateAccount(await call(member, {}), db), 'failed-precondition');
 
   const lifecycleBefore = (await db.doc(`accountLifecycle/${member}`).get()).data();
   assert.equal(lifecycleBefore.deletionScheduledAt.toMillis() - lifecycleBefore.deletionRequestedAt.toMillis(), 30 * 24 * 60 * 60 * 1000);
@@ -221,33 +225,33 @@ test('cancellation requires recent verified ownership, restores active state and
   const other = uid('cancel-other');
   await seedMember(member, 'deactivated');
   await seedMember(other);
-  await requestAccountDeletion(call(member, { confirmation: 'DELETE' }), db);
-  const pending = await readLifecycle(call(member, {}), db);
+  await requestAccountDeletion(await call(member, { confirmation: 'DELETE' }), db);
+  const pending = await readLifecycle(await call(member, {}), db);
   assert.equal(pending.deletion.canCancel, true);
   assert.equal(Date.parse(pending.deletion.scheduledAt) - Date.parse(pending.deletion.requestedAt), 30 * 86400_000);
   const requestId = pending.deletion.requestId;
-  await rejects(cancelAccountDeletion(call(member, { requestId }, nowSeconds() - 3600), db), 'failed-precondition');
+  await rejects(cancelAccountDeletion(await call(member, { requestId }, nowSeconds() - 3600), db), 'failed-precondition');
   await rejects(cancelAccountDeletion({ auth: undefined, data: { requestId } }, db), 'unauthenticated');
   await rejects(cancelAccountDeletion({ auth: { uid: member, token: { email_verified: false } }, data: { requestId } }, db), 'failed-precondition');
-  await rejects(cancelAccountDeletion(call(other, { requestId }), db), 'failed-precondition');
+  await rejects(cancelAccountDeletion(await call(other, { requestId }), db), 'failed-precondition');
   await db.doc(`accountLifecycle/${member}`).update({ processingStartedAt: Timestamp.now() });
-  await rejects(cancelAccountDeletion(call(member, { requestId }), db), 'failed-precondition');
+  await rejects(cancelAccountDeletion(await call(member, { requestId }), db), 'failed-precondition');
   await db.doc(`accountLifecycle/${member}`).update({ processingStartedAt: null });
   const [cancelled, worker] = await Promise.all([
-    cancelAccountDeletion(call(member, { requestId }), db),
+    cancelAccountDeletion(await call(member, { requestId }), db),
     processAccountDeletion(db, member),
   ]);
   assert.deepEqual(cancelled, { status: 'active' });
   assert.equal(worker, 'skipped');
-  assert.deepEqual(await cancelAccountDeletion(call(member, { requestId }), db), { status: 'active' });
+  assert.deepEqual(await cancelAccountDeletion(await call(member, { requestId }), db), { status: 'active' });
   const lifecycle = (await db.doc(`accountLifecycle/${member}`).get()).data();
   for (const field of ['deletionRequestedAt', 'deletionScheduledAt', 'deletionRequestId', 'leaseExpiresAt']) {
     assert.equal(field in lifecycle, false);
   }
   assert.equal((await db.doc(`users/${member}`).get()).data().accountStatus, 'active');
   assert.deepEqual(await auditActions(member), ['account_deletion_cancelled', 'account_deletion_requested']);
-  await requestAccountDeletion(call(member, { confirmation: 'DELETE' }), db);
-  await rejects(cancelAccountDeletion(call(member, { requestId }), db), 'failed-precondition');
+  await requestAccountDeletion(await call(member, { confirmation: 'DELETE' }), db);
+  await rejects(cancelAccountDeletion(await call(member, { requestId }), db), 'failed-precondition');
 });
 
 test('expired and unscheduled requests cannot be cancelled; the sweeper processes only due requests', async () => {
@@ -256,14 +260,14 @@ test('expired and unscheduled requests cannot be cancelled; the sweeper processe
   const legacy = uid('unscheduled-member');
   for (const member of [due, future, legacy]) {
     await seedMember(member);
-    await requestAccountDeletion(call(member, { confirmation: 'DELETE' }), db);
+    await requestAccountDeletion(await call(member, { confirmation: 'DELETE' }), db);
   }
-  const dueRequest = (await readLifecycle(call(due, {}), db)).deletion.requestId;
-  const legacyRequest = (await readLifecycle(call(legacy, {}), db)).deletion.requestId;
+  const dueRequest = (await readLifecycle(await call(due, {}), db)).deletion.requestId;
+  const legacyRequest = (await readLifecycle(await call(legacy, {}), db)).deletion.requestId;
   await db.doc(`accountLifecycle/${due}`).update({ deletionScheduledAt: Timestamp.fromMillis(Date.now() - 1000) });
   await db.doc(`accountLifecycle/${legacy}`).update({ deletionScheduledAt: null });
-  await rejects(cancelAccountDeletion(call(due, { requestId: dueRequest }), db), 'failed-precondition');
-  await rejects(cancelAccountDeletion(call(legacy, { requestId: legacyRequest }), db), 'failed-precondition');
+  await rejects(cancelAccountDeletion(await call(due, { requestId: dueRequest }), db), 'failed-precondition');
+  await rejects(cancelAccountDeletion(await call(legacy, { requestId: legacyRequest }), db), 'failed-precondition');
   assert.equal(await processAccountDeletion(db, legacy), 'skipped');
   await processDueAccountDeletions(db);
   assert.equal((await db.doc(`users/${due}`).get()).data().accountStatus, 'deleted');

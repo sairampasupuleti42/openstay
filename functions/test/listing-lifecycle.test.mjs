@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { ensureTestSession } from './helpers/session-fixture.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { after, test } from 'node:test';
@@ -35,9 +36,10 @@ after(async () => {
   await deleteApp(app);
 });
 
-function request(uid, data, emailVerified = true) {
+async function request(uid, data, emailVerified = true) {
+  const sid = uid ? await ensureTestSession(db, uid) : undefined;
   return {
-    auth: { uid, token: { email_verified: emailVerified } },
+    auth: { uid, token: { email_verified: emailVerified , ...(sid ? { sid } : {})} },
     data,
   };
 }
@@ -95,8 +97,8 @@ async function seedListing(uid, listingId, overrides = {}) {
   await db.doc(`listings/${listingId}`).set(listing(uid, listingId, overrides));
 }
 
-function actionRequest(uid, listingId, idempotencyKey) {
-  return request(uid, { listingId, idempotencyKey, publicContentReviewed: true });
+async function actionRequest(uid, listingId, idempotencyKey) {
+  return await request(uid, { listingId, idempotencyKey, publicContentReviewed: true });
 }
 
 test('executes all allowed transitions and makes matching retries idempotent', async () => {
@@ -106,7 +108,7 @@ test('executes all allowed transitions and makes matching retries idempotent', a
   await seedListing(uid, listingId);
 
   const published = await transitionListing(
-    actionRequest(uid, listingId, 'publish-valid-request-01'),
+    await actionRequest(uid, listingId, 'publish-valid-request-01'),
     'publish',
     db,
   );
@@ -115,17 +117,17 @@ test('executes all allowed transitions and makes matching retries idempotent', a
   assert.ok(firstPublishedAt instanceof Timestamp);
 
   assert.deepEqual(
-    await transitionListing(actionRequest(uid, listingId, 'publish-valid-request-01'), 'publish', db),
+    await transitionListing(await actionRequest(uid, listingId, 'publish-valid-request-01'), 'publish', db),
     published,
   );
   assert.equal((await db.doc(`listings/${listingId}`).get()).data().status, 'published');
   await assert.rejects(
-    transitionListing(actionRequest(uid, listingId, 'pause-valid-request-001'), 'publish', db),
+    transitionListing(await actionRequest(uid, listingId, 'pause-valid-request-001'), 'publish', db),
     { code: 'failed-precondition', details: { reason: 'invalid-transition' } },
   );
 
   const paused = await transitionListing(
-    actionRequest(uid, listingId, 'pause-valid-request-001'),
+    await actionRequest(uid, listingId, 'pause-valid-request-001'),
     'pause',
     db,
   );
@@ -133,7 +135,7 @@ test('executes all allowed transitions and makes matching retries idempotent', a
   assert.ok((await db.doc(`listings/${listingId}`).get()).data().pausedAt instanceof Timestamp);
 
   const resumed = await transitionListing(
-    actionRequest(uid, listingId, 'resume-valid-request-01'),
+    await actionRequest(uid, listingId, 'resume-valid-request-01'),
     'resume',
     db,
   );
@@ -143,7 +145,7 @@ test('executes all allowed transitions and makes matching retries idempotent', a
   assert.ok(resumedListing.pausedAt instanceof Timestamp);
 
   const archived = await transitionListing(
-    actionRequest(uid, listingId, 'archive-valid-request-01'),
+    await actionRequest(uid, listingId, 'archive-valid-request-01'),
     'archive',
     db,
   );
@@ -161,7 +163,7 @@ test('executes all allowed transitions and makes matching retries idempotent', a
     await seedListing(archiveUid, archiveId, { status: sourceStatus, ...timestampFields });
     assert.deepEqual(
       await transitionListing(
-        actionRequest(archiveUid, archiveId, `archive-${sourceStatus}-request-001`),
+        await actionRequest(archiveUid, archiveId, `archive-${sourceStatus}-request-001`),
         'archive',
         db,
       ),
@@ -177,7 +179,7 @@ test('rejects publishing a listing with a residential address in area descriptio
   await seedListing(uid, listingId, { areaDescription: '10 rue de Rivoli, Paris' });
 
   await assert.rejects(
-    transitionListing(actionRequest(uid, listingId, 'publish-address-area-01'), 'publish', db),
+    transitionListing(await actionRequest(uid, listingId, 'publish-address-area-01'), 'publish', db),
     { code: 'invalid-argument' },
   );
   assert.equal((await db.doc(`listings/${listingId}`).get()).data().status, 'draft');
@@ -211,7 +213,7 @@ test('rejects every invalid lifecycle transition and repeated action with a new 
     await seedListing(uid, listingId, { status, ...timestampFields });
     await assert.rejects(
       transitionListing(
-        actionRequest(uid, listingId, `invalid-${status}-${action}-key-001`),
+        await actionRequest(uid, listingId, `invalid-${status}-${action}-key-001`),
         action,
         db,
       ),
@@ -235,7 +237,7 @@ test('rejects publication and resumption when listing text contains private deta
     await seedListing(uid, listingId, { [field]: value });
     await assert.rejects(
       transitionListing(
-        actionRequest(uid, listingId, `private-copy-${slug}-request-001`),
+        await actionRequest(uid, listingId, `private-copy-${slug}-request-001`),
         'publish',
         db,
       ),
@@ -252,7 +254,7 @@ test('rejects publication and resumption when listing text contains private deta
     description: 'Contact host@example.com to enjoy this comfortable and welcoming place.',
   });
   await assert.rejects(
-    transitionListing(actionRequest(uid, listingId, 'private-copy-resume-request-001'), 'resume', db),
+    transitionListing(await actionRequest(uid, listingId, 'private-copy-resume-request-001'), 'resume', db),
     { code: 'invalid-argument' },
   );
   assert.equal((await db.doc(`listings/${listingId}`).get()).data().status, 'paused');
@@ -270,14 +272,14 @@ test('validates authentication, strict input, ownership, account and consent pre
   );
   await assert.rejects(
     transitionListing(
-      request(uid, { listingId, idempotencyKey: 'valid-request-key-001' }, false),
+      await request(uid, { listingId, idempotencyKey: 'valid-request-key-001' }, false),
       'publish',
       db,
     ),
     { code: 'failed-precondition' },
   );
   await assert.rejects(
-    transitionListing(request(uid, {
+    transitionListing(await request(uid, {
       listingId,
       idempotencyKey: 'short',
     }), 'publish', db),
@@ -288,7 +290,7 @@ test('validates authentication, strict input, ownership, account and consent pre
     ['resume', 'resume-without-review-0001'],
   ]) {
     await assert.rejects(
-      transitionListing(request(uid, {
+      transitionListing(await request(uid, {
         listingId,
         idempotencyKey,
       }), action, db),
@@ -299,14 +301,14 @@ test('validates authentication, strict input, ownership, account and consent pre
     );
   }
   await assert.rejects(
-    transitionListing(request(uid, {
+    transitionListing(await request(uid, {
       listingId: `${listingId}/other`,
       idempotencyKey: 'valid-request-key-002',
     }), 'publish', db),
     { code: 'invalid-argument' },
   );
   await assert.rejects(
-    transitionListing(request(uid, {
+    transitionListing(await request(uid, {
       listingId,
       idempotencyKey: 'valid-request-key-003',
       hostUid: uid,
@@ -317,7 +319,7 @@ test('validates authentication, strict input, ownership, account and consent pre
   await seedHost('lifecycle-other-owner');
   await assert.rejects(
     transitionListing(
-      actionRequest('lifecycle-other-owner', listingId, 'valid-request-key-004'),
+      await actionRequest('lifecycle-other-owner', listingId, 'valid-request-key-004'),
       'publish',
       db,
     ),
@@ -325,7 +327,7 @@ test('validates authentication, strict input, ownership, account and consent pre
   );
   await assert.rejects(
     transitionListing(
-      actionRequest(uid, 'lifecycle-missing-listing', 'valid-request-key-005'),
+      await actionRequest(uid, 'lifecycle-missing-listing', 'valid-request-key-005'),
       'publish',
       db,
     ),
@@ -334,7 +336,7 @@ test('validates authentication, strict input, ownership, account and consent pre
 
   await db.doc(`users/${uid}`).update({ accountStatus: 'suspended' });
   await assert.rejects(
-    transitionListing(actionRequest(uid, listingId, 'valid-request-key-006'), 'publish', db),
+    transitionListing(await actionRequest(uid, listingId, 'valid-request-key-006'), 'publish', db),
     { code: 'failed-precondition', details: { reason: 'account-not-active' } },
   );
   await db.doc(`users/${uid}`).update({ accountStatus: 'active' });
@@ -344,7 +346,7 @@ test('validates authentication, strict input, ownership, account and consent pre
   await seedListing(noConsentUid, 'lifecycle-no-consent-listing');
   await assert.rejects(
     transitionListing(
-      actionRequest(noConsentUid, 'lifecycle-no-consent-listing', 'valid-request-key-007'),
+      await actionRequest(noConsentUid, 'lifecycle-no-consent-listing', 'valid-request-key-007'),
       'publish',
       db,
     ),
@@ -365,7 +367,7 @@ test('validates authentication, strict input, ownership, account and consent pre
   await seedListing(missingConsentUid, 'lifecycle-missing-consent-listing');
   await assert.rejects(
     transitionListing(
-      actionRequest(missingConsentUid, 'lifecycle-missing-consent-listing', 'valid-request-key-009'),
+      await actionRequest(missingConsentUid, 'lifecycle-missing-consent-listing', 'valid-request-key-009'),
       'publish',
       db,
     ),
@@ -385,7 +387,7 @@ test('validates authentication, strict input, ownership, account and consent pre
   await seedListing(noProfileUid, 'lifecycle-no-profile-listing');
   await assert.rejects(
     transitionListing(
-      actionRequest(noProfileUid, 'lifecycle-no-profile-listing', 'valid-request-key-008'),
+      await actionRequest(noProfileUid, 'lifecycle-no-profile-listing', 'valid-request-key-008'),
       'publish',
       db,
     ),
@@ -401,7 +403,7 @@ test('rejects malformed saved listings and lifecycle requests during withdrawal'
   });
   await assert.rejects(
     transitionListing(
-      actionRequest(invalidUid, 'lifecycle-invalid-data-listing', 'invalid-data-request-001'),
+      await actionRequest(invalidUid, 'lifecycle-invalid-data-listing', 'invalid-data-request-001'),
       'publish',
       db,
     ),
@@ -415,7 +417,7 @@ test('rejects malformed saved listings and lifecycle requests during withdrawal'
   });
   await assert.rejects(
     transitionListing(
-      actionRequest(extraFieldUid, 'lifecycle-extra-data-listing', 'extra-data-request-001'),
+      await actionRequest(extraFieldUid, 'lifecycle-extra-data-listing', 'extra-data-request-001'),
       'publish',
       db,
     ),
@@ -432,7 +434,7 @@ test('rejects malformed saved listings and lifecycle requests during withdrawal'
   });
   await assert.rejects(
     transitionListing(
-      actionRequest(lockedUid, lockedId, 'locked-request-key-001'),
+      await actionRequest(lockedUid, lockedId, 'locked-request-key-001'),
       'publish',
       db,
     ),
@@ -451,7 +453,7 @@ test('fences expired withdrawal workers before allowing publication', async () =
     workerId: 'old-worker',
     leaseExpiresAt: Timestamp.fromMillis(Date.now() - 1_000),
   });
-  await transitionListing(actionRequest(uid, listingId, 'expired-publish-request-1'), 'publish', db);
+  await transitionListing(await actionRequest(uid, listingId, 'expired-publish-request-1'), 'publish', db);
   assert.equal((await lockRef.get()).exists, false);
   await assert.rejects(
     pausePublishedListings(db, uid, { ref: lockRef, requestId: 'old-request', workerId: 'old-worker' }),
@@ -468,23 +470,23 @@ test('uses one request key for one action and rejects stale retries', async () =
   await seedListing(uid, listingId);
   await seedListing(uid, 'another-listing-id');
 
-  const publishRequest = actionRequest(uid, listingId, key);
+  const publishRequest = await actionRequest(uid, listingId, key);
   await transitionListing(publishRequest, 'publish', db);
-  await transitionListing(actionRequest(uid, listingId, 'lifecycle-idempotency-pause-01'), 'pause', db);
+  await transitionListing(await actionRequest(uid, listingId, 'lifecycle-idempotency-pause-01'), 'pause', db);
   await assert.rejects(transitionListing(publishRequest, 'publish', db), {
     code: 'failed-precondition', details: { reason: 'stale-listing-request' },
   });
   assert.equal((await db.doc(`listings/${listingId}`).get()).data().status, 'paused');
   await assert.rejects(
     transitionListing(
-      actionRequest(uid, 'another-listing-id', key),
+      await actionRequest(uid, 'another-listing-id', key),
       'publish',
       db,
     ),
     { code: 'already-exists', details: { reason: 'idempotency-key-reused' } },
   );
   await assert.rejects(
-    transitionListing(actionRequest(uid, listingId, key), 'pause', db),
+    transitionListing(await actionRequest(uid, listingId, key), 'pause', db),
     { code: 'already-exists', details: { reason: 'idempotency-key-reused' } },
   );
 });
@@ -493,7 +495,7 @@ test('a lost lifecycle response is idempotent until a later state cycle', async 
   const uid = 'lifecycle-lost-response';
   const listingId = 'lifecycle-lost-response-listing';
   const ref = db.doc(`listings/${listingId}`);
-  const publish = actionRequest(uid, listingId, 'lost-response-publish-01');
+  const publish = await actionRequest(uid, listingId, 'lost-response-publish-01');
   await seedHost(uid);
   await seedListing(uid, listingId);
 
@@ -505,13 +507,13 @@ test('a lost lifecycle response is idempotent until a later state cycle', async 
   assert.deepEqual(await transitionListing(publish, 'publish', db), { listingId, status: 'published' });
   assert.deepEqual((await ref.get()).data(), committed);
 
-  await transitionListing(actionRequest(uid, listingId, 'lost-response-pause-001'), 'pause', db);
+  await transitionListing(await actionRequest(uid, listingId, 'lost-response-pause-001'), 'pause', db);
   const paused = (await ref.get()).data();
   await assert.rejects(transitionListing(publish, 'publish', db), {
     code: 'failed-precondition', details: { reason: 'stale-listing-request' },
   });
   assert.deepEqual((await ref.get()).data(), paused);
-  await transitionListing(actionRequest(uid, listingId, 'lost-response-resume-01'), 'resume', db);
+  await transitionListing(await actionRequest(uid, listingId, 'lost-response-resume-01'), 'resume', db);
   const resumed = (await ref.get()).data();
   await assert.rejects(transitionListing(publish, 'publish', db), {
     code: 'failed-precondition', details: { reason: 'stale-listing-request' },
@@ -540,17 +542,17 @@ test('rejects legacy request retries without a lifecycle version pointer', async
   const savedRequest = (await requestRef.get()).data();
   assert.equal((await versionRef.get()).exists, false);
 
-  await assert.rejects(transitionListing(actionRequest(uid, listingId, key), 'publish', db), {
+  await assert.rejects(transitionListing(await actionRequest(uid, listingId, key), 'publish', db), {
     code: 'failed-precondition', details: { reason: 'stale-listing-request' },
   });
   assert.deepEqual((await listingRef.get()).data(), savedListing);
   assert.deepEqual((await requestRef.get()).data(), savedRequest);
   assert.equal((await versionRef.get()).exists, false);
 
-  await transitionListing(actionRequest(uid, listingId, 'legacy-pause-request-001'), 'pause', db);
+  await transitionListing(await actionRequest(uid, listingId, 'legacy-pause-request-001'), 'pause', db);
   const pausedListing = (await listingRef.get()).data();
   assert.equal(pausedListing.status, 'paused');
-  await assert.rejects(transitionListing(actionRequest(uid, listingId, key), 'publish', db), {
+  await assert.rejects(transitionListing(await actionRequest(uid, listingId, key), 'publish', db), {
     code: 'failed-precondition', details: { reason: 'stale-listing-request' },
   });
   assert.deepEqual((await listingRef.get()).data(), pausedListing);
@@ -561,15 +563,15 @@ test('serializes concurrent repeated and conflicting lifecycle requests', async 
   const listingId = 'lifecycle-concurrent-listing';
   await seedHost(uid);
   await seedListing(uid, listingId);
-  const publish = actionRequest(uid, listingId, 'concurrent-publish-key-01');
+  const publish = await actionRequest(uid, listingId, 'concurrent-publish-key-01');
   const results = await Promise.all([
     transitionListing(publish, 'publish', db),
     transitionListing(publish, 'publish', db),
   ]);
   assert.deepEqual(results[0], results[1]);
   const changes = await Promise.allSettled([
-    transitionListing(actionRequest(uid, listingId, 'concurrent-pause-key-001'), 'pause', db),
-    transitionListing(actionRequest(uid, listingId, 'concurrent-archive-key-1'), 'archive', db),
+    transitionListing(await actionRequest(uid, listingId, 'concurrent-pause-key-001'), 'pause', db),
+    transitionListing(await actionRequest(uid, listingId, 'concurrent-archive-key-1'), 'archive', db),
   ]);
   assert.equal(changes.filter((result) => result.status === 'fulfilled').length >= 1, true);
   assert.equal((await db.doc(`listings/${listingId}`).get()).data().status, 'archived');
@@ -583,11 +585,11 @@ test('coordinates concurrent publishing with host participation withdrawal', asy
 
   const [publishResult, withdrawalResult] = await Promise.allSettled([
     transitionListing(
-      actionRequest(uid, listingId, 'race-publish-request-001'),
+      await actionRequest(uid, listingId, 'race-publish-request-001'),
       'publish',
       db,
     ),
-    recordParticipationEvent(request(uid, {
+    recordParticipationEvent(await request(uid, {
       idempotencyKey: 'race-withdraw-request-01',
       expectedEventId: acceptedEventId,
     }), 'withdrawn'),
@@ -615,7 +617,7 @@ test('an expired withdrawal worker cannot overwrite a completed takeover and lat
   }
   await batch.commit();
 
-  const withdrawal = request(uid, {
+  const withdrawal = await request(uid, {
     idempotencyKey: 'takeover-withdraw-request-01',
     expectedEventId: acceptedEventId,
   });
@@ -648,14 +650,14 @@ test('an expired withdrawal worker cannot overwrite a completed takeover and lat
     const completed = await recordParticipationEvent(withdrawal, 'withdrawn');
     assert.equal((await db.doc('listings/takeover-listing-200').get()).data().status, 'paused');
     assert.equal((await lockRef.get()).exists, false);
-    await recordParticipationEvent(request(uid, {
+    await recordParticipationEvent(await request(uid, {
       idempotencyKey: 'takeover-accept-request-001',
       expectedEventId: completed.eventId,
       termsVersion,
       termsText,
     }), 'accepted');
     const listingId = 'takeover-listing-000';
-    await transitionListing(actionRequest(uid, listingId, 'takeover-resume-request-01'), 'resume', db);
+    await transitionListing(await actionRequest(uid, listingId, 'takeover-resume-request-01'), 'resume', db);
     const resumed = (await db.doc(`listings/${listingId}`).get()).data();
 
     releaseWorker();
@@ -708,7 +710,7 @@ test('prevents stale suspension workers from pausing listings after reactivation
   const oldSuspensionId = (await stateRef.get()).data().suspensionId;
   await pauseListingsForSuspendedAccount(db, uid);
   await reactivateAccount(db, uid, oldSuspensionId);
-  await transitionListing(actionRequest(uid, listingId, 'reactivation-resume-key-1'), 'resume', db);
+  await transitionListing(await actionRequest(uid, listingId, 'reactivation-resume-key-1'), 'resume', db);
   await pauseListingsForSuspendedAccount(db, uid);
   await pausePublishedListings(db, uid, undefined, { userRef, stateRef, suspensionId: oldSuspensionId });
   assert.equal((await db.doc(`listings/${listingId}`).get()).data().status, 'published');
@@ -729,7 +731,7 @@ test('suspension serializes with simultaneous publication and resumption', async
       : {});
     const [suspension, transition] = await Promise.allSettled([
       suspendAccount(db, uid, null),
-      transitionListing(actionRequest(uid, listingId, `suspension-race-${action}-key`), action, db),
+      transitionListing(await actionRequest(uid, listingId, `suspension-race-${action}-key`), action, db),
     ]);
     assert.equal(suspension.status, 'fulfilled');
     if (transition.status === 'rejected') {
@@ -880,6 +882,7 @@ test('account administration helpers are not exported as public Functions', () =
     'cancelMyAccountDeletion',
     'claimAppealForReview',
     'confirmStayCompletion',
+    'createAuthChallenge',
     'createCommunityComment',
     'createCommunityPostDraft',
     'createHostingRequest',
@@ -890,6 +893,7 @@ test('account administration helpers are not exported as public Functions', () =
     'deleteCommunityPost',
     'deleteConversationMessage',
     'disputeStayCompletion',
+    'establishGoogleSession',
     'expireStayCompletionWindows',
     'getCommunityFeed',
     'getCommunityNotificationPreferences',
@@ -944,9 +948,14 @@ test('account administration helpers are not exported as public Functions', () =
     'purgeExpiredTrustSafetyRecords',
     'reactToConversationMessage',
     'reactivateMyAccount',
+    'reauthenticateGoogleSession',
+    'reauthenticatePasswordSession',
+    'registerWithPasswordSession',
     'requestMyAccountDeletion',
     'resumeAccountDeletions',
     'resumeListing',
+    'revokeAllUserSessions',
+    'revokeCurrentSession',
     'revokeModerationRestriction',
     'saveOwnHostProfile',
     'saveOwnMemberProfile',
@@ -960,6 +969,7 @@ test('account administration helpers are not exported as public Functions', () =
     'setMemberDiscoveryVisibility',
     'setModerationCaseLegalHold',
     'setStaffRole',
+    'signInWithPasswordSession',
     'submitMemberSupportRequest',
     'submitModerationAppeal',
     'submitStayReview',
@@ -984,16 +994,28 @@ test('lifecycle callable wrappers enforce App Check and use the hosting Function
   const script = `
     delete process.env.FUNCTIONS_EMULATOR;
     const [{ default: express }, { initializeApp }, { getAuth }, { getAppCheck },
+      { getFirestore, Timestamp },
       { archiveListing, pauseListing, publishListing, resumeListing },
       { createHostingRequest, decideHostingRequest }] = await Promise.all([
         import('express'), import('firebase-admin/app'), import('firebase-admin/auth'),
-        import('firebase-admin/app-check'), import('./lib/hosting/listing-lifecycle.js'),
+        import('firebase-admin/app-check'), import('firebase-admin/firestore'),
+        import('./lib/hosting/listing-lifecycle.js'),
         import('./lib/hosting/hosting-requests.js'),
       ]);
     const firebaseApp = initializeApp({ projectId: 'demo-openstay' });
+    const sid = '${'f'.repeat(64)}';
+    const now = Timestamp.now();
+    await getFirestore(firebaseApp).doc('userSessions/' + sid).set({
+      sessionId: sid,
+      uid: 'app-check-test-user',
+      mode: 'browser-session',
+      createdAt: now,
+      expiresAt: Timestamp.fromMillis(now.toMillis() + 8 * 60 * 60 * 1000),
+      revokedAt: null,
+    });
     getAuth(firebaseApp).verifyIdToken = async (token) => {
       if (token !== 'valid-auth') throw new Error('Invalid auth token');
-      return { uid: 'app-check-test-user', email_verified: true };
+      return { uid: 'app-check-test-user', email_verified: true, sid };
     };
     getAppCheck(firebaseApp).verifyToken = async (token) => {
       if (token !== 'valid-app-check') throw new Error('Invalid App Check token');

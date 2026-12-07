@@ -9,6 +9,7 @@ import {
   onCall,
 } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { assertValidSession } from '../auth/sessions.js';
 import { getTargetFirestore } from '../firestore-db.js';
 import { queueModerationNotification } from './community-moderation.js';
 import { reviewRetentionDeadline } from './review-moderation.js';
@@ -43,13 +44,8 @@ export const claimAppealForReview = onCall(callableOptions, (request) =>
 export const decideModerationAppeal = onCall(callableOptions, (request) =>
   decideAppeal(request, getTargetFirestore()));
 
-function caller(request: CallableRequest<unknown>): string {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError('unauthenticated', 'Sign in to continue.');
-  if (request.auth?.token.email_verified !== true) {
-    throw new HttpsError('failed-precondition', 'Verify your email before continuing.');
-  }
-  return uid;
+async function caller(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore): Promise<string> {
+  return (await assertValidSession(request, db)).uid;
 }
 
 function latestTimestamp(first: Timestamp | null, second: Timestamp): Timestamp {
@@ -119,7 +115,7 @@ export async function submitAppeal(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, [
     'decisionActionId', 'reason', 'additionalEvidence', 'idempotencyKey',
   ]);
@@ -280,7 +276,7 @@ export async function listMemberAppeals(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['cursor']);
   const cursor = input['cursor'];
   if (cursor !== null && (typeof cursor !== 'string' || !idPattern.test(cursor))) {
@@ -314,7 +310,7 @@ export async function listAppealableDecisions(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['cursor']);
   const cursor = input['cursor'];
   if (cursor !== null && (typeof cursor !== 'string' || !idPattern.test(cursor))) {
@@ -362,7 +358,7 @@ export async function getMemberAppeal(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['appealId']);
   const appealId = input['appealId'];
   if (typeof appealId !== 'string' || !idPattern.test(appealId)) {
@@ -390,7 +386,7 @@ export async function listReviewAppeals(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['cursor']);
   const cursor = input['cursor'];
   if (cursor !== null && (typeof cursor !== 'string' || !idPattern.test(cursor))) {
@@ -497,7 +493,7 @@ export async function claimAppeal(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['appealId']);
   const appealId = input['appealId'];
   if (typeof appealId !== 'string' || !idPattern.test(appealId)) {
@@ -553,7 +549,7 @@ export async function decideAppeal(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, [
     'appealId', 'outcome', 'level', 'reason', 'idempotencyKey',
   ]);

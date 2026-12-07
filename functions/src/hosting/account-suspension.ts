@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { FieldValue } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { getTargetFirestore, TARGET_FIRESTORE_DATABASE_ID } from '../firestore-db.js';
@@ -52,6 +52,12 @@ export async function suspendAccount(
       accountStatus: 'suspended',
       updatedAt: FieldValue.serverTimestamp(),
     });
+    transaction.set(db.doc(`userSecurityState/${uid}`), {
+      uid,
+      disabled: true,
+      revokedBefore: Timestamp.now(),
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
   });
 }
 
@@ -83,6 +89,11 @@ export async function reactivateAccount(
       accountStatus: 'active',
       updatedAt: FieldValue.serverTimestamp(),
     });
+    transaction.set(db.doc(`userSecurityState/${uid}`), {
+      uid,
+      disabled: false,
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
   });
 }
 

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { ensureTestSession } from './helpers/session-fixture.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
@@ -22,10 +23,13 @@ after(async () => deleteApp(app));
 const uid = (label) => `${label}-${runId}`;
 const id = (label) => createHash('sha256').update(`${runId}:${label}`).digest('hex');
 const digest = (value) => createHash('sha256').update(value).digest('hex');
-const call = (userId, data) => ({
-  auth: userId ? { uid: userId, token: { email_verified: true } } : undefined,
+const call = async (userId, data) => {
+  const sid = userId ? await ensureTestSession(db, userId) : undefined;
+  return {
+  auth: userId ? { uid: userId, token: { email_verified: true , ...(sid ? { sid } : {})} } : undefined,
   data,
-});
+};
+};
 
 test('case legal holds are independent, audited, and pause linked retention cleanup', async () => {
   const adminUid = uid('retention-admin');
@@ -210,14 +214,14 @@ test('case legal holds are independent, audited, and pause linked retention clea
     reason: 'Preserve records for a pending legal matter.',
     idempotencyKey: 'retention-legal-hold-applied-001',
   };
-  await assert.rejects(updateCaseLegalHold(call(reporterUid, holdInput), db), {
+  await assert.rejects(updateCaseLegalHold(await call(reporterUid, holdInput), db), {
     code: 'permission-denied',
   });
-  assert.deepEqual(await updateCaseLegalHold(call(adminUid, holdInput), db), {
+  assert.deepEqual(await updateCaseLegalHold(await call(adminUid, holdInput), db), {
     caseId,
     held: true,
   });
-  await assert.rejects(updateCaseLegalHold(call(reporterUid, {
+  await assert.rejects(updateCaseLegalHold(await call(reporterUid, {
     caseId,
     held: false,
     reason: 'Attempt to release the hold.',
@@ -228,7 +232,7 @@ test('case legal holds are independent, audited, and pause linked retention clea
   assert.equal((await db.doc(`appeals/${appealId}`).get()).exists, true);
   assert.equal((await db.doc(`moderationCases/${caseId}`).get()).data().legalHold, true);
 
-  await updateCaseLegalHold(call(adminUid, {
+  await updateCaseLegalHold(await call(adminUid, {
     caseId,
     held: false,
     reason: 'The legal hold is authorized for release.',
@@ -285,26 +289,26 @@ test('review-case holds require an independent unrestricted super administrator 
     caseId, held: true, reason: 'Preserve the review case.',
     idempotencyKey: 'review-legal-hold-applied-001',
   };
-  await assert.rejects(updateCaseLegalHold(call(moderatorUid, input), db), {
+  await assert.rejects(updateCaseLegalHold(await call(moderatorUid, input), db), {
     code: 'permission-denied',
   });
   await db.doc(`moderationCases/${caseId}`).update({
     conflictUids: [authorUid, subjectUid, adminUid],
   });
-  await assert.rejects(updateCaseLegalHold(call(adminUid, input), db), {
+  await assert.rejects(updateCaseLegalHold(await call(adminUid, input), db), {
     code: 'permission-denied',
   });
   await db.doc(`moderationCases/${caseId}`).update({ conflictUids: [authorUid, subjectUid] });
   await db.doc(`userRestrictions/${adminUid}`).set({
     uid: adminUid, activeScopes: { MESSAGING: { expiresAt: null } },
   });
-  await assert.rejects(updateCaseLegalHold(call(adminUid, input), db), {
+  await assert.rejects(updateCaseLegalHold(await call(adminUid, input), db), {
     code: 'failed-precondition',
   });
   await db.doc(`userRestrictions/${adminUid}`).delete();
-  assert.deepEqual(await updateCaseLegalHold(call(adminUid, input), db), { caseId, held: true });
-  assert.deepEqual(await updateCaseLegalHold(call(adminUid, input), db), { caseId, held: true });
-  await assert.rejects(updateCaseLegalHold(call(adminUid, {
+  assert.deepEqual(await updateCaseLegalHold(await call(adminUid, input), db), { caseId, held: true });
+  assert.deepEqual(await updateCaseLegalHold(await call(adminUid, input), db), { caseId, held: true });
+  await assert.rejects(updateCaseLegalHold(await call(adminUid, {
     ...input, reason: 'Changed details.',
   }), db), { code: 'already-exists' });
   const events = await db.collection(`moderationCases/${caseId}/legalHoldEvents`).get();
@@ -312,7 +316,7 @@ test('review-case holds require an independent unrestricted super administrator 
   assert.equal(events.docs[0].data().retentionAt.toMillis(), closedAt.toMillis() + 180 * 86_400_000);
   const audits = await db.collection('auditLogs').where('caseId', '==', caseId).get();
   assert.equal(audits.docs.filter((event) => event.data().action === 'legal_hold_applied').length, 1);
-  await updateCaseLegalHold(call(adminUid, {
+  await updateCaseLegalHold(await call(adminUid, {
     ...input, held: false, idempotencyKey: 'review-legal-hold-release-001',
   }), db);
   assert.equal((await db.doc(`moderationCases/${caseId}`).get()).data().legalHold, false);
@@ -361,7 +365,7 @@ test('review-case retention purges content while preserving held compact appeal 
       status: 'under_review', assignedTo: reviewerUid, retentionAt: null,
     }),
   ]);
-  await updateCase(call(moderatorUid, {
+  await updateCase(await call(moderatorUid, {
     caseId, status: 'closed', resolution: 'substantiated',
   }), db);
   const closed = (await db.doc(`moderationCases/${caseId}`).get()).data();
@@ -372,7 +376,7 @@ test('review-case retention purges content while preserving held compact appeal 
   await purgeExpiredRecords(db, Timestamp.fromMillis(deadline));
   assert.equal((await db.doc(`stayReviews/${reviewId}`).get()).exists, false);
   assert.equal((await db.doc(`appeals/${appealId}`).get()).data().reason, null);
-  await decideAppeal(call(reviewerUid, {
+  await decideAppeal(await call(reviewerUid, {
     appealId, outcome: 'upheld', reason: 'The original decision is supported.',
     idempotencyKey: 'review-lifecycle-decision-001',
   }), db);
@@ -382,10 +386,10 @@ test('review-case retention purges content while preserving held compact appeal 
     caseId, held: true, reason: 'Preserve the review case.',
     idempotencyKey: 'review-lifecycle-hold-001',
   };
-  await updateCaseLegalHold(call(adminUid, hold), db);
+  await updateCaseLegalHold(await call(adminUid, hold), db);
   await purgeExpiredRecords(db, Timestamp.fromMillis(deadline));
   assert.equal((await db.doc(`appeals/${appealId}`).get()).exists, false);
-  await updateCaseLegalHold(call(adminUid, {
+  await updateCaseLegalHold(await call(adminUid, {
     ...hold, held: false, idempotencyKey: 'review-lifecycle-release-001',
   }), db);
   await purgeExpiredRecords(db, Timestamp.fromMillis(deadline));

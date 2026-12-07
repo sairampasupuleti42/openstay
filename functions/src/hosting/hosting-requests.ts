@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { FieldPath, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { assertValidSession } from '../auth/sessions.js';
 import { getTargetFirestore } from '../firestore-db.js';
 import { HOST_PARTICIPATION_TERMS_DIGEST, HOST_PARTICIPATION_TERMS_VERSION } from './host-participation.js';
 import { isSafePublicText, isValidPublicListing } from './public-listings.js';
@@ -21,12 +22,8 @@ export const listHostHostingRequests = onCall(options, (request) => listRequests
 export const getHostingRequest = onCall(options, (request) => getRequest(request, getTargetFirestore()));
 export const decideHostingRequest = onCall(options, (request) => transitionRequest(request, getTargetFirestore()));
 
-function caller(request: CallableRequest<unknown>): string {
-  if (!request.auth?.uid) throw new HttpsError('unauthenticated', 'Sign in to manage hosting requests.');
-  if (request.auth.token.email_verified !== true) {
-    throw new HttpsError('failed-precondition', 'Verify your email before managing hosting requests.');
-  }
-  return request.auth.uid;
+async function caller(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore): Promise<string> {
+  return (await assertValidSession(request, db)).uid;
 }
 
 function object(data: unknown, fields: string[]): Record<string, unknown> {
@@ -123,7 +120,7 @@ function eligibleHost(
 }
 
 export async function createRequest(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = object(request.data, ['listingId', 'startDate', 'endDate', 'guestCount', 'introductoryMessage']);
   const { listingId, startDate, endDate, guestCount, introductoryMessage } = input;
   if (typeof listingId !== 'string' || !idPattern.test(listingId)
@@ -230,7 +227,7 @@ export async function createRequest(request: CallableRequest<unknown>, db: Fireb
 }
 
 export async function transitionRequest(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = object(request.data, ['requestId', 'action']);
   const { requestId, action } = input;
   if (typeof requestId !== 'string' || !requestIdPattern.test(requestId)
@@ -409,7 +406,7 @@ export async function transitionRequest(request: CallableRequest<unknown>, db: F
 }
 
 async function activeCaller(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore): Promise<string> {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   await assertEligibleOutsideTransaction(db, uid, 'FULL_ACCOUNT');
   return uid;
 }

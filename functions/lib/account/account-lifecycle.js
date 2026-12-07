@@ -19,6 +19,7 @@ const https_1 = require("firebase-functions/v2/https");
 const scheduler_1 = require("firebase-functions/v2/scheduler");
 const logger_1 = require("firebase-functions/logger");
 const app_check_js_1 = require("../app-check.js");
+const sessions_js_1 = require("../auth/sessions.js");
 const firestore_db_js_1 = require("../firestore-db.js");
 const policy_js_1 = require("../trust-safety/policy.js");
 const callableOptions = { region: 'us-central1', enforceAppCheck: app_check_js_1.enforceAppCheck };
@@ -67,14 +68,8 @@ async function processDueAccountDeletions(db) {
         }
     }
 }
-function caller(request) {
-    const uid = request.auth?.uid;
-    if (!uid)
-        throw new https_1.HttpsError('unauthenticated', 'Sign in to manage your account.');
-    if (request.auth?.token.email_verified !== true) {
-        throw new https_1.HttpsError('failed-precondition', 'Verify your email before managing your account.');
-    }
-    return uid;
+async function caller(request, db) {
+    return (await (0, sessions_js_1.assertValidSession)(request, db)).uid;
 }
 function inputObject(data, fields) {
     const value = data ?? {};
@@ -176,7 +171,7 @@ async function collectBlockers(db, uid, scope, transaction = null) {
     return blockers;
 }
 async function readLifecycle(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     inputObject(request.data, []);
     const [user, lifecycle, superAdminBinding] = await Promise.all([
         db.doc(`users/${uid}`).get(),
@@ -218,7 +213,7 @@ async function readLifecycle(request, db) {
     };
 }
 async function deactivateAccount(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     inputObject(request.data, []);
     const userRef = db.doc(`users/${uid}`);
     const lifecycleRef = db.doc(`accountLifecycle/${uid}`);
@@ -246,7 +241,7 @@ async function deactivateAccount(request, db) {
     });
 }
 async function reactivateAccount(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     inputObject(request.data, []);
     const userRef = db.doc(`users/${uid}`);
     const lifecycleRef = db.doc(`accountLifecycle/${uid}`);
@@ -278,7 +273,7 @@ function assertRecentSignIn(authTime, nowSeconds = Math.floor(Date.now() / 1000)
     }
 }
 async function requestAccountDeletion(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['confirmation']);
     if (input['confirmation'] !== exports.DELETION_CONFIRMATION) {
         throw new https_1.HttpsError('invalid-argument', 'Type DELETE to confirm account deletion.');
@@ -319,7 +314,7 @@ async function requestAccountDeletion(request, db) {
     });
 }
 async function cancelAccountDeletion(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['requestId']);
     const requestId = input['requestId'];
     if (typeof requestId !== 'string'

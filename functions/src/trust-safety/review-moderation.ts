@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { assertValidSession } from '../auth/sessions.js';
 import { getTargetFirestore } from '../firestore-db.js';
 import { queueModerationNotification } from './community-moderation.js';
 import { assertStaffPermission, TRUST_SAFETY_POLICY } from './policy.js';
@@ -17,13 +18,8 @@ export const moderateStayReview = onCall(callableOptions, (request) =>
 export const listMyStayReviewModerationDecisions = onCall(callableOptions, (request) =>
   listMemberReviewDecisions(request, getTargetFirestore()));
 
-function caller(request: CallableRequest<unknown>): string {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError('unauthenticated', 'Sign in to continue.');
-  if (request.auth?.token.email_verified !== true) {
-    throw new HttpsError('failed-precondition', 'Verify your email before continuing.');
-  }
-  return uid;
+async function caller(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore): Promise<string> {
+  return (await assertValidSession(request, db)).uid;
 }
 
 function inputObject(data: unknown, fields: string[]): Record<string, unknown> {
@@ -88,7 +84,7 @@ export async function moderateReview(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const actorUid = caller(request);
+  const actorUid = await caller(request, db);
   const input = inputObject(request.data, ['caseId', 'action', 'reason', 'idempotencyKey']);
   const { caseId, action, reason, idempotencyKey } = input;
   if (typeof caseId !== 'string' || !idPattern.test(caseId)
@@ -284,7 +280,7 @@ export async function listMemberReviewDecisions(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   inputObject(request.data, []);
   const decisions = await db.collection('moderationActions')
     .where('targetUid', '==', uid)

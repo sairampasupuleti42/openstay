@@ -1,6 +1,7 @@
 import { Timestamp } from 'firebase-admin/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { assertValidSession } from '../auth/sessions.js';
 import { getTargetFirestore } from '../firestore-db.js';
 import { publicTextScreeningMessage, screenPublicText } from '../hosting/public-text-screening.js';
 import {
@@ -51,8 +52,7 @@ export async function saveMemberProfile(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ): Promise<{ saved: true }> {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError('unauthenticated', 'Sign in to update your profile.');
+  const { uid } = await assertValidSession(request, db, { requireEmailVerified: false });
 
   const input = parseRequest(request.data, uid);
   if (input.action === 'initialize' || input.action === 'ensure') {

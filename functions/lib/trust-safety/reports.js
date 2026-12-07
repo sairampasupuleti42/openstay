@@ -13,6 +13,7 @@ const node_crypto_1 = require("node:crypto");
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
+const sessions_js_1 = require("../auth/sessions.js");
 const firestore_db_js_1 = require("../firestore-db.js");
 const blocking_js_1 = require("../trust/blocking.js");
 const public_listings_js_1 = require("../hosting/public-listings.js");
@@ -53,14 +54,8 @@ exports.getModerationCase = (0, https_1.onCall)(callableOptions, (request) => ge
 exports.updateModerationCase = (0, https_1.onCall)(callableOptions, (request) => updateCase(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.addModerationCaseNote = (0, https_1.onCall)(callableOptions, (request) => addCaseNote(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.getTrustSafetyAccess = (0, https_1.onCall)(callableOptions, (request) => getStaffAccess(request, (0, firestore_db_js_1.getTargetFirestore)()));
-function caller(request) {
-    const uid = request.auth?.uid;
-    if (!uid)
-        throw new https_1.HttpsError('unauthenticated', 'Sign in to continue.');
-    if (request.auth?.token.email_verified !== true) {
-        throw new https_1.HttpsError('failed-precondition', 'Verify your email before continuing.');
-    }
-    return uid;
+async function caller(request, db) {
+    return (await (0, sessions_js_1.assertValidSession)(request, db)).uid;
 }
 function inputObject(data, fields) {
     if (!data || typeof data !== 'object' || Array.isArray(data)
@@ -119,7 +114,7 @@ function caseAccessDenied(caseData, uid) {
             && (!Array.isArray(reporters) || !reporters.every((value) => typeof value === 'string')));
 }
 async function submitReport(request, db) {
-    const reporterUid = caller(request);
+    const reporterUid = await caller(request, db);
     const input = inputObject(request.data, [
         'targetType', 'targetId', 'category', 'description', 'idempotencyKey',
     ]);
@@ -458,7 +453,7 @@ async function resolveReportTarget(transaction, db, reporterUid, targetType, tar
     };
 }
 async function listReporterReports(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['cursor']);
     const cursor = input['cursor'];
     if (cursor !== null && (typeof cursor !== 'string' || !idPattern.test(cursor))) {
@@ -491,7 +486,7 @@ async function listReporterReports(request, db) {
     };
 }
 async function listCases(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['cursor', 'status']);
     const cursor = input['cursor'];
     const status = input['status'];
@@ -535,7 +530,7 @@ async function listCases(request, db) {
     };
 }
 async function getCase(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['caseId']);
     const caseId = input['caseId'];
     if (typeof caseId !== 'string' || !idPattern.test(caseId)) {
@@ -692,7 +687,7 @@ async function getCase(request, db) {
     });
 }
 async function getStaffAccess(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const [user, roleSnapshot, restrictions, superAdminBinding] = await Promise.all([
         db.doc(`users/${uid}`).get(),
         db.doc(`staffRoles/${uid}`).get(),
@@ -718,7 +713,7 @@ async function getStaffAccess(request, db) {
     };
 }
 async function updateCase(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['caseId', 'status', 'assignTo', 'resolution']);
     const { caseId, status, assignTo, resolution } = input;
     if (typeof caseId !== 'string' || !idPattern.test(caseId)
@@ -882,7 +877,7 @@ async function updateCase(request, db) {
     });
 }
 async function addCaseNote(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['caseId', 'note']);
     const { caseId, note } = input;
     if (typeof caseId !== 'string' || !idPattern.test(caseId) || !text(note, 4000)) {

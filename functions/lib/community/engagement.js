@@ -17,6 +17,7 @@ const node_crypto_1 = require("node:crypto");
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
+const sessions_js_1 = require("../auth/sessions.js");
 const firestore_db_js_1 = require("../firestore-db.js");
 const blocking_js_1 = require("../trust/blocking.js");
 const policy_js_1 = require("../trust-safety/policy.js");
@@ -45,14 +46,8 @@ exports.updateCommunityComment = (0, https_1.onCall)(callableOptions, (request) 
 exports.deleteCommunityComment = (0, https_1.onCall)(callableOptions, (request) => removeComment(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.getCommunityNotificationPreferences = (0, https_1.onCall)(callableOptions, (request) => readNotificationPreferences(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.setCommunityNotificationPreferences = (0, https_1.onCall)(callableOptions, (request) => updateNotificationPreferences(request, (0, firestore_db_js_1.getTargetFirestore)()));
-function caller(request) {
-    const uid = request.auth?.uid;
-    if (!uid)
-        throw new https_1.HttpsError('unauthenticated', 'Sign in to continue.');
-    if (request.auth?.token.email_verified !== true) {
-        throw new https_1.HttpsError('failed-precondition', 'Verify your email before continuing.');
-    }
-    return uid;
+async function caller(request, db) {
+    return (await (0, sessions_js_1.assertValidSession)(request, db)).uid;
 }
 function inputObject(data, fields) {
     if (!data || typeof data !== 'object' || Array.isArray(data)
@@ -215,7 +210,7 @@ function publishedPost(id, data) {
     };
 }
 async function listFeed(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['feed', 'cursor']);
     const feed = input['feed'];
     if (feed !== 'following' && feed !== 'discover') {
@@ -423,7 +418,7 @@ async function validatePublishedParent(transaction, db, postId, uid) {
     return { post, author };
 }
 async function readPostEngagement(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['postId']);
     const postId = input['postId'];
     if (typeof postId !== 'string' || !postIdPattern.test(postId)) {
@@ -468,7 +463,7 @@ async function readPostEngagement(request, db) {
     });
 }
 async function updateFollow(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['targetUsername', 'following', 'idempotencyKey']);
     const targetUsername = input['targetUsername'];
     const following = input['following'];
@@ -604,7 +599,7 @@ async function updateFollow(request, db) {
     });
 }
 async function updateReaction(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['postId', 'liked', 'idempotencyKey']);
     const { postId, liked, idempotencyKey } = input;
     if (typeof postId !== 'string' || !postIdPattern.test(postId)
@@ -664,7 +659,7 @@ async function updateReaction(request, db) {
     });
 }
 async function readComments(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['postId', 'cursor']);
     const postId = input['postId'];
     if (typeof postId !== 'string' || !postIdPattern.test(postId)) {
@@ -741,7 +736,7 @@ async function readComments(request, db) {
     });
 }
 async function createComment(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['postId', 'body', 'idempotencyKey']);
     const { postId, idempotencyKey } = input;
     const body = typeof input['body'] === 'string' ? input['body'].trim() : '';
@@ -801,7 +796,7 @@ async function createComment(request, db) {
     });
 }
 async function editComment(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['postId', 'commentId', 'body', 'idempotencyKey']);
     const { postId, commentId, idempotencyKey } = input;
     const body = typeof input['body'] === 'string' ? input['body'].trim() : '';
@@ -854,7 +849,7 @@ async function editComment(request, db) {
     });
 }
 async function removeComment(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['postId', 'commentId', 'idempotencyKey']);
     const { postId, commentId, idempotencyKey } = input;
     if (typeof postId !== 'string' || !postIdPattern.test(postId)
@@ -913,7 +908,7 @@ async function removeComment(request, db) {
     });
 }
 async function readNotificationPreferences(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     inputObject(request.data, []);
     await db.runTransaction(async (transaction) => {
         await (0, policy_js_1.assertEligible)(transaction, db, uid, 'FULL_ACCOUNT');
@@ -932,7 +927,7 @@ async function readNotificationPreferences(request, db) {
     };
 }
 async function updateNotificationPreferences(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = inputObject(request.data, ['followers', 'likes', 'comments']);
     if (notificationPreferences.some((key) => typeof input[key] !== 'boolean')
         || Object.keys(input).length !== notificationPreferences.length) {

@@ -6,6 +6,7 @@ const node_crypto_1 = require("node:crypto");
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
+const sessions_js_1 = require("../auth/sessions.js");
 const firestore_db_js_1 = require("../firestore-db.js");
 const policy_js_1 = require("../trust-safety/policy.js");
 const discovery_js_1 = require("../trust-safety/discovery.js");
@@ -101,12 +102,7 @@ function select(data, fields) {
     return result;
 }
 async function readDataExportPage(request, db) {
-    const uid = request.auth?.uid;
-    if (!uid)
-        throw new https_1.HttpsError('unauthenticated', 'Sign in to export your data.');
-    if (request.auth?.token.email_verified !== true) {
-        throw new https_1.HttpsError('failed-precondition', 'Verify your email before exporting your data.');
-    }
+    const { uid } = await (0, sessions_js_1.assertValidSession)(request, db);
     const input = request.data;
     if (!input || typeof input !== 'object' || Array.isArray(input)
         || Object.keys(input).some((key) => !['category', 'cursor'].includes(key))) {

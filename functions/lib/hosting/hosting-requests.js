@@ -9,6 +9,7 @@ const node_crypto_1 = require("node:crypto");
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
+const sessions_js_1 = require("../auth/sessions.js");
 const firestore_db_js_1 = require("../firestore-db.js");
 const host_participation_js_1 = require("./host-participation.js");
 const public_listings_js_1 = require("./public-listings.js");
@@ -25,13 +26,8 @@ exports.listTravellerHostingRequests = (0, https_1.onCall)(options, (request) =>
 exports.listHostHostingRequests = (0, https_1.onCall)(options, (request) => listRequests(request, 'hostUid', (0, firestore_db_js_1.getTargetFirestore)()));
 exports.getHostingRequest = (0, https_1.onCall)(options, (request) => getRequest(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.decideHostingRequest = (0, https_1.onCall)(options, (request) => transitionRequest(request, (0, firestore_db_js_1.getTargetFirestore)()));
-function caller(request) {
-    if (!request.auth?.uid)
-        throw new https_1.HttpsError('unauthenticated', 'Sign in to manage hosting requests.');
-    if (request.auth.token.email_verified !== true) {
-        throw new https_1.HttpsError('failed-precondition', 'Verify your email before managing hosting requests.');
-    }
-    return request.auth.uid;
+async function caller(request, db) {
+    return (await (0, sessions_js_1.assertValidSession)(request, db)).uid;
 }
 function object(data, fields) {
     if (!data || typeof data !== 'object' || Array.isArray(data)
@@ -101,7 +97,7 @@ function eligibleHost(hostUid, host, consent, lock) {
             && lockData['leaseExpiresAt'].toMillis() <= Date.now()));
 }
 async function createRequest(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = object(request.data, ['listingId', 'startDate', 'endDate', 'guestCount', 'introductoryMessage']);
     const { listingId, startDate, endDate, guestCount, introductoryMessage } = input;
     if (typeof listingId !== 'string' || !idPattern.test(listingId)
@@ -210,7 +206,7 @@ async function createRequest(request, db) {
     return { requestId };
 }
 async function transitionRequest(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     const input = object(request.data, ['requestId', 'action']);
     const { requestId, action } = input;
     if (typeof requestId !== 'string' || !requestIdPattern.test(requestId)
@@ -388,7 +384,7 @@ async function transitionRequest(request, db) {
     });
 }
 async function activeCaller(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     await (0, policy_js_1.assertEligibleOutsideTransaction)(db, uid, 'FULL_ACCOUNT');
     return uid;
 }

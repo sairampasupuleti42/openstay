@@ -5,6 +5,7 @@ import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { error as logError } from 'firebase-functions/logger';
 import { enforceAppCheck } from '../app-check.js';
+import { assertValidSession } from '../auth/sessions.js';
 import { getTargetFirestore, TARGET_FIRESTORE_DATABASE_ID } from '../firestore-db.js';
 import { assertEligibleOutsideTransaction } from '../trust-safety/policy.js';
 
@@ -145,13 +146,8 @@ export const purgeExpiredNotifications = onSchedule(
   async () => { await deleteExpiredNotifications(getTargetFirestore()); },
 );
 
-function caller(request: CallableRequest<unknown>): string {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError('unauthenticated', 'Sign in to manage notifications.');
-  if (request.auth?.token.email_verified !== true) {
-    throw new HttpsError('failed-precondition', 'Verify your email before managing notifications.');
-  }
-  return uid;
+async function caller(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore): Promise<string> {
+  return (await assertValidSession(request, db)).uid;
 }
 
 function object(data: unknown, fields: string[]): Record<string, unknown> {
@@ -362,7 +358,7 @@ export async function processMessageNotification(
 }
 
 async function activeCaller(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore): Promise<string> {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   await assertEligibleOutsideTransaction(db, uid, 'FULL_ACCOUNT');
   return uid;
 }

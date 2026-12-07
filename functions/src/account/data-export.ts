@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { FieldPath, Timestamp } from 'firebase-admin/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { assertValidSession } from '../auth/sessions.js';
 import { getTargetFirestore } from '../firestore-db.js';
 import { assertEligible } from '../trust-safety/policy.js';
 import { readDiscoveryConsent } from '../trust-safety/discovery.js';
@@ -121,11 +122,7 @@ function select(data: FirebaseFirestore.DocumentData | undefined, fields: readon
 }
 
 export async function readDataExportPage(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore) {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError('unauthenticated', 'Sign in to export your data.');
-  if (request.auth?.token.email_verified !== true) {
-    throw new HttpsError('failed-precondition', 'Verify your email before exporting your data.');
-  }
+  const { uid } = await assertValidSession(request, db);
   const input = request.data;
   if (!input || typeof input !== 'object' || Array.isArray(input)
       || Object.keys(input).some((key) => !['category', 'cursor'].includes(key))) {

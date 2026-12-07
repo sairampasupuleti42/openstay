@@ -7,6 +7,7 @@ import {
   onCall,
 } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { assertValidSession } from '../auth/sessions.js';
 import { getTargetFirestore, TARGET_FIRESTORE_DATABASE_ID } from '../firestore-db.js';
 import { readBlockRelationship } from '../trust/blocking.js';
 import { isSafePublicText } from '../hosting/public-listings.js';
@@ -71,13 +72,8 @@ export const syncMemberDiscoverySettings = onDocumentWritten(
   (event) => syncProjection(getTargetFirestore(), event.params['uid']),
 );
 
-function caller(request: CallableRequest<unknown>): string {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError('unauthenticated', 'Sign in to discover members.');
-  if (request.auth?.token.email_verified !== true) {
-    throw new HttpsError('failed-precondition', 'Verify your email before discovering members.');
-  }
-  return uid;
+async function caller(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore): Promise<string> {
+  return (await assertValidSession(request, db)).uid;
 }
 
 function inputObject(data: unknown, fields: string[]): Record<string, unknown> {
@@ -102,7 +98,7 @@ export async function updateDiscoveryConsent(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['enabled', 'idempotencyKey']);
   const { enabled, idempotencyKey } = input;
   if (typeof enabled !== 'boolean'
@@ -176,7 +172,7 @@ export async function readDiscoveryConsent(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const snapshot = await db.doc(`memberDiscoverySettings/${uid}`).get();
   return {
     enabled: snapshot.data()?.['enabled'] === true,
@@ -188,7 +184,7 @@ export async function updateDiscoveryVisibility(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['field', 'visible']);
   const field = input['field'];
   const visible = input['visible'];
@@ -409,7 +405,7 @@ export async function searchMembers(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const { filters, pageSize, cursor } = parseSearchRequest(request.data);
   const items: FirebaseFirestore.DocumentData[] = [];
   let scanned = 0;
@@ -537,7 +533,7 @@ export async function readDiscoverableMemberProfile(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['username']);
   const rawUsername = input['username'];
   if (typeof rawUsername !== 'string') {

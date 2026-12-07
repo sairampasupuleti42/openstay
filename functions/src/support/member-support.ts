@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { FieldPath, Timestamp } from 'firebase-admin/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { assertValidSession } from '../auth/sessions.js';
 import { getTargetFirestore } from '../firestore-db.js';
 import { assertStaffPermission, TRUST_SAFETY_POLICY } from '../trust-safety/policy.js';
 
@@ -52,13 +53,8 @@ export const addSupportCaseNote = onCall(callableOptions, (request) =>
 export const getSupportCaseMetrics = onCall(callableOptions, (request) =>
   readSupportCaseMetrics(request, getTargetFirestore()));
 
-function caller(request: CallableRequest<unknown>): string {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError('unauthenticated', 'Sign in to contact support.');
-  if (request.auth?.token.email_verified !== true) {
-    throw new HttpsError('failed-precondition', 'Verify your email before contacting support.');
-  }
-  return uid;
+async function caller(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore): Promise<string> {
+  return (await assertValidSession(request, db)).uid;
 }
 
 function inputObject(data: unknown, fields: string[]): Record<string, unknown> {
@@ -91,8 +87,8 @@ function status(value: unknown): value is SupportStatus {
   return typeof value === 'string' && supportStatuses.includes(value as SupportStatus);
 }
 
-function supportCaller(request: CallableRequest<unknown>): string {
-  return caller(request);
+async function supportCaller(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore): Promise<string> {
+  return caller(request, db);
 }
 
 async function requireSupportPermission(
@@ -210,7 +206,7 @@ export async function submitRequest(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const memberUid = caller(request);
+  const memberUid = await caller(request, db);
   const input = inputObject(request.data, ['message', 'idempotencyKey']);
   const message = normalizeSupportMessage(input['message']);
   const idempotencyKey = input['idempotencyKey'];
@@ -253,7 +249,7 @@ export async function listMyRequests(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const memberUid = caller(request);
+  const memberUid = await caller(request, db);
   const input = inputObject(request.data, ['cursor']);
   const cursor = input['cursor'];
   if (cursor !== null && (typeof cursor !== 'string' || !idPattern.test(cursor))) {
@@ -301,7 +297,7 @@ export async function listStaffCases(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const actorUid = supportCaller(request);
+  const actorUid = await supportCaller(request, db);
   const input = inputObject(request.data, ['cursor', 'status']);
   const { cursor, status: filterStatus } = input;
   if ((cursor !== null && (typeof cursor !== 'string' || !idPattern.test(cursor)))
@@ -350,7 +346,7 @@ export async function getStaffCase(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const actorUid = supportCaller(request);
+  const actorUid = await supportCaller(request, db);
   const input = inputObject(request.data, ['caseId']);
   const caseId = input['caseId'];
   if (typeof caseId !== 'string' || !idPattern.test(caseId)) {
@@ -400,7 +396,7 @@ export async function listStaffCaseNotes(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const actorUid = supportCaller(request);
+  const actorUid = await supportCaller(request, db);
   const input = inputObject(request.data, ['caseId', 'cursor']);
   const { caseId, cursor } = input;
   if (typeof caseId !== 'string' || !idPattern.test(caseId)
@@ -443,7 +439,7 @@ export async function setCaseAssignment(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const actorUid = supportCaller(request);
+  const actorUid = await supportCaller(request, db);
   const input = inputObject(request.data, ['caseId', 'assigneeUid', 'reason']);
   const { caseId, assigneeUid, reason } = input;
   if (typeof caseId !== 'string' || !idPattern.test(caseId)
@@ -494,7 +490,7 @@ export async function transitionCaseStatus(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const actorUid = supportCaller(request);
+  const actorUid = await supportCaller(request, db);
   const input = inputObject(request.data, ['caseId', 'expectedStatus', 'status', 'reason']);
   const { caseId, expectedStatus, status: nextStatus, reason } = input;
   if (typeof caseId !== 'string' || !idPattern.test(caseId)
@@ -556,7 +552,7 @@ export async function addStaffCaseNote(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const actorUid = supportCaller(request);
+  const actorUid = await supportCaller(request, db);
   const input = inputObject(request.data, ['caseId', 'note', 'idempotencyKey']);
   const { caseId, note: rawNote, idempotencyKey } = input;
   if (typeof caseId !== 'string' || !idPattern.test(caseId)) {
@@ -622,7 +618,7 @@ export async function readSupportCaseMetrics(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const actorUid = supportCaller(request);
+  const actorUid = await supportCaller(request, db);
   inputObject(request.data, []);
   return db.runTransaction(async (transaction) => {
     await requireSupportPermission(transaction, db, actorUid, 'support.case.metrics');

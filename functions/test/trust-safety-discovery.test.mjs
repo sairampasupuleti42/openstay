@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { ensureTestSession } from './helpers/session-fixture.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
@@ -24,10 +25,13 @@ const usernameSuffix = runId.replaceAll('-', '')
 after(async () => deleteApp(app));
 
 const uid = (label) => `${label}-${runId}`;
-const call = (userId, data) => ({
-  auth: userId ? { uid: userId, token: { email_verified: true } } : undefined,
+const call = async (userId, data) => {
+  const sid = userId ? await ensureTestSession(db, userId) : undefined;
+  return {
+  auth: userId ? { uid: userId, token: { email_verified: true , ...(sid ? { sid } : {})} } : undefined,
   data,
-});
+};
+};
 
 async function seedProfile(userId, username, changes = {}) {
   await db.doc(`users/${userId}`).set({
@@ -49,7 +53,7 @@ async function seedProfile(userId, username, changes = {}) {
 }
 
 async function optIn(userId, suffix) {
-  return updateDiscoveryConsent(call(userId, {
+  return updateDiscoveryConsent(await call(userId, {
     enabled: true,
     idempotencyKey: `discovery-consent-enable-${suffix}-001`,
   }), db);
@@ -63,7 +67,7 @@ test('discovery is disabled by default and consent revocation removes the public
     seedProfile(memberUid, `member_${usernameSuffix.slice(0, 5)}`),
   ]);
   assert.equal((await db.doc(`publicMemberDiscovery/${memberUid}`).get()).exists, false);
-  const beforeConsent = await searchMembers(call(viewerUid, {
+  const beforeConsent = await searchMembers(await call(viewerUid, {
     filters: {},
     pageSize: 10,
     cursor: null,
@@ -82,7 +86,7 @@ test('discovery is disabled by default and consent revocation removes the public
   await db.doc(`users/${memberUid}`).update({ accountStatus: 'suspended' });
   await syncProjection(db, memberUid);
   assert.equal((await db.doc(`publicMemberDiscovery/${memberUid}`).get()).exists, false);
-  await updateDiscoveryConsent(call(memberUid, {
+  await updateDiscoveryConsent(await call(memberUid, {
     enabled: false,
     idempotencyKey: 'discovery-consent-disable-suspended-001',
   }), db);
@@ -135,7 +139,7 @@ test('member search paginates safely and excludes restrictions, suspensions, and
     ownerUid: blockedReverse,
     blockedUid: viewerUid,
   });
-  const first = await searchMembers(call(viewerUid, {
+  const first = await searchMembers(await call(viewerUid, {
     filters: { country: 'India', city: 'Pune', role: 'traveller' },
     pageSize: 1,
     cursor: null,
@@ -144,7 +148,7 @@ test('member search paginates safely and excludes restrictions, suspensions, and
   assert.equal(first.hasMore, true);
   assert.equal(first.items[0].email, undefined);
   assert.equal(first.items[0].phoneNumber, undefined);
-  const second = await searchMembers(call(viewerUid, {
+  const second = await searchMembers(await call(viewerUid, {
     filters: { country: 'India', city: 'Pune', role: 'traveller' },
     pageSize: 1,
     cursor: first.nextCursor,
@@ -164,7 +168,7 @@ test('member search paginates safely and excludes restrictions, suspensions, and
       },
     },
   });
-  await assert.rejects(searchMembers(call(viewerUid, {
+  await assert.rejects(searchMembers(await call(viewerUid, {
     filters: {},
     pageSize: 1,
     cursor: null,
@@ -185,10 +189,10 @@ test('visibility updates preserve legacy defaults and immediately remove hidden 
   assert.equal(legacyProjection.bio, 'A short public profile.');
   assert.equal(legacyProjection.city, 'Pune');
 
-  await updateDiscoveryVisibility(call(memberUid, { field: 'bio', visible: false }), db);
+  await updateDiscoveryVisibility(await call(memberUid, { field: 'bio', visible: false }), db);
   await Promise.all([
-    updateDiscoveryVisibility(call(memberUid, { field: 'city', visible: false }), db),
-    updateDiscoveryVisibility(call(memberUid, { field: 'interests', visible: false }), db),
+    updateDiscoveryVisibility(await call(memberUid, { field: 'city', visible: false }), db),
+    updateDiscoveryVisibility(await call(memberUid, { field: 'interests', visible: false }), db),
   ]);
   const settings = (await db.doc(`memberDiscoverySettings/${memberUid}`).get()).data();
   assert.equal(settings.visibility.bio, false);
@@ -200,7 +204,7 @@ test('visibility updates preserve legacy defaults and immediately remove hidden 
   assert.equal('bio' in projection, false);
   assert.equal('city' in projection, false);
   assert.equal('interests' in projection, false);
-  const page = await searchMembers(call(viewerUid, {
+  const page = await searchMembers(await call(viewerUid, {
     filters: {},
     pageSize: 10,
     cursor: null,
@@ -230,7 +234,7 @@ test('profile lookup normalizes usernames and returns only visible profile field
     seedProfile(memberUid, username),
   ]);
   await optIn(memberUid, 'profile');
-  await updateDiscoveryVisibility(call(memberUid, { field: 'bio', visible: false }), db);
+  await updateDiscoveryVisibility(await call(memberUid, { field: 'bio', visible: false }), db);
   await db.doc(`profileReviewStats/${memberUid}`).set({
     uid: memberUid,
     reviewCount: 3,
@@ -240,7 +244,7 @@ test('profile lookup normalizes usernames and returns only visible profile field
     requestId: 'private-request',
   });
 
-  const response = await readDiscoverableMemberProfile(call(viewerUid, {
+  const response = await readDiscoverableMemberProfile(await call(viewerUid, {
     username: `  ${username.toUpperCase()}  `,
   }), db);
   assert.deepEqual(response, {
@@ -307,7 +311,7 @@ test('profile lookup masks unavailable targets and enforces caller, restriction,
     },
   });
   await db.doc(`users/${suspendedUid}`).update({ accountStatus: 'suspended' });
-  await updateDiscoveryConsent(call(revokedUid, {
+  await updateDiscoveryConsent(await call(revokedUid, {
     enabled: false,
     idempotencyKey: 'discovery-consent-revoke-stale-projection-001',
   }), db);
@@ -318,22 +322,22 @@ test('profile lookup masks unavailable targets and enforces caller, restriction,
     username: `revoked_${shortId}`,
   });
 
-  const unknown = await readDiscoverableMemberProfile(call(viewerUid, {
+  const unknown = await readDiscoverableMemberProfile(await call(viewerUid, {
     username: `missing_${shortId}`,
   }), db);
-  const blocked = await readDiscoverableMemberProfile(call(viewerUid, {
+  const blocked = await readDiscoverableMemberProfile(await call(viewerUid, {
     username: `blocked_${shortId}`,
   }), db);
-  const restricted = await readDiscoverableMemberProfile(call(viewerUid, {
+  const restricted = await readDiscoverableMemberProfile(await call(viewerUid, {
     username: `restricted_${shortId}`,
   }), db);
-  const reverseBlocked = await readDiscoverableMemberProfile(call(viewerUid, {
+  const reverseBlocked = await readDiscoverableMemberProfile(await call(viewerUid, {
     username: `reverse_${shortId}`,
   }), db);
-  const suspended = await readDiscoverableMemberProfile(call(viewerUid, {
+  const suspended = await readDiscoverableMemberProfile(await call(viewerUid, {
     username: `suspended_${shortId}`,
   }), db);
-  const revokedWithStaleProjection = await readDiscoverableMemberProfile(call(viewerUid, {
+  const revokedWithStaleProjection = await readDiscoverableMemberProfile(await call(viewerUid, {
     username: `revoked_${shortId}`,
   }), db);
   assert.equal(unknown, null);
@@ -343,7 +347,7 @@ test('profile lookup masks unavailable targets and enforces caller, restriction,
   assert.equal(suspended, null);
   assert.equal(revokedWithStaleProjection, null);
 
-  await assert.rejects(readDiscoverableMemberProfile(call(viewerUid, { username: 'bad/name' }), db),
+  await assert.rejects(readDiscoverableMemberProfile(await call(viewerUid, { username: 'bad/name' }), db),
     { code: 'invalid-argument' });
   await assert.rejects(readDiscoverableMemberProfile({
     auth: { uid: viewerUid, token: { email_verified: false } },
@@ -351,7 +355,7 @@ test('profile lookup masks unavailable targets and enforces caller, restriction,
   }, db), { code: 'failed-precondition' });
 
   await db.doc(`users/${viewerUid}`).update({ accountStatus: 'suspended' });
-  await assert.rejects(readDiscoverableMemberProfile(call(viewerUid, {
+  await assert.rejects(readDiscoverableMemberProfile(await call(viewerUid, {
     username: `blocked_${shortId}`,
   }), db), { code: 'failed-precondition' });
   await db.doc(`users/${viewerUid}`).update({ accountStatus: 'active' });
@@ -364,7 +368,7 @@ test('profile lookup masks unavailable targets and enforces caller, restriction,
       },
     },
   });
-  await assert.rejects(readDiscoverableMemberProfile(call(viewerUid, {
+  await assert.rejects(readDiscoverableMemberProfile(await call(viewerUid, {
     username: `blocked_${shortId}`,
   }), db), { code: 'failed-precondition' });
 });
@@ -386,8 +390,8 @@ test('profile lookup rate limit serializes concurrent requests in the caller set
     profileLookupTimestamps: recentLookups,
   }, { merge: true });
 
-  const outcomes = await Promise.allSettled(Array.from({ length: 5 }, () =>
-    readDiscoverableMemberProfile(call(viewerUid, { username: `rate_target_${shortId}` }), db),
+  const outcomes = await Promise.allSettled(Array.from({ length: 5 }, async () =>
+    readDiscoverableMemberProfile(await call(viewerUid, { username: `rate_target_${shortId}` }), db),
   ));
   assert.equal(outcomes.filter((result) => result.status === 'fulfilled').length, 2);
   assert.equal(outcomes.filter((result) => result.status === 'rejected'
@@ -413,7 +417,7 @@ test('profile lookup rate limit expires timestamps after the rolling hour', asyn
     profileLookupTimestamps: expiredLookups,
   }, { merge: true });
 
-  const response = await readDiscoverableMemberProfile(call(viewerUid, {
+  const response = await readDiscoverableMemberProfile(await call(viewerUid, {
     username: `exp_target_${shortId}`,
   }), db);
   assert.ok(response);

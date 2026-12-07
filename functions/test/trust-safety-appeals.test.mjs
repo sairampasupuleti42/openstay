@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { ensureTestSession } from './helpers/session-fixture.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
@@ -28,10 +29,13 @@ after(async () => deleteApp(app));
 
 const uid = (label) => `${label}-${runId}`;
 const id = (value) => createHash('sha256').update(`${runId}:${value}`).digest('hex');
-const call = (userId, data) => ({
-  auth: userId ? { uid: userId, token: { email_verified: true } } : undefined,
+const call = async (userId, data) => {
+  const sid = userId ? await ensureTestSession(db, userId) : undefined;
+  return {
+  auth: userId ? { uid: userId, token: { email_verified: true , ...(sid ? { sid } : {})} } : undefined,
   data,
-});
+};
+};
 
 async function seedUser(userId, role) {
   await db.doc(`users/${userId}`).set({ uid: userId, accountStatus: 'active' });
@@ -57,7 +61,7 @@ async function seedDecision(caseId, targetUid, reporterUid, actorUid, key) {
     status: 'investigating',
     updatedAt: Timestamp.now(),
   });
-  return applyRestriction(call(actorUid, {
+  return applyRestriction(await call(actorUid, {
     targetUid,
     scope: 'HOSTING',
     level: 2,
@@ -96,22 +100,22 @@ test('appeals remain available to suspended members and require independent revi
     moderatorUid,
     'appeal-second-restriction-01',
   );
-  const appealOptions = await listAppealableDecisions(call(targetUid, { cursor: null }), db);
+  const appealOptions = await listAppealableDecisions(await call(targetUid, { cursor: null }), db);
   const originalAppealOption = appealOptions.items.find(
     (item) => item.decisionActionId === original.actionId,
   );
   assert.equal(originalAppealOption.reason, 'Reviewed evidence supports a temporary restriction.');
   assert.ok(new Date(originalAppealOption.restrictionEndsAt).getTime() > Date.now());
-  assert.equal((await listAppealableDecisions(call(outsiderUid, { cursor: null }), db)).items.length, 0);
+  assert.equal((await listAppealableDecisions(await call(outsiderUid, { cursor: null }), db)).items.length, 0);
   await db.doc(`users/${targetUid}`).update({ accountStatus: 'suspended' });
 
-  const appeal = await submitAppeal(call(targetUid, {
+  const appeal = await submitAppeal(await call(targetUid, {
     decisionActionId: original.actionId,
     reason: 'The original case relied on incorrect information.',
     idempotencyKey: 'member-appeal-submission-0001',
   }), db);
   assert.equal(appeal.status, 'submitted');
-  assert.deepEqual(await listMemberAppeals(call(targetUid, { cursor: null }), db), {
+  assert.deepEqual(await listMemberAppeals(await call(targetUid, { cursor: null }), db), {
     items: [{
       appealId: appeal.appealId,
       status: 'submitted',
@@ -120,35 +124,35 @@ test('appeals remain available to suspended members and require independent revi
     }],
     nextCursor: null,
   });
-  assert.equal((await getMemberAppeal(call(targetUid, { appealId: appeal.appealId }), db)).reason,
+  assert.equal((await getMemberAppeal(await call(targetUid, { appealId: appeal.appealId }), db)).reason,
     'The original case relied on incorrect information.');
-  await assert.rejects(getMemberAppeal(call(outsiderUid, { appealId: appeal.appealId }), db), {
+  await assert.rejects(getMemberAppeal(await call(outsiderUid, { appealId: appeal.appealId }), db), {
     code: 'not-found',
   });
-  await assert.rejects(submitAppeal(call(targetUid, {
+  await assert.rejects(submitAppeal(await call(targetUid, {
     decisionActionId: original.actionId,
     reason: 'Duplicate appeal.',
     idempotencyKey: 'member-appeal-submission-0002',
   }), db), { code: 'already-exists' });
 
-  await assert.rejects(claimAppeal(call(moderatorUid, { appealId: appeal.appealId }), db), {
+  await assert.rejects(claimAppeal(await call(moderatorUid, { appealId: appeal.appealId }), db), {
     code: 'permission-denied',
   });
-  await assert.rejects(claimAppeal(call(targetUid, { appealId: appeal.appealId }), db), {
+  await assert.rejects(claimAppeal(await call(targetUid, { appealId: appeal.appealId }), db), {
     code: 'failed-precondition',
   });
-  const queue = await listReviewAppeals(call(reviewerUid, { cursor: null }), db);
+  const queue = await listReviewAppeals(await call(reviewerUid, { cursor: null }), db);
   const queuedAppeal = queue.items.find((item) => item.appealId === appeal.appealId);
   assert.equal(queuedAppeal.reason, 'The original case relied on incorrect information.');
   assert.equal(queuedAppeal.decision.action, 'restriction_applied');
   assert.equal(queuedAppeal.decision.scope, 'HOSTING');
-  const reporterQueue = await listReviewAppeals(call(reporterUid, { cursor: null }), db);
+  const reporterQueue = await listReviewAppeals(await call(reporterUid, { cursor: null }), db);
   assert.ok(!reporterQueue.items.some((item) => item.appealId === appeal.appealId));
-  assert.deepEqual(await claimAppeal(call(reviewerUid, { appealId: appeal.appealId }), db), {
+  assert.deepEqual(await claimAppeal(await call(reviewerUid, { appealId: appeal.appealId }), db), {
     appealId: appeal.appealId,
     status: 'under_review',
   });
-  const outcome = await decideAppeal(call(reviewerUid, {
+  const outcome = await decideAppeal(await call(reviewerUid, {
     appealId: appeal.appealId,
     outcome: 'overturned',
     reason: 'Independent review confirmed the original conclusion was unsupported.',
@@ -161,7 +165,7 @@ test('appeals remain available to suspended members and require independent revi
   assert.equal(summary.activeScopes.HOSTING.expiresAt.toMillis(),
     (await restrictionRef(db, targetUid, independentRestriction.restrictionId).get())
       .data().expiresAt.toMillis());
-  const memberResult = await getMemberAppeal(call(targetUid, { appealId: appeal.appealId }), db);
+  const memberResult = await getMemberAppeal(await call(targetUid, { appealId: appeal.appealId }), db);
   assert.equal(memberResult.outcome, 'overturned');
   assert.equal(memberResult.decisionReason,
     'Independent review confirmed the original conclusion was unsupported.');
@@ -186,13 +190,13 @@ test('modified appeals safely replace the selected restriction and preserve othe
     adminUid,
     'modified-original-restriction-0001',
   );
-  const appeal = await submitAppeal(call(targetUid, {
+  const appeal = await submitAppeal(await call(targetUid, {
     decisionActionId: original.actionId,
     reason: 'The duration was excessive for this incident.',
     idempotencyKey: 'modified-appeal-submission-0001',
   }), db);
-  await claimAppeal(call(reviewerUid, { appealId: appeal.appealId }), db);
-  const decision = await decideAppeal(call(reviewerUid, {
+  await claimAppeal(await call(reviewerUid, { appealId: appeal.appealId }), db);
+  const decision = await decideAppeal(await call(reviewerUid, {
     appealId: appeal.appealId,
     outcome: 'modified',
     level: 3,
@@ -245,7 +249,7 @@ test('community content appeals preserve evidence, enforce independence, and res
       legalHold: false,
     }),
   ]);
-  const removal = await moderateContent(call(moderatorUid, {
+  const removal = await moderateContent(await call(moderatorUid, {
     caseId,
     action: 'remove',
     reason: 'Reason provided to the author.',
@@ -256,7 +260,7 @@ test('community content appeals preserve evidence, enforce independence, and res
   assert.equal(removalNotices.docs.filter((doc) =>
     doc.data().type === 'community_content_moderated').length, 1);
   const originalAction = (await db.doc(`moderationActions/${removal.actionId}`).get()).data();
-  const appeal = await submitAppeal(call(targetUid, {
+  const appeal = await submitAppeal(await call(targetUid, {
     decisionActionId: removal.actionId,
     reason: 'The post was taken out of context.',
     additionalEvidence: 'Additional context relevant to the original post.',
@@ -272,18 +276,18 @@ test('community content appeals preserve evidence, enforce independence, and res
     doc.data().type === 'community_appeal_submitted').length, 1);
   assert.equal((await db.doc(`moderationActions/${removal.actionId}`).get())
     .data().action, 'community_content_removed');
-  await assert.rejects(submitAppeal(call(targetUid, {
+  await assert.rejects(submitAppeal(await call(targetUid, {
     decisionActionId: removal.actionId,
     reason: 'A second appeal.',
     idempotencyKey: 'content-appeal-submission-0002',
   }), db), { code: 'already-exists' });
 
-  const queue = await listReviewAppeals(call(reviewerUid, { cursor: null }), db);
+  const queue = await listReviewAppeals(await call(reviewerUid, { cursor: null }), db);
   const queued = queue.items.find((item) => item.appealId === appeal.appealId);
   assert.equal(queued.additionalEvidence, 'Additional context relevant to the original post.');
   assert.equal(queued.contentEvidence, 'Original content preserved for an independent review.');
   assert.ok(!JSON.stringify(queued).includes(reporterUid));
-  await assert.rejects(claimAppeal(call(moderatorUid, { appealId: appeal.appealId }), db), {
+  await assert.rejects(claimAppeal(await call(moderatorUid, { appealId: appeal.appealId }), db), {
     code: 'permission-denied',
   });
 
@@ -333,61 +337,61 @@ test('community content appeals preserve evidence, enforce independence, and res
         ratingTotal: 3,
       }),
     ]);
-    const report = await submitReport(call(subjectUid, {
+    const report = await submitReport(await call(subjectUid, {
       targetType: 'stayReview',
       targetId: reviewId,
       category: 'BEHAVIOUR',
       description: 'This review concerns me.',
       idempotencyKey: 'stay-review-appeal-report-01',
     }), db);
-    const hidden = await moderateReview(call(moderatorUid, {
+    const hidden = await moderateReview(await call(moderatorUid, {
       caseId: report.caseId,
       action: 'hide',
       reason: 'The reported review needs moderation.',
       idempotencyKey: 'stay-review-appeal-hide-01',
     }), db);
-    const appeal = await submitAppeal(call(authorUid, {
+    const appeal = await submitAppeal(await call(authorUid, {
       decisionActionId: hidden.actionId,
       reason: 'The review should be restored after independent review.',
       idempotencyKey: 'stay-review-appeal-submit-01',
     }), db);
-    await assert.rejects(claimAppeal(call(subjectUid, { appealId: appeal.appealId }), db), {
+    await assert.rejects(claimAppeal(await call(subjectUid, { appealId: appeal.appealId }), db), {
       code: 'permission-denied',
     });
-    assert.ok(!(await listReviewAppeals(call(subjectUid, { cursor: null }), db)).items
+    assert.ok(!(await listReviewAppeals(await call(subjectUid, { cursor: null }), db)).items
       .some((item) => item.appealId === appeal.appealId));
-    const queue = await listReviewAppeals(call(reviewerUid, { cursor: null }), db);
+    const queue = await listReviewAppeals(await call(reviewerUid, { cursor: null }), db);
     const queued = queue.items.find((item) => item.appealId === appeal.appealId);
     assert.equal(queued.targetType, 'stayReview');
     assert.equal(queued.contentEvidence, 'Private review note for appeal.');
     assert.equal(Object.hasOwn(queued, 'reporterUid'), false);
-    await claimAppeal(call(reviewerUid, { appealId: appeal.appealId }), db);
+    await claimAppeal(await call(reviewerUid, { appealId: appeal.appealId }), db);
     const decisionInput = {
       appealId: appeal.appealId,
       outcome: 'overturned',
       reason: 'Independent review supports restoration.',
       idempotencyKey: 'stay-review-appeal-decision-01',
     };
-    const decision = await decideAppeal(call(reviewerUid, decisionInput), db);
+    const decision = await decideAppeal(await call(reviewerUid, decisionInput), db);
     assert.equal(decision.outcome, 'overturned');
-    assert.deepEqual(await decideAppeal(call(reviewerUid, decisionInput), db), decision);
+    assert.deepEqual(await decideAppeal(await call(reviewerUid, decisionInput), db), decision);
     assert.equal((await db.doc(`stayReviews/${reviewId}`).get()).data().status, 'published');
     assert.equal((await db.doc(`publishedStayReviews/${reviewId}`).get()).data().text, null);
     assert.equal((await db.doc(`profileReviewStats/${subjectUid}`).get()).data().reviewCount, 1);
-    const authorAppeal = await getMemberAppeal(call(authorUid, { appealId: appeal.appealId }), db);
+    const authorAppeal = await getMemberAppeal(await call(authorUid, { appealId: appeal.appealId }), db);
     assert.equal(authorAppeal.outcome, 'overturned');
     assert.equal(authorAppeal.decisionReason, 'Independent review supports restoration.');
   });
-  await assert.rejects(claimAppeal(call(reporterUid, { appealId: appeal.appealId }), db), {
+  await assert.rejects(claimAppeal(await call(reporterUid, { appealId: appeal.appealId }), db), {
     code: 'permission-denied',
   });
   assert.equal((await db.doc(`appeals/${appeal.appealId}`).get()).data().status, 'submitted');
-  await claimAppeal(call(reviewerUid, { appealId: appeal.appealId }), db);
+  await claimAppeal(await call(reviewerUid, { appealId: appeal.appealId }), db);
   const assignmentNotices = await db.collection('notifications')
     .where('recipientUid', '==', reviewerUid).get();
   assert.equal(assignmentNotices.docs.filter((doc) =>
     doc.data().type === 'community_appeal_assigned').length, 1);
-  const decision = await decideAppeal(call(reviewerUid, {
+  const decision = await decideAppeal(await call(reviewerUid, {
     appealId: appeal.appealId,
     outcome: 'overturned',
     reason: 'Independent review supports restoring the content.',
@@ -430,7 +434,7 @@ test('community content appeals preserve evidence, enforce independence, and res
       updatedAt: now,
     }),
   ]);
-  const expiredRemoval = await moderateContent(call(moderatorUid, {
+  const expiredRemoval = await moderateContent(await call(moderatorUid, {
     caseId: expiredCaseId,
     action: 'remove',
     reason: 'This decision will be outside the appeal window.',
@@ -439,7 +443,7 @@ test('community content appeals preserve evidence, enforce independence, and res
   await db.doc(`moderationActions/${expiredRemoval.actionId}`).update({
     notifiedAt: Timestamp.fromMillis(Date.now() - 31 * 24 * 60 * 60 * 1000),
   });
-  await assert.rejects(submitAppeal(call(targetUid, {
+  await assert.rejects(submitAppeal(await call(targetUid, {
     decisionActionId: expiredRemoval.actionId,
     reason: 'This appeal is late.',
     idempotencyKey: 'content-appeal-expired-submit-001',

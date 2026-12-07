@@ -14,6 +14,7 @@ const https_1 = require("firebase-functions/v2/https");
 const scheduler_1 = require("firebase-functions/v2/scheduler");
 const logger_1 = require("firebase-functions/logger");
 const app_check_js_1 = require("../app-check.js");
+const sessions_js_1 = require("../auth/sessions.js");
 const firestore_db_js_1 = require("../firestore-db.js");
 const policy_js_1 = require("../trust-safety/policy.js");
 const region = 'us-central1';
@@ -118,14 +119,8 @@ exports.notifyNewConversationMessage = (0, firestore_2.onDocumentCreated)({ docu
 exports.markNotificationRead = (0, https_1.onCall)(options, (request) => readOneNotification(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.markAllNotificationsRead = (0, https_1.onCall)(options, (request) => readAllNotifications(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.purgeExpiredNotifications = (0, scheduler_1.onSchedule)({ region, schedule: 'every 5 minutes', timeoutSeconds: 540 }, async () => { await deleteExpiredNotifications((0, firestore_db_js_1.getTargetFirestore)()); });
-function caller(request) {
-    const uid = request.auth?.uid;
-    if (!uid)
-        throw new https_1.HttpsError('unauthenticated', 'Sign in to manage notifications.');
-    if (request.auth?.token.email_verified !== true) {
-        throw new https_1.HttpsError('failed-precondition', 'Verify your email before managing notifications.');
-    }
-    return uid;
+async function caller(request, db) {
+    return (await (0, sessions_js_1.assertValidSession)(request, db)).uid;
 }
 function object(data, fields) {
     if (!data || typeof data !== 'object' || Array.isArray(data)
@@ -297,7 +292,7 @@ async function processMessageNotification(event, db) {
     await createNotification(db, `conversations/${event.conversationId}/messages/${event.messageId}`, recipientUid, conversation['requestId'], content['new_message'], event.conversationId);
 }
 async function activeCaller(request, db) {
-    const uid = caller(request);
+    const uid = await caller(request, db);
     await (0, policy_js_1.assertEligibleOutsideTransaction)(db, uid, 'FULL_ACCOUNT');
     return uid;
 }

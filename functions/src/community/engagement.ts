@@ -5,6 +5,7 @@ import {
 } from 'firebase-admin/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
+import { assertValidSession } from '../auth/sessions.js';
 import { getTargetFirestore } from '../firestore-db.js';
 import { readBlockRelationship } from '../trust/blocking.js';
 import {
@@ -67,13 +68,8 @@ export const getCommunityNotificationPreferences = onCall(callableOptions, (requ
 export const setCommunityNotificationPreferences = onCall(callableOptions, (request) =>
   updateNotificationPreferences(request, getTargetFirestore()));
 
-function caller(request: CallableRequest<unknown>): string {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError('unauthenticated', 'Sign in to continue.');
-  if (request.auth?.token.email_verified !== true) {
-    throw new HttpsError('failed-precondition', 'Verify your email before continuing.');
-  }
-  return uid;
+async function caller(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore): Promise<string> {
+  return (await assertValidSession(request, db)).uid;
 }
 
 function inputObject(data: unknown, fields: string[]): Record<string, unknown> {
@@ -264,7 +260,7 @@ export async function listFeed(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['feed', 'cursor']);
   const feed = input['feed'];
   if (feed !== 'following' && feed !== 'discover') {
@@ -488,7 +484,7 @@ export async function readPostEngagement(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['postId']);
   const postId = input['postId'];
   if (typeof postId !== 'string' || !postIdPattern.test(postId)) {
@@ -534,7 +530,7 @@ export async function readPostEngagement(
 }
 
 export async function updateFollow(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['targetUsername', 'following', 'idempotencyKey']);
   const targetUsername = input['targetUsername'];
   const following = input['following'];
@@ -679,7 +675,7 @@ export async function updateFollow(request: CallableRequest<unknown>, db: Fireba
 }
 
 export async function updateReaction(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['postId', 'liked', 'idempotencyKey']);
   const { postId, liked, idempotencyKey } = input;
   if (typeof postId !== 'string' || !postIdPattern.test(postId)
@@ -746,7 +742,7 @@ export async function updateReaction(request: CallableRequest<unknown>, db: Fire
 }
 
 export async function readComments(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['postId', 'cursor']);
   const postId = input['postId'];
   if (typeof postId !== 'string' || !postIdPattern.test(postId)) {
@@ -823,7 +819,7 @@ export async function readComments(request: CallableRequest<unknown>, db: Fireba
 }
 
 export async function createComment(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['postId', 'body', 'idempotencyKey']);
   const { postId, idempotencyKey } = input;
   const body = typeof input['body'] === 'string' ? input['body'].trim() : '';
@@ -892,7 +888,7 @@ export async function createComment(request: CallableRequest<unknown>, db: Fireb
 }
 
 export async function editComment(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['postId', 'commentId', 'body', 'idempotencyKey']);
   const { postId, commentId, idempotencyKey } = input;
   const body = typeof input['body'] === 'string' ? input['body'].trim() : '';
@@ -946,7 +942,7 @@ export async function editComment(request: CallableRequest<unknown>, db: Firebas
 }
 
 export async function removeComment(request: CallableRequest<unknown>, db: FirebaseFirestore.Firestore) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['postId', 'commentId', 'idempotencyKey']);
   const { postId, commentId, idempotencyKey } = input;
   if (typeof postId !== 'string' || !postIdPattern.test(postId)
@@ -1008,7 +1004,7 @@ export async function readNotificationPreferences(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   inputObject(request.data, []);
   await db.runTransaction(async (transaction) => {
     await assertEligible(transaction, db, uid, 'FULL_ACCOUNT');
@@ -1033,7 +1029,7 @@ export async function updateNotificationPreferences(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ) {
-  const uid = caller(request);
+  const uid = await caller(request, db);
   const input = inputObject(request.data, ['followers', 'likes', 'comments']);
   if (notificationPreferences.some((key) => typeof input[key] !== 'boolean')
       || Object.keys(input).length !== notificationPreferences.length) {
