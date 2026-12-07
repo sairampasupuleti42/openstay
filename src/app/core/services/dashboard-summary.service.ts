@@ -1,5 +1,6 @@
 import { Injectable, Injector, inject } from '@angular/core';
 import { FirebaseApp } from '@angular/fire/app';
+import { Auth } from '@angular/fire/auth';
 import { Firestore } from '@angular/fire/firestore';
 import {
   HOST_PARTICIPATION_TERMS_DIGEST,
@@ -10,15 +11,18 @@ import {
   HostProfileEvaluation,
   RequestWorkflowSummary,
   evaluateHostProfileState,
-  summarizeHostListings,
-  summarizeRequests,
-  todayCalendarDate,
 } from '../hosting/host-traveler-workflow-logic';
-import { ConversationService } from './conversation.service';
 import { HostProfileService } from './host-profile.service';
-import { HostingRequestService } from './hosting-request.service';
-import { ListingService } from './listing.service';
 import { NotificationService } from './notification.service';
+import { environment } from '../../../environments/environment';
+
+interface ServerDashboardSummary {
+  travellerRequests: RequestWorkflowSummary | null;
+  incomingRequests: RequestWorkflowSummary | null;
+  listings: HostListingSummary | null;
+  unreadMessages: number | null;
+  warnings: string[];
+}
 
 export interface DashboardSummary {
   hostEvaluation: HostProfileEvaluation;
@@ -31,40 +35,28 @@ export interface DashboardSummary {
   warnings: string[];
 }
 
-const EMPTY_LISTING_SUMMARY: HostListingSummary = {
-  total: 0,
-  draft: 0,
-  published: 0,
-  paused: 0,
-  archived: 0,
-};
-
 @Injectable({ providedIn: 'root' })
 export class DashboardSummaryService {
   private readonly injector = inject(Injector);
+  private functions?: ReturnType<typeof import('firebase/functions').getFunctions>;
 
-  async loadForUser(uid: string): Promise<DashboardSummary | null> {
-    if (!uid) return null;
+  async loadForCurrentUser(): Promise<DashboardSummary | null> {
     const app = this.injector.get(FirebaseApp, null);
+    const uid = this.injector.get(Auth, null)?.currentUser?.uid;
     const firestore = this.injector.get(Firestore, null);
-    if (!app || !firestore) {
+    if (!app || !firestore || !uid) {
       return null;
     }
 
     const hostProfiles = this.injector.get(HostProfileService);
-    const listingsService = this.injector.get(ListingService);
-    const requestService = this.injector.get(HostingRequestService);
     const notificationsService = this.injector.get(NotificationService);
-    const conversationService = this.injector.get(ConversationService);
-    const today = todayCalendarDate();
     const warnings: string[] = [];
 
-    const [profileResult, consentResult, mineResult, notifResult, convResult] = await Promise.allSettled([
+    const [profileResult, consentResult, summaryResult, notifResult] = await Promise.allSettled([
       hostProfiles.getOwnProfile(true),
       hostProfiles.getOwnConsentState(true),
-      requestService.list('mine', null),
+      this.loadServerSummary(),
       notificationsService.unreadCount(uid),
-      conversationService.list(null),
     ]);
 
     const profile = profileResult.status === 'fulfilled' ? profileResult.value : null;
@@ -90,35 +82,12 @@ export class DashboardSummaryService {
       HOST_PARTICIPATION_TERMS_DIGEST,
     );
 
-    let listingsSummary: HostListingSummary | null = EMPTY_LISTING_SUMMARY;
-    let incomingSummary: RequestWorkflowSummary | null = summarizeRequests([], today);
-
-    if (profile) {
-      const [ownListingsResult, incomingResult] = await Promise.allSettled([
-        listingsService.getOwnListings(20),
-        requestService.list('incoming', null),
-      ]);
-
-      if (ownListingsResult.status === 'fulfilled') {
-        listingsSummary = summarizeHostListings(ownListingsResult.value);
-      } else {
-        listingsSummary = null;
-        warnings.push('Could not load your host listings summary.');
-      }
-
-      if (incomingResult.status === 'fulfilled') {
-        incomingSummary = summarizeRequests(incomingResult.value.items, today);
-      } else {
-        incomingSummary = null;
-        warnings.push('Could not load incoming hosting requests.');
-      }
-    }
-
-    let travellerRequests: RequestWorkflowSummary | null = null;
-    if (mineResult.status === 'fulfilled') {
-      travellerRequests = summarizeRequests(mineResult.value.items, today);
+    let serverSummary: ServerDashboardSummary | null = null;
+    if (summaryResult.status === 'fulfilled') {
+      serverSummary = summaryResult.value;
+      warnings.push(...serverSummary.warnings);
     } else {
-      warnings.push('Could not load your travel requests.');
+      warnings.push('Could not load your dashboard summaries.');
     }
 
     let unreadNotifications: number | null = null;
@@ -128,25 +97,30 @@ export class DashboardSummaryService {
       warnings.push('Could not load unread notifications count.');
     }
 
-    let unreadMessages: number | null = null;
-    if (convResult.status === 'fulfilled') {
-      unreadMessages = convResult.value.items.reduce(
-        (total, item) => total + (Number.isFinite(item.unreadCount) ? item.unreadCount : 0),
-        0,
-      );
-    } else {
-      warnings.push('Could not load unread messages count.');
-    }
-
     return {
       hostEvaluation,
       hostDisplayName: profile?.displayName ?? null,
-      listings: listingsSummary,
-      travellerRequests,
-      incomingRequests: incomingSummary,
+      listings: serverSummary?.listings ?? null,
+      travellerRequests: serverSummary?.travellerRequests ?? null,
+      incomingRequests: serverSummary?.incomingRequests ?? null,
       unreadNotifications,
-      unreadMessages,
+      unreadMessages: serverSummary?.unreadMessages ?? null,
       warnings,
     };
+  }
+
+  private async loadServerSummary(): Promise<ServerDashboardSummary> {
+    const sdk = await import('firebase/functions');
+    if (!this.functions) {
+      const app = this.injector.get(FirebaseApp);
+      this.functions = sdk.getFunctions(app, 'us-central1');
+      if (environment.useEmulators) {
+        sdk.connectFunctionsEmulator(this.functions, '127.0.0.1', 5001);
+      }
+    }
+    return (await sdk.httpsCallable<Record<string, never>, ServerDashboardSummary>(
+      this.functions,
+      'getMyDashboardSummary',
+    )({})).data;
   }
 }

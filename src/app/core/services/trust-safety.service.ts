@@ -1,5 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { FirebaseApp } from '@angular/fire/app';
+import { Auth } from '@angular/fire/auth';
+import { AuthService } from '../auth/auth.service';
 import { environment } from '../../../environments/environment';
 import { backendErrorMessage } from '../errors/backend-error-message';
 import {
@@ -30,6 +32,8 @@ import {
 @Injectable({ providedIn: 'root' })
 export class TrustSafetyService {
   private readonly app = inject(FirebaseApp);
+  private readonly auth = inject(AuthService);
+  private readonly firebaseAuth = inject(Auth);
   private functions?: ReturnType<typeof import('firebase/functions').getFunctions>;
 
   submitReport(input: TrustReportInput): Promise<{ reportId: string; caseId: string; status: string }> {
@@ -134,6 +138,30 @@ export class TrustSafetyService {
     idempotencyKey: string;
   }): Promise<{ actionId: string; action: 'remove' | 'restore' }> {
     return this.call('moderateCommunityContent', input);
+  }
+
+  moderateStayReview(input: {
+    caseId: string;
+    action: 'hide' | 'restore';
+    reason: string;
+    idempotencyKey: string;
+  }): Promise<{ actionId: string; action: 'hide' | 'restore' }> {
+    return this.call('moderateStayReview', input);
+  }
+
+  listMyStayReviewModerationDecisions(): Promise<{
+    items: {
+      decisionActionId: string;
+      rating: number;
+      text: string | null;
+      status: string;
+      outcome: string | null;
+      appealDeadline: string;
+      canAppeal: boolean;
+      createdAt: string;
+    }[];
+  }> {
+    return this.call('listMyStayReviewModerationDecisions', {});
   }
 
   listMyCommunityModerationDecisions(): Promise<{
@@ -278,8 +306,16 @@ export class TrustSafetyService {
   }
 
   private async call<Input, Output>(name: string, input: Input): Promise<Output> {
+    const user = await this.auth.requireCurrentUser();
     const { sdk, functions } = await this.getFunctions();
-    return (await sdk.httpsCallable<Input, Output>(functions, name)(input)).data;
+    if (this.firebaseAuth.currentUser?.uid !== user.uid) {
+      throw new Error('AUTH_ACCOUNT_CHANGED');
+    }
+    const result = await sdk.httpsCallable<Input, Output>(functions, name)(input);
+    if (this.firebaseAuth.currentUser?.uid !== user.uid) {
+      throw new Error('AUTH_ACCOUNT_CHANGED');
+    }
+    return result.data;
   }
 
   private async getFunctions() {

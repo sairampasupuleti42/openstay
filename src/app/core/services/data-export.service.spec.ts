@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { FirebaseApp } from '@angular/fire/app';
-import { Auth } from '@angular/fire/auth';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AuthService } from '../auth/auth.service';
 import { DataExportService } from './data-export.service';
 
 const mocks = vi.hoisted(() => ({ getFunctions: vi.fn(), httpsCallable: vi.fn(), connectFunctionsEmulator: vi.fn() }));
@@ -30,9 +30,13 @@ describe('DataExportService', () => {
     });
     mocks.getFunctions.mockReturnValue({});
     mocks.httpsCallable.mockReturnValue(call);
+    const auth = {
+      currentUser: { uid: 'member' },
+      requireCurrentUser: vi.fn().mockResolvedValue({ uid: 'member' }),
+    };
     TestBed.configureTestingModule({
       providers: [DataExportService, { provide: FirebaseApp, useValue: {} },
-        { provide: Auth, useValue: { currentUser: { uid: 'member' } } }],
+        { provide: AuthService, useValue: auth }],
     });
     const service = TestBed.inject(DataExportService);
     let parts: BlobPart[] = [];
@@ -53,5 +57,6 @@ describe('DataExportService', () => {
     expect(result.sections.posts.map((item: { id: number }) => item.id))
       .toEqual(Array.from({ length: 110 }, (_, index) => index));
     expect(call.mock.calls.filter(([input]) => input.category === 'posts' && input.cursor === null)).toHaveLength(2);
+    expect(auth.requireCurrentUser).toHaveBeenCalled();
   });
 });

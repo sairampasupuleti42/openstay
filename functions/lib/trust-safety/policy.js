@@ -332,6 +332,17 @@ function caseReporters(data) {
             ? [data['reporterUid']]
             : [];
 }
+function caseConflictsActor(data, uid) {
+    const conflicts = data['conflictUids'];
+    const reporters = data['reporterUids'];
+    return data['targetUid'] === uid
+        || caseReporters(data).includes(uid)
+        || Array.isArray(conflicts) && conflicts.includes(uid)
+        || conflicts !== undefined
+            && (!Array.isArray(conflicts) || !conflicts.every((value) => typeof value === 'string'))
+        || reporters !== undefined
+            && (!Array.isArray(reporters) || !reporters.every((value) => typeof value === 'string'));
+}
 async function changeStaffRole(request, db) {
     const actorUid = requireCaller(request);
     const input = parseObject(request.data, ['targetUid', 'role', 'reason', 'idempotencyKey']);
@@ -500,10 +511,10 @@ async function applyRestriction(request, db) {
         }
         const caseData = moderationCase.data();
         if (!caseData || caseData['status'] === 'closed'
+            || caseData['targetType'] === 'stayReview'
             || caseData['targetUid'] !== targetUid
-            || caseReporters(caseData).includes(actorUid)
-            || (caseData['assignedTo'] && caseData['assignedTo'] !== actorUid)
-            || caseData['targetUid'] === actorUid) {
+            || caseConflictsActor(caseData, actorUid)
+            || (caseData['assignedTo'] && caseData['assignedTo'] !== actorUid)) {
             throw new https_1.HttpsError('failed-precondition', 'This case cannot be used for this decision.');
         }
         if (!target.exists || target.data()?.['accountStatus'] === 'deleted') {
@@ -664,10 +675,10 @@ async function revokeRestriction(request, db) {
         }
         const caseData = moderationCase.data();
         if (!caseData || caseData['status'] === 'closed'
+            || caseData['targetType'] === 'stayReview'
             || caseData['targetUid'] !== targetUid
-            || caseReporters(caseData).includes(actorUid)
-            || (caseData['assignedTo'] && caseData['assignedTo'] !== actorUid)
-            || caseData['targetUid'] === actorUid) {
+            || caseConflictsActor(caseData, actorUid)
+            || (caseData['assignedTo'] && caseData['assignedTo'] !== actorUid)) {
             throw new https_1.HttpsError('failed-precondition', 'This case cannot be used for this reversal.');
         }
         const current = state.data();

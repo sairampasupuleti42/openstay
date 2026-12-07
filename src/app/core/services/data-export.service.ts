@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { FirebaseApp } from '@angular/fire/app';
-import { Auth } from '@angular/fire/auth';
+import { AuthService } from '../auth/auth.service';
 import { environment } from '../../../environments/environment';
 
 const categories = ['account', 'posts', 'comments', 'reactions', 'follows', 'notifications', 'listings', 'travel', 'hosting', 'reviews', 'conversations', 'messages'] as const;
@@ -13,12 +13,12 @@ interface ExportPage {
 @Injectable({ providedIn: 'root' })
 export class DataExportService {
   private readonly app = inject(FirebaseApp);
-  private readonly auth = inject(Auth);
+  private readonly auth = inject(AuthService);
   private functions?: ReturnType<typeof import('firebase/functions').getFunctions>;
 
   async download(progress: (category: string) => void): Promise<void> {
-    const uid = this.auth.currentUser?.uid;
-    if (!uid) throw new Error('Sign in before exporting your data.');
+    const user = await this.auth.requireCurrentUser();
+    const uid = user.uid;
     const sdk = await import('firebase/functions');
     if (!this.functions) {
       this.functions = sdk.getFunctions(this.app, 'us-central1');
@@ -29,6 +29,7 @@ export class DataExportService {
     );
     const readPage = async (category: Category, cursor: string | null): Promise<ExportPage> => {
       for (let attempt = 0; ; attempt++) {
+        await this.auth.requireCurrentUser();
         if (this.auth.currentUser?.uid !== uid) throw new Error('Your account changed. Start the export again.');
         try {
           const page = (await call({ category, cursor })).data;

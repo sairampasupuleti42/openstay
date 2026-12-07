@@ -41,6 +41,9 @@
             <p><strong>Preserved content evidence</strong></p>
             <p>{{ appeal.contentEvidence }}</p>
           }
+          @if (appeal.reviewRating !== null && appeal.reviewRating !== undefined) {
+            <p><strong>Stay review rating:</strong> {{ appeal.reviewRating }}/5</p>
+          }
         </article>
         <article class="context">
           <h3>Member’s appeal</h3>
@@ -60,6 +63,9 @@
                 @if (appeal.decision.action === 'community_content_removed') {
                   <mat-option value="upheld">Uphold content removal</mat-option>
                   <mat-option value="overturned">Restore the content</mat-option>
+                } @else if (appeal.decision.action === 'stay_review_hidden') {
+                  <mat-option value="upheld">Uphold review removal</mat-option>
+                  <mat-option value="overturned">Restore the review</mat-option>
                 } @else {
                   <mat-option value="upheld">Uphold original decision</mat-option>
                   <mat-option value="overturned">Overturn original decision</mat-option>

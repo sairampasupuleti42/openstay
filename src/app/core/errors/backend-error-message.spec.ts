@@ -18,8 +18,23 @@ describe('backendErrorMessage', () => {
       .toContain('too long to respond');
     expect(backendErrorMessage({ code: 'functions/unauthenticated' }))
       .toContain('Sign in again');
+    expect(backendErrorMessage(new Error('AUTH_SESSION_EXPIRED')))
+      .toContain('Sign in again');
     expect(backendErrorMessage({ code: 'firestore/permission-denied', message: 'rules details' }))
       .toBe('You do not have permission to complete this action.');
+  });
+
+  it('does not classify App Check, permission or network failures as expired authentication', () => {
+    expect(backendErrorMessage({
+      code: 'functions/unauthenticated',
+      message: 'App Check token is invalid.',
+    })).toBe('App verification failed. Refresh the page and try again.');
+    expect(backendErrorMessage({
+      code: 'functions/permission-denied',
+      message: 'Sign in is not allowed for this operation.',
+    })).toBe('You do not have permission to complete this action.');
+    expect(backendErrorMessage({ code: 'auth/network-request-failed' }))
+      .toBe('Check your internet connection and try again.');
   });
 
   it('preserves expected user-facing callable errors and safe local errors', () => {

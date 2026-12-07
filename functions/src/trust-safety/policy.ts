@@ -407,6 +407,18 @@ function caseReporters(data: FirebaseFirestore.DocumentData): string[] {
       : [];
 }
 
+function caseConflictsActor(data: FirebaseFirestore.DocumentData, uid: string): boolean {
+  const conflicts = data['conflictUids'];
+  const reporters = data['reporterUids'];
+  return data['targetUid'] === uid
+    || caseReporters(data).includes(uid)
+    || Array.isArray(conflicts) && conflicts.includes(uid)
+    || conflicts !== undefined
+      && (!Array.isArray(conflicts) || !conflicts.every((value) => typeof value === 'string'))
+    || reporters !== undefined
+      && (!Array.isArray(reporters) || !reporters.every((value) => typeof value === 'string'));
+}
+
 export async function changeStaffRole(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
@@ -589,10 +601,11 @@ export async function applyRestriction(
     }
     const caseData = moderationCase.data();
     if (!caseData || caseData['status'] === 'closed'
+        || caseData['targetType'] === 'stayReview'
         || caseData['targetUid'] !== targetUid
-        || caseReporters(caseData).includes(actorUid)
+        || caseConflictsActor(caseData, actorUid)
         || (caseData['assignedTo'] && caseData['assignedTo'] !== actorUid)
-        || caseData['targetUid'] === actorUid) {
+    ) {
       throw new HttpsError('failed-precondition', 'This case cannot be used for this decision.');
     }
     if (!target.exists || target.data()?.['accountStatus'] === 'deleted') {
@@ -768,10 +781,11 @@ export async function revokeRestriction(
     }
     const caseData = moderationCase.data();
     if (!caseData || caseData['status'] === 'closed'
+        || caseData['targetType'] === 'stayReview'
         || caseData['targetUid'] !== targetUid
-        || caseReporters(caseData).includes(actorUid)
+        || caseConflictsActor(caseData, actorUid)
         || (caseData['assignedTo'] && caseData['assignedTo'] !== actorUid)
-        || caseData['targetUid'] === actorUid) {
+    ) {
       throw new HttpsError('failed-precondition', 'This case cannot be used for this reversal.');
     }
     const current = state.data();

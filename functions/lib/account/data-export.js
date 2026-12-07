@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getMyDataExportPage = void 0;
 exports.readDataExportPage = readDataExportPage;
+const node_crypto_1 = require("node:crypto");
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const app_check_js_1 = require("../app-check.js");
@@ -27,6 +28,9 @@ const categories = {
     conversations: { collection: 'conversations', owner: 'participantUids', array: true, fields: ['listingId', 'createdAt', 'updatedAt'] },
     messages: { collection: 'messages', owner: 'senderUid', group: true, fields: ['text', 'createdAt', 'deletedAt'] },
 };
+function createAppealId(uid, decisionActionId) {
+    return (0, node_crypto_1.createHash)('sha256').update(`appeal\0${uid}\0${decisionActionId}`).digest('hex');
+}
 exports.getMyDataExportPage = (0, https_1.onCall)({ region: 'us-central1', enforceAppCheck: app_check_js_1.enforceAppCheck }, (request) => readDataExportPage(request, (0, firestore_db_js_1.getTargetFirestore)()));
 function select(data, fields) {
     const result = {};
@@ -137,13 +141,15 @@ async function readDataExportPage(request, db) {
             }
             if (category === 'reviews') {
                 const requestId = data['requestId'];
-                if (typeof requestId !== 'string' || !/^[a-f0-9]{64}$/.test(requestId)
-                    || data['status'] !== 'published') {
+                if (!/^[a-f0-9]{64}$/.test(doc.id) || data['reviewId'] !== doc.id
+                    || typeof requestId !== 'string' || !/^[a-f0-9]{64}$/.test(requestId)
+                    || !['published', 'moderation_hidden'].includes(String(data['status']))) {
                     consumed++;
                     continue;
                 }
                 const stay = (await tx.get(db.doc(`hostingRequests/${requestId}`))).data();
                 if (stay?.['requestId'] !== requestId
+                    || data['authorUid'] !== uid
                     || (stay['hostUid'] !== uid && stay['travellerUid'] !== uid)) {
                     consumed++;
                     continue;
@@ -158,6 +164,23 @@ async function readDataExportPage(request, db) {
                 }
             }
             const item = select(data, config.fields);
+            if (category === 'reviews') {
+                const decisionId = data['moderationHistoryId'] ?? data['moderationDecisionId'];
+                if (typeof decisionId === 'string' && /^[a-f0-9]{64}$/.test(decisionId)) {
+                    const appealId = createAppealId(uid, decisionId);
+                    const appeal = (await tx.get(db.doc(`appeals/${appealId}`))).data();
+                    if (appeal?.['targetUid'] === uid && appeal['decisionActionId'] === decisionId) {
+                        item['moderationAppeal'] = {
+                            status: appeal['status'],
+                            outcome: appeal['outcome'] ?? null,
+                            decisionReason: appeal['decisionReason'] ?? null,
+                            decidedAt: appeal['decidedAt'] instanceof firestore_1.Timestamp
+                                ? appeal['decidedAt'].toDate().toISOString()
+                                : null,
+                        };
+                    }
+                }
+            }
             if (category === 'travel' || category === 'hosting') {
                 const hostUid = data['hostUid'];
                 const travellerUid = data['travellerUid'];

@@ -14,6 +14,7 @@ import {
   updateCase,
 } from '../lib/trust-safety/reports.js';
 import { moderateContent } from '../lib/trust-safety/community-moderation.js';
+import { moderateReview } from '../lib/trust-safety/review-moderation.js';
 import { listMemberPosts, readCommunityPost } from '../lib/community/posts.js';
 import { listFeed, readComments } from '../lib/community/engagement.js';
 
@@ -154,6 +155,7 @@ test('report submissions enforce the rolling 24-hour limit and preserve accepted
     idempotencyKey: `report-rate-limit-submission-${String(index).padStart(2, '0')}`,
     ...overrides,
   });
+
   const accepted = [];
   for (let index = 1; index <= 5; index += 1) {
     accepted.push(await submitReport(call(reporterUid, submission(index)), db));
@@ -183,6 +185,139 @@ test('report submissions enforce the rolling 24-hour limit and preserve accepted
   assert.ok(afterWindow.reportId);
   assert.equal(await db.collection('reports').where('reporterUid', '==', reporterUid).count().get()
     .then((snapshot) => snapshot.data().count), 6);
+});
+
+test('stay review reports are subject-only, private, idempotent and do not hide until staff action', async () => {
+  const authorUid = uid('review-author');
+  const subjectUid = uid('review-subject');
+  const moderatorUid = uid('review-moderator');
+  const requestId = id('review-request');
+  const reviewId = id('review-record');
+  const now = Timestamp.now();
+  await Promise.all([
+    seedMember(authorUid),
+    seedMember(subjectUid, 'MODERATOR'),
+    seedMember(moderatorUid, 'MODERATOR'),
+    db.doc(`hostingRequests/${requestId}`).set({
+      requestId,
+      hostUid: subjectUid,
+      travellerUid: authorUid,
+      status: 'accepted',
+      completionStatus: 'completed',
+      hostConfirmedAt: now,
+      travellerConfirmedAt: now,
+      completedAt: now,
+    }),
+    db.doc(`stayReviews/${reviewId}`).set({
+      reviewId,
+      requestId,
+      authorUid,
+      subjectUid,
+      rating: 4,
+      text: 'Private review note.',
+      status: 'published',
+    }),
+    db.doc(`publishedStayReviews/${reviewId}`).set({
+      reviewId,
+      subjectUid,
+      rating: 4,
+      text: null,
+      status: 'published',
+      publishedAt: now,
+    }),
+    db.doc(`profileReviewStats/${subjectUid}`).set({
+      uid: subjectUid,
+      reviewCount: 1,
+      ratingTotal: 4,
+    }),
+  ]);
+  const reportInput = {
+    targetType: 'stayReview',
+    targetId: reviewId,
+    category: 'BEHAVIOUR',
+    description: 'This review concerns me.',
+    idempotencyKey: 'stay-review-report-key-0001',
+  };
+  await assert.rejects(submitReport(call(authorUid, reportInput), db), { code: 'not-found' });
+  const report = await submitReport(call(subjectUid, reportInput), db);
+  assert.deepEqual(await submitReport(call(subjectUid, reportInput), db), report);
+  const beforeModeration = (await db.doc(`publishedStayReviews/${reviewId}`).get()).data();
+  assert.equal(beforeModeration.status, 'published');
+  assert.equal(beforeModeration.rating, 4);
+  assert.equal(beforeModeration.text, null);
+  assert.equal((await db.doc(`profileReviewStats/${subjectUid}`).get()).data().reviewCount, 1);
+  await assert.rejects(getCase(call(subjectUid, { caseId: report.caseId }), db), {
+    code: 'not-found',
+  });
+  assert.ok(!(await listCases(call(subjectUid, { cursor: null }), db)).items
+    .some((item) => item.caseId === report.caseId));
+  await assert.rejects(updateCase(call(subjectUid, {
+    caseId: report.caseId,
+    status: 'investigating',
+  }), db), { code: 'not-found' });
+  await assert.rejects(addCaseNote(call(subjectUid, {
+    caseId: report.caseId,
+    note: 'Conflicted staff note attempt.',
+  }), db), { code: 'not-found' });
+  await assert.rejects(getCase(call(authorUid, { caseId: report.caseId }), db), {
+    code: 'permission-denied',
+  });
+  await assert.rejects(moderateReview(call(subjectUid, {
+    caseId: report.caseId,
+    action: 'hide',
+    reason: 'Self-conflicted moderator.',
+    idempotencyKey: 'review-hide-self-key-0001',
+  }), db), { code: 'permission-denied' });
+  const reportlessCaseId = id('review-case-without-report');
+  await db.doc(`moderationCases/${reportlessCaseId}`).set({
+    caseId: reportlessCaseId,
+    targetType: 'stayReview',
+    targetId: reviewId,
+    targetUid: authorUid,
+    requestId,
+    reviewAuthorUid: authorUid,
+    reviewSubjectUid: subjectUid,
+    reporterUids: [subjectUid],
+    conflictUids: [authorUid, subjectUid],
+    status: 'investigating',
+    assignedTo: null,
+  });
+  await assert.rejects(moderateReview(call(moderatorUid, {
+    caseId: reportlessCaseId,
+    action: 'hide',
+    reason: 'A reportless case must not moderate content.',
+    idempotencyKey: 'review-hide-no-report-0001',
+  }), db), { code: 'failed-precondition' });
+  assert.equal((await db.doc(`publishedStayReviews/${reviewId}`).get()).exists, true);
+
+  const staffCase = await getCase(call(moderatorUid, { caseId: report.caseId }), db);
+  assert.equal(staffCase.stayReview.text, 'Private review note.');
+  assert.equal(Object.hasOwn(staffCase, 'reporterUids'), false);
+  const hideInput = {
+    caseId: report.caseId,
+    action: 'hide',
+    reason: 'The reported review violates policy.',
+    idempotencyKey: 'review-hide-idempotency-0001',
+  };
+  const hidden = await moderateReview(call(moderatorUid, hideInput), db);
+  assert.deepEqual(await moderateReview(call(moderatorUid, hideInput), db), hidden);
+  assert.equal((await db.doc(`stayReviews/${reviewId}`).get()).data().status, 'moderation_hidden');
+  assert.equal((await db.doc(`publishedStayReviews/${reviewId}`).get()).exists, false);
+  assert.equal((await db.doc(`profileReviewStats/${subjectUid}`).get()).data().reviewCount, 0);
+  assert.equal((await db.doc(`userRestrictions/${authorUid}`).get()).exists, false);
+  const authorNotices = await db.collection('notifications')
+    .where('recipientUid', '==', authorUid).get();
+  assert.ok(authorNotices.docs.some((notice) => notice.data().type === 'stay_review_hidden'));
+
+  await moderateReview(call(moderatorUid, {
+    caseId: report.caseId,
+    action: 'restore',
+    reason: 'The review may be republished.',
+    idempotencyKey: 'review-restore-idempotency-01',
+  }), db);
+  assert.equal((await db.doc(`stayReviews/${reviewId}`).get()).data().status, 'published');
+  assert.equal((await db.doc(`publishedStayReviews/${reviewId}`).get()).data().text, null);
+  assert.equal((await db.doc(`profileReviewStats/${subjectUid}`).get()).data().reviewCount, 1);
 });
 
 test('community post reports reuse private M5.3 intake and reject unavailable or self targets', async () => {

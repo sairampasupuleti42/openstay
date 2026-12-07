@@ -33,6 +33,26 @@ const moderationNotificationCopy = {
         title: 'Appeal decision',
         message: 'A reviewer decided your community content appeal. Review the outcome in Appeals.',
     },
+    stay_review_hidden: {
+        title: 'Review moderation decision',
+        message: 'A moderation decision was made about one of your stay reviews. Review it in Appeals.',
+    },
+    stay_review_restored: {
+        title: 'Stay review restored',
+        message: 'One of your stay reviews was restored to public view.',
+    },
+    stay_review_appeal_submitted: {
+        title: 'Review appeal received',
+        message: 'Your stay review appeal was received. Review its status in Appeals.',
+    },
+    stay_review_appeal_assigned: {
+        title: 'Review appeal assigned',
+        message: 'A stay review appeal was assigned to you for review.',
+    },
+    stay_review_appeal_decided: {
+        title: 'Review appeal decision',
+        message: 'A reviewer decided your stay review appeal. Review the outcome in Appeals.',
+    },
 };
 exports.moderateCommunityContent = (0, https_1.onCall)(callableOptions, (request) => moderateContent(request, (0, firestore_db_js_1.getTargetFirestore)()));
 exports.listMyCommunityModerationDecisions = (0, https_1.onCall)(callableOptions, (request) => listMemberDecisions(request, (0, firestore_db_js_1.getTargetFirestore)()));

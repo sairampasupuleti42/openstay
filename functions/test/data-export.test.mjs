@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
@@ -123,11 +123,36 @@ test('discovery changes update the projection and cannot be replayed after deact
       db.doc(`conversations/${requestId}/messages/deleted`).set({
         conversationId: requestId, senderUid: traveller, text: 'retained deleted text', deletedAt: now,
       }),
-      db.doc('stayReviews/my-review').set({
-        requestId, authorUid: traveller, subjectUid: host, status: 'published', rating: 5, text: 'my review',
+        db.doc(`stayReviews/${'1'.repeat(64)}`).set({
+          reviewId: '1'.repeat(64),
+          requestId, authorUid: traveller, subjectUid: host, status: 'published', rating: 5, text: 'my review',
       }),
-      db.doc('stayReviews/other-review').set({
-        requestId, authorUid: host, subjectUid: traveller, status: 'published', rating: 4, text: 'private review',
+        db.doc(`stayReviews/${'3'.repeat(64)}`).set({
+          reviewId: '3'.repeat(64),
+          requestId, authorUid: host, subjectUid: traveller, status: 'published', rating: 4, text: 'private review',
+      }),
+      db.doc(`stayReviews/${'2'.repeat(64)}`).set({
+        reviewId: '2'.repeat(64),
+        requestId,
+        authorUid: traveller,
+        subjectUid: host,
+        status: 'moderation_hidden',
+        rating: 2,
+        text: 'my hidden review',
+        moderationHistoryId: 'e'.repeat(64),
+        moderationDecisionId: 'e'.repeat(64),
+      }),
+      db.doc(`appeals/${createHash('sha256').update(`appeal\0${traveller}\0${'e'.repeat(64)}`).digest('hex')}`).set({
+        appealId: 'appeal-record',
+        targetUid: traveller,
+        decisionActionId: 'e'.repeat(64),
+        status: 'decided',
+        outcome: 'overturned',
+        decisionReason: 'The review should be restored.',
+        decidedAt: now,
+        reporterUid: 'private-reporter',
+        internalStaffNotes: 'never export',
+        investigationMaterial: 'never export',
       }),
     ]);
     const ownMessages = await readDataExportPage(call(traveller, { category: 'messages' }), db);
@@ -135,7 +160,12 @@ test('discovery changes update the projection and cannot be replayed after deact
     assert.match(output, /my message/);
     assert.doesNotMatch(output, /private other message|retained deleted text/);
     assert.equal((await readDataExportPage(call(outsider, { category: 'conversations' }), db)).items.length, 0);
-    assert.deepEqual((await readDataExportPage(call(traveller, { category: 'reviews' }), db)).items.map((item) => item.text), ['my review']);
+    const reviews = (await readDataExportPage(call(traveller, { category: 'reviews' }), db)).items;
+    assert.deepEqual(reviews.map((item) => item.text), ['my review', 'my hidden review']);
+    const hiddenReview = reviews.find((item) => item.id === '2'.repeat(64));
+    assert.equal(hiddenReview.moderationAppeal.outcome, 'overturned');
+    assert.equal(hiddenReview.moderationAppeal.decisionReason, 'The review should be restored.');
+    assert.doesNotMatch(JSON.stringify(hiddenReview), /private-reporter|never export/);
     const travel = await readDataExportPage(call(traveller, { category: 'travel' }), db);
     assert.equal(travel.items[0].completion.status, 'completed');
     await db.doc(`users/${host}`).update({ accountStatus: 'deactivated' });

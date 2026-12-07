@@ -3,6 +3,7 @@ import {
   ApplicationConfig,
   PLATFORM_ID,
   inject,
+  provideAppInitializer,
   provideBrowserGlobalErrorListeners,
   provideEnvironmentInitializer,
   isDevMode,
@@ -11,7 +12,7 @@ import { provideRouter, withInMemoryScrolling } from '@angular/router';
 import { routes } from './app.routes';
 import { provideServiceWorker } from '@angular/service-worker';
 import { FirebaseApp, provideFirebaseApp } from '@angular/fire/app';
-import { provideAuth, connectAuthEmulator, getAuth } from '@angular/fire/auth';
+import { Auth, provideAuth, connectAuthEmulator, getAuth } from '@angular/fire/auth';
 import {
   Firestore,
   provideFirestore,
@@ -81,6 +82,7 @@ export const appConfig: ApplicationConfig = {
       }
       return auth;
     }),
+    provideAppInitializer(() => inject(Auth).authStateReady()),
     provideFirestore(() => {
       const app = inject(FirebaseApp);
       const firestore = environment.firestoreDatabaseId

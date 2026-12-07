@@ -32,6 +32,34 @@ import {
   parseValidAuthSessionMetadata,
 } from './auth-session-policy';
 
+function isTerminalAuthError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null || !('code' in error)) return false;
+  return [
+    'auth/user-token-expired',
+    'auth/invalid-user-token',
+    'auth/user-disabled',
+    'auth/user-not-found',
+  ].includes(String(error.code));
+}
+
+function isRecoverableAuthError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null || !('code' in error)) return false;
+  return [
+    'auth/network-request-failed',
+    'auth/too-many-requests',
+    'auth/timeout',
+    'auth/internal-error',
+  ].includes(String(error.code));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isFiniteTimestamp(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly auth = inject(Auth);
@@ -51,6 +79,26 @@ export class AuthService {
 
   get currentUser(): User | null {
     return this.auth.currentUser;
+  }
+
+  async requireCurrentUser(): Promise<User> {
+    await this.auth.authStateReady?.();
+    const user = this.auth.currentUser;
+    if (!user) throw new Error('NO_SIGNED_IN_USER');
+    if (!await this.isSessionValid(user)) throw new Error('AUTH_SESSION_EXPIRED');
+    try {
+      await user.getIdToken();
+    } catch (error) {
+      if (this.auth.currentUser?.uid === user.uid && isTerminalAuthError(error)) {
+        await this.invalidateSession(user);
+        throw new Error('AUTH_SESSION_EXPIRED');
+      }
+      throw error;
+    }
+    if (this.auth.currentUser?.uid !== user.uid) {
+      throw new Error('AUTH_ACCOUNT_CHANGED');
+    }
+    return user;
   }
 
   async register(
@@ -156,8 +204,18 @@ export class AuthService {
       );
       const { user } = await authenticate();
       authenticatedUser.user = user;
-      const token = await user.getIdTokenResult();
-      const issuedAt = Date.parse(token.authTime);
+      let issuedAt: number;
+      try {
+        const token = await user.getIdTokenResult();
+        issuedAt = Date.parse(token.authTime);
+      } catch (error) {
+        if (isTerminalAuthError(error)) throw error;
+        const lastSignIn = Date.parse(user.metadata.lastSignInTime ?? '');
+        issuedAt = Number.isFinite(lastSignIn)
+          ? Math.floor(lastSignIn / 1000) * 1000
+          : Number.NaN;
+        if (!Number.isSafeInteger(issuedAt)) throw error;
+      }
       const now = Date.now();
       if (!Number.isSafeInteger(issuedAt) || issuedAt < 0 || issuedAt > now) {
         throw new Error('AUTH_SESSION_METADATA_INVALID');
@@ -176,7 +234,8 @@ export class AuthService {
       return await operation;
     } catch (error) {
       if (authenticatedUser.user
-          && this.auth.currentUser?.uid === authenticatedUser.user.uid) {
+          && this.auth.currentUser?.uid === authenticatedUser.user.uid
+          && !isRecoverableAuthError(error)) {
         try {
           await signOut(this.auth);
         } finally {
@@ -192,12 +251,25 @@ export class AuthService {
   private async isSessionValid(user: User): Promise<boolean> {
     let token: Awaited<ReturnType<User['getIdTokenResult']>>;
     try {
+      await this.auth.authStateReady?.();
       if (this.pendingAuthTransition) await this.pendingAuthTransition;
       if (this.auth.currentUser?.uid !== user.uid) return false;
       token = await user.getIdTokenResult();
-    } catch {
-      if (this.auth.currentUser?.uid === user.uid) await this.invalidateSession(user);
-      return false;
+    } catch (error) {
+      if (this.auth.currentUser?.uid !== user.uid) return false;
+      if (isTerminalAuthError(error)) {
+        await this.invalidateSession(user);
+        return false;
+      }
+      const metadata = this.readSessionMetadata(user.uid, null, Date.now());
+      if (!metadata) {
+        const now = Date.now();
+        const expiresAt = this.readFixedSessionDeadline(user.uid, now);
+        if (expiresAt !== null && now >= expiresAt) await this.invalidateSession(user);
+        return false;
+      }
+      this.scheduleExpiry(user, metadata.expiresAt);
+      return true;
     }
     if (this.auth.currentUser?.uid !== user.uid) return false;
     const authTime = Date.parse(token.authTime);
@@ -218,7 +290,7 @@ export class AuthService {
 
   private readSessionMetadata(
     uid: string,
-    authTime: number,
+    authTime: number | null,
     now: number,
   ): AuthSessionMetadata | null {
     const candidates: Array<{ mode: AuthPersistenceMode; storage: Storage; raw: string }> = [];
@@ -240,7 +312,53 @@ export class AuthService {
     } catch {
       return null;
     }
-    return parseValidAuthSessionMetadata(value, uid, candidate.mode, authTime, now);
+    if (authTime !== null) {
+      return parseValidAuthSessionMetadata(value, uid, candidate.mode, authTime, now);
+    }
+    if (!isRecord(value) || typeof value['issuedAt'] !== 'number') return null;
+    return parseValidAuthSessionMetadata(
+      value,
+      uid,
+      candidate.mode,
+      value['issuedAt'],
+      now,
+    );
+  }
+
+  private readFixedSessionDeadline(uid: string, now: number): number | null {
+    const candidates: Array<{ mode: AuthPersistenceMode; raw: string }> = [];
+    for (const mode of ['browser-session', 'remembered'] as const) {
+      const storage = this.getStorage(mode);
+      if (!storage) continue;
+      try {
+        const raw = storage.getItem(authSessionMetadataKey(uid, mode));
+        if (raw !== null) candidates.push({ mode, raw });
+      } catch {
+        return null;
+      }
+    }
+    if (candidates.length !== 1) return null;
+    let value: unknown;
+    try {
+      value = JSON.parse(candidates[0].raw);
+    } catch {
+      return null;
+    }
+    if (!isRecord(value)) return null;
+    const issuedAt = value['issuedAt'];
+    const checkedAt = value['lastCheckedAt'];
+    const expiresAt = value['expiresAt'];
+    const maxAge = candidates[0].mode === 'remembered'
+      ? 30 * 24 * 60 * 60 * 1000
+      : 8 * 60 * 60 * 1000;
+    if (value['version'] !== 1 || value['uid'] !== uid
+        || value['mode'] !== candidates[0].mode
+        || !isFiniteTimestamp(issuedAt) || !isFiniteTimestamp(checkedAt)
+        || !isFiniteTimestamp(expiresAt) || expiresAt !== issuedAt + maxAge
+        || issuedAt > now || checkedAt < issuedAt || checkedAt > now) {
+      return null;
+    }
+    return expiresAt;
   }
 
   private writeSessionMetadata(metadata: AuthSessionMetadata): boolean {
@@ -399,6 +517,12 @@ export class AuthService {
     }
     if (error instanceof Error && error.message === 'NO_SIGNED_IN_USER') {
       return 'Sign in again to request a verification email.';
+    }
+    if (error instanceof Error && error.message === 'AUTH_ACCOUNT_CHANGED') {
+      return 'Your account changed. Please retry the action.';
+    }
+    if (error instanceof Error && error.message === 'AUTH_SESSION_EXPIRED') {
+      return 'Your session has expired. Sign in again and retry.';
     }
     const code = typeof error === 'object' && error !== null && 'code' in error
       ? String(error.code)

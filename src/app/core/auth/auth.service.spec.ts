@@ -249,6 +249,273 @@ describe('AuthService', () => {
     expect(cache.get(userProfileCacheKey('other-member'))).toEqual({ uid: 'other-member' });
     subscription.unsubscribe();
   });
+
+  it('keeps an active session during a recoverable token-refresh failure', async () => {
+    const state = new Subject<User | null>();
+    authMocks.authState.mockReturnValueOnce(state);
+    const auth = {
+      currentUser: null as User | null,
+      signOut: signOutSpy,
+      onAuthStateChanged: vi.fn(() => () => {}),
+      authStateReady: vi.fn().mockResolvedValue(undefined),
+    };
+    activeAuth = auth;
+    TestBed.configureTestingModule({
+      providers: [
+        AuthService,
+        BrowserCacheService,
+        { provide: Auth, useValue: auth },
+        { provide: UserProfileService, useValue: {} },
+      ],
+    });
+    const authTime = Date.now() - 1000;
+    const user = sessionUser('refreshing-member', authTime);
+    vi.mocked(user.getIdTokenResult).mockRejectedValueOnce({
+      code: 'auth/network-request-failed',
+    });
+    saveSession(user.uid, authTime);
+    auth.currentUser = user;
+    const received: Array<User | null> = [];
+    const subscription = TestBed.inject(AuthService).user$.subscribe((value) => received.push(value));
+
+    state.next(user);
+    await vi.waitFor(() => expect(received).toContain(user));
+
+    expect(signOutSpy).not.toHaveBeenCalled();
+    subscription.unsubscribe();
+  });
+
+  it('signs out when Firebase confirms that the refresh token is expired', async () => {
+    const state = new Subject<User | null>();
+    authMocks.authState.mockReturnValueOnce(state);
+    const auth = {
+      currentUser: null as User | null,
+      signOut: signOutSpy,
+      onAuthStateChanged: vi.fn(() => () => {}),
+      authStateReady: vi.fn().mockResolvedValue(undefined),
+    };
+    activeAuth = auth;
+    TestBed.configureTestingModule({
+      providers: [
+        AuthService,
+        BrowserCacheService,
+        { provide: Auth, useValue: auth },
+        { provide: UserProfileService, useValue: {} },
+      ],
+    });
+    const authTime = Date.now() - 1000;
+    const user = sessionUser('revoked-member', authTime);
+    vi.mocked(user.getIdTokenResult).mockRejectedValueOnce({
+      code: 'auth/user-token-expired',
+    });
+    saveSession(user.uid, authTime);
+    auth.currentUser = user;
+    const subscription = TestBed.inject(AuthService).user$.subscribe();
+
+    state.next(user);
+    await vi.waitFor(() => expect(signOutSpy).toHaveBeenCalledOnce());
+    subscription.unsubscribe();
+  });
+
+  it('waits for Firebase initialization and obtains the current token before a request', async () => {
+    const user = sessionUser('ready-member', Date.now() - 1000);
+    saveSession(user.uid, Date.parse((await user.getIdTokenResult()).authTime));
+    let markReady!: () => void;
+    const ready = new Promise<void>((resolve) => { markReady = resolve; });
+    const auth = {
+      currentUser: null as User | null,
+      authStateReady: vi.fn(() => ready),
+      signOut: signOutSpy,
+      onAuthStateChanged: vi.fn(() => () => {}),
+    };
+    TestBed.configureTestingModule({
+      providers: [
+        AuthService,
+        BrowserCacheService,
+        { provide: Auth, useValue: auth },
+        { provide: UserProfileService, useValue: {} },
+      ],
+    });
+    const service = TestBed.inject(AuthService);
+    const pending = service.requireCurrentUser();
+    expect(auth.authStateReady).toHaveBeenCalledOnce();
+    const getIdToken = vi.fn().mockResolvedValue('fresh-id-token');
+    const readyUser = Object.assign(user, { getIdToken });
+    auth.currentUser = readyUser;
+    markReady();
+
+    await expect(pending).resolves.toBe(readyUser);
+    expect(getIdToken).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['shared-device', 'browser-session', 8 * 60 * 60 * 1000],
+    ['remembered-device', 'remembered', 30 * 24 * 60 * 60 * 1000],
+  ] as const)('rejects database actions after the fixed %s deadline', async (_label, mode, maxAge) => {
+    const authTime = Date.now() - maxAge - 1000;
+    const user = sessionUser(`expired-${mode}`, authTime);
+    const auth = {
+      currentUser: user,
+      authStateReady: vi.fn().mockResolvedValue(undefined),
+      signOut: signOutSpy,
+      onAuthStateChanged: vi.fn(() => () => {}),
+    };
+    activeAuth = auth;
+    saveSession(user.uid, authTime, mode);
+    TestBed.configureTestingModule({
+      providers: [
+        AuthService,
+        BrowserCacheService,
+        { provide: Auth, useValue: auth },
+        { provide: UserProfileService, useValue: {} },
+      ],
+    });
+
+    await expect(TestBed.inject(AuthService).requireCurrentUser())
+      .rejects.toThrow('AUTH_SESSION_EXPIRED');
+    expect(user.getIdToken).not.toHaveBeenCalled();
+    expect(signOutSpy).toHaveBeenCalledOnce();
+  });
+
+  it('uses a refreshed token without signing out after a transient token-result failure', async () => {
+    const authTime = Date.now() - 1000;
+    const user = sessionUser('refreshable-member', authTime);
+    vi.mocked(user.getIdTokenResult).mockRejectedValueOnce({ code: 'auth/network-request-failed' });
+    const auth = {
+      currentUser: user,
+      authStateReady: vi.fn().mockResolvedValue(undefined),
+      signOut: signOutSpy,
+      onAuthStateChanged: vi.fn(() => () => {}),
+    };
+    activeAuth = auth;
+    saveSession(user.uid, authTime);
+    TestBed.configureTestingModule({
+      providers: [
+        AuthService,
+        BrowserCacheService,
+        { provide: Auth, useValue: auth },
+        { provide: UserProfileService, useValue: {} },
+      ],
+    });
+
+    await expect(TestBed.inject(AuthService).requireCurrentUser()).resolves.toBe(user);
+    expect(user.getIdToken).toHaveBeenCalledOnce();
+    expect(signOutSpy).not.toHaveBeenCalled();
+  });
+
+  it('lets Firebase refresh an expired ID token before database access', async () => {
+    const authTime = Date.now() - 1000;
+    const user = sessionUser('expired-id-token-member', authTime);
+    const currentResult = await user.getIdTokenResult();
+    vi.mocked(user.getIdTokenResult).mockResolvedValue({
+      ...currentResult,
+      expirationTime: new Date(0).toISOString(),
+    });
+    vi.mocked(user.getIdToken).mockResolvedValue('refreshed-id-token');
+    const auth = {
+      currentUser: user,
+      authStateReady: vi.fn().mockResolvedValue(undefined),
+      signOut: signOutSpy,
+      onAuthStateChanged: vi.fn(() => () => {}),
+    };
+    activeAuth = auth;
+    saveSession(user.uid, authTime);
+    TestBed.configureTestingModule({
+      providers: [
+        AuthService,
+        BrowserCacheService,
+        { provide: Auth, useValue: auth },
+        { provide: UserProfileService, useValue: {} },
+      ],
+    });
+
+    await expect(TestBed.inject(AuthService).requireCurrentUser()).resolves.toBe(user);
+    expect(user.getIdToken).toHaveBeenCalledOnce();
+    expect(user.getIdToken).toHaveBeenCalledWith();
+    expect(signOutSpy).not.toHaveBeenCalled();
+  });
+
+  it('does not continue a database action if the Firebase account switches during token refresh', async () => {
+    const authTime = Date.now() - 1000;
+    const user = sessionUser('first-member', authTime);
+    const otherUser = sessionUser('second-member', authTime);
+    const auth = {
+      currentUser: user as User | null,
+      authStateReady: vi.fn().mockResolvedValue(undefined),
+      signOut: signOutSpy,
+      onAuthStateChanged: vi.fn(() => () => {}),
+    };
+    activeAuth = auth;
+    saveSession(user.uid, authTime);
+    vi.mocked(user.getIdToken).mockImplementation(async () => {
+      auth.currentUser = otherUser;
+      return 'token-for-first-member';
+    });
+    TestBed.configureTestingModule({
+      providers: [
+        AuthService,
+        BrowserCacheService,
+        { provide: Auth, useValue: auth },
+        { provide: UserProfileService, useValue: {} },
+      ],
+    });
+
+    await expect(TestBed.inject(AuthService).requireCurrentUser())
+      .rejects.toThrow('AUTH_ACCOUNT_CHANGED');
+  });
+
+  it('rejects a database action and signs out when Firebase confirms token revocation', async () => {
+    const authTime = Date.now() - 1000;
+    const user = sessionUser('revoked-action-member', authTime);
+    vi.mocked(user.getIdTokenResult).mockRejectedValueOnce({ code: 'auth/invalid-user-token' });
+    const auth = {
+      currentUser: user,
+      authStateReady: vi.fn().mockResolvedValue(undefined),
+      signOut: signOutSpy,
+      onAuthStateChanged: vi.fn(() => () => {}),
+    };
+    activeAuth = auth;
+    saveSession(user.uid, authTime);
+    TestBed.configureTestingModule({
+      providers: [
+        AuthService,
+        BrowserCacheService,
+        { provide: Auth, useValue: auth },
+        { provide: UserProfileService, useValue: {} },
+      ],
+    });
+
+    await expect(TestBed.inject(AuthService).requireCurrentUser())
+      .rejects.toThrow('AUTH_SESSION_EXPIRED');
+    expect(user.getIdToken).not.toHaveBeenCalled();
+    expect(signOutSpy).toHaveBeenCalledOnce();
+  });
+
+  it('signs out if Firebase rejects the current token as expired', async () => {
+    const authTime = Date.now() - 1000;
+    const user = sessionUser('expired-current-token-member', authTime);
+    vi.mocked(user.getIdToken).mockRejectedValueOnce({ code: 'auth/user-token-expired' });
+    const auth = {
+      currentUser: user,
+      authStateReady: vi.fn().mockResolvedValue(undefined),
+      signOut: signOutSpy,
+      onAuthStateChanged: vi.fn(() => () => {}),
+    };
+    activeAuth = auth;
+    saveSession(user.uid, authTime);
+    TestBed.configureTestingModule({
+      providers: [
+        AuthService,
+        BrowserCacheService,
+        { provide: Auth, useValue: auth },
+        { provide: UserProfileService, useValue: {} },
+      ],
+    });
+
+    await expect(TestBed.inject(AuthService).requireCurrentUser())
+      .rejects.toThrow('AUTH_SESSION_EXPIRED');
+    expect(signOutSpy).toHaveBeenCalledOnce();
+  });
 });
 
 function sessionUser(uid: string, authTime: number): User {
@@ -256,6 +523,7 @@ function sessionUser(uid: string, authTime: number): User {
     uid,
     emailVerified: true,
     getIdTokenResult: vi.fn().mockResolvedValue({ authTime: new Date(authTime).toISOString() }),
+    getIdToken: vi.fn().mockResolvedValue('current-id-token'),
   } as unknown as User;
 }
 

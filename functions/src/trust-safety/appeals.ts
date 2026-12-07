@@ -89,9 +89,18 @@ function assertIndependentReviewer(
   caseData: FirebaseFirestore.DocumentData | undefined,
   reviewerUid: string,
 ): void {
+  const conflicts = caseData?.['conflictUids'];
+  const reporters = caseData?.['reporterUids'];
   if (appeal['targetUid'] === reviewerUid
       || action['actorUid'] === reviewerUid
-      || activeReporters(caseData).includes(reviewerUid)) {
+      || activeReporters(caseData).includes(reviewerUid)
+      || Array.isArray(conflicts) && conflicts.includes(reviewerUid)
+      || caseData?.['reviewAuthorUid'] === reviewerUid
+      || caseData?.['reviewSubjectUid'] === reviewerUid
+      || conflicts !== undefined && (!Array.isArray(conflicts)
+        || !conflicts.every((value) => typeof value === 'string'))
+      || reporters !== undefined && (!Array.isArray(reporters)
+        || !reporters.every((value) => typeof value === 'string'))) {
     throw new HttpsError('permission-denied', 'An independent reviewer is required.');
   }
 }
@@ -138,11 +147,12 @@ export async function submitAppeal(
     }
     const decision = action.data();
     if (!decision || decision['targetUid'] !== uid
-        || !['warning_issued', 'restriction_applied', 'community_content_removed']
+        || !['warning_issued', 'restriction_applied', 'community_content_removed', 'stay_review_hidden']
           .includes(String(decision['action']))) {
       throw new HttpsError('not-found', 'This decision is not eligible for appeal.');
     }
-    if (decision['action'] === 'community_content_removed') {
+    if (decision['action'] === 'community_content_removed'
+        || decision['action'] === 'stay_review_hidden') {
       const notifiedAt = decision['notifiedAt'] instanceof Timestamp
         ? decision['notifiedAt'] as Timestamp
         : decision['createdAt'] instanceof Timestamp ? decision['createdAt'] as Timestamp : null;
@@ -158,7 +168,8 @@ export async function submitAppeal(
       throw new HttpsError('failed-precondition', 'The decision requires attention.');
     }
     const caseSnapshot = await transaction.get(db.doc(`moderationCases/${appealCaseId}`));
-    if (!caseSnapshot.exists) {
+    const appealCase = caseSnapshot.data();
+    if (!appealCase) {
       throw new HttpsError('failed-precondition', 'The decision case is unavailable.');
     }
     if (decision['action'] === 'community_content_removed') {
@@ -181,11 +192,29 @@ export async function submitAppeal(
           || content['moderationDecisionId'] !== decisionActionId) {
         throw new HttpsError('failed-precondition', 'This removal is no longer appealable.');
       }
+    } else if (decision['action'] === 'stay_review_hidden') {
+      const reviewId = decision['targetId'];
+      const review = typeof reviewId === 'string' && idPattern.test(reviewId)
+        ? (await transaction.get(db.doc(`stayReviews/${reviewId}`))).data()
+        : undefined;
+      if (appealCase['targetType'] !== 'stayReview'
+          || appealCase['targetId'] !== reviewId
+          || appealCase['reviewAuthorUid'] !== uid
+          || !review || review['authorUid'] !== uid
+          || review['status'] !== 'moderation_hidden'
+          || review['moderationCaseId'] !== appealCaseId
+          || review['moderationDecisionId'] !== decisionActionId) {
+        throw new HttpsError('failed-precondition', 'This review is no longer appealable.');
+      }
     }
     const now = Timestamp.now();
     if (decision['action'] === 'community_content_removed') {
       await queueModerationNotification(
         transaction, db, uid, appealId, 'community_appeal_submitted', now,
+      );
+    } else if (decision['action'] === 'stay_review_hidden') {
+      await queueModerationNotification(
+        transaction, db, uid, appealId, 'stay_review_appeal_submitted', now,
       );
     }
     transaction.create(appealRef, {
@@ -208,6 +237,11 @@ export async function submitAppeal(
         contentTargetType: decision['targetType'],
         contentTargetId: decision['targetId'],
         evidenceId: decision['evidenceId'],
+      } : {}),
+      ...(decision['action'] === 'stay_review_hidden' ? {
+        contentTargetType: 'stayReview',
+        contentTargetId: decision['targetId'],
+        evidenceId: decision['targetId'],
       } : {}),
       additionalEvidence: typeof additionalEvidence === 'string'
         ? additionalEvidence.trim() : null,
@@ -384,6 +418,20 @@ export async function listReviewAppeals(
     ))
     : [];
   const evidenceById = new Map(evidenceSnapshots.map((evidence) => [evidence.id, evidence.data()]));
+  const reviewRefs = docs.map((doc, index) => {
+    const action = relatedSnapshots[index * 2]?.data();
+    const targetId = action?.['targetId'];
+    return action?.['action'] === 'stay_review_hidden'
+      && typeof targetId === 'string' && idPattern.test(targetId)
+      ? db.doc(`stayReviews/${targetId}`)
+      : null;
+  });
+  const reviewSnapshots = reviewRefs.some(Boolean)
+    ? await db.getAll(...reviewRefs.filter(
+      (ref): ref is FirebaseFirestore.DocumentReference => ref !== null,
+    ))
+    : [];
+  const reviewById = new Map(reviewSnapshots.map((review) => [review.id, review.data()]));
   const items = docs.flatMap((doc, index) => {
     const appeal = doc.data();
     const action = relatedSnapshots[index * 2]?.data();
@@ -391,9 +439,15 @@ export async function listReviewAppeals(
     if (!action || !caseData) {
       throw new HttpsError('failed-precondition', 'An appeal requires attention.');
     }
+    const conflicts = caseData['conflictUids'];
     if (appeal['targetUid'] === uid
         || action['actorUid'] === uid
-        || activeReporters(caseData).includes(uid)) {
+        || activeReporters(caseData).includes(uid)
+        || caseData['reviewAuthorUid'] === uid
+        || caseData['reviewSubjectUid'] === uid
+        || Array.isArray(conflicts) && conflicts.includes(uid)
+        || conflicts !== undefined && (!Array.isArray(conflicts)
+          || !conflicts.every((value) => typeof value === 'string'))) {
       return [];
     }
     return [{
@@ -414,6 +468,11 @@ export async function listReviewAppeals(
           : null,
         targetType: action['targetType'],
         targetId: action['targetId'],
+      } : {}),
+      ...(action['action'] === 'stay_review_hidden' ? {
+        contentEvidence: reviewById.get(String(action['targetId']))?.['text'] ?? null,
+        reviewRating: reviewById.get(String(action['targetId']))?.['rating'] ?? null,
+        targetType: 'stayReview',
       } : {}),
       submittedAt: (appeal['submittedAt'] as Timestamp).toDate().toISOString(),
     }];
@@ -554,16 +613,60 @@ export async function decideAppeal(
     }
     const now = Timestamp.now();
     const isContentDecision = action['action'] === 'community_content_removed';
+    const isReviewDecision = action['action'] === 'stay_review_hidden';
     let restoredContentRef: FirebaseFirestore.DocumentReference | null = null;
     let restoredParentPostRef: FirebaseFirestore.DocumentReference | null = null;
     let restoredContent: FirebaseFirestore.DocumentData | undefined;
     let contentEvidence: FirebaseFirestore.DocumentData | undefined;
     let restoredParentPost: FirebaseFirestore.DocumentData | undefined;
-    if (isContentDecision) {
+    let restoredReviewRef: FirebaseFirestore.DocumentReference | null = null;
+    let restoredReview: FirebaseFirestore.DocumentData | undefined;
+    let reviewProjectionRef: FirebaseFirestore.DocumentReference | null = null;
+    let reviewStatsRef: FirebaseFirestore.DocumentReference | null = null;
+    let reviewStats: FirebaseFirestore.DocumentData | undefined;
+    if (isContentDecision || isReviewDecision) {
       if (outcome === 'modified') {
-        throw new HttpsError('invalid-argument', 'Community content decisions can only be upheld or overturned.');
+        throw new HttpsError('invalid-argument', 'Content decisions can only be upheld or overturned.');
       }
-      if (outcome === 'overturned') {
+    }
+    if (outcome === 'overturned' && isReviewDecision) {
+      const reviewId = action['targetId'];
+      const subjectUid = caseData['reviewSubjectUid'];
+      if (typeof reviewId !== 'string' || !idPattern.test(reviewId)
+          || typeof subjectUid !== 'string'
+          || caseData['targetType'] !== 'stayReview'
+          || caseData['targetId'] !== reviewId
+          || caseData['reviewAuthorUid'] !== appeal['targetUid']) {
+        throw new HttpsError('failed-precondition', 'The original review evidence is unavailable.');
+      }
+      restoredReviewRef = db.doc(`stayReviews/${reviewId}`);
+      reviewProjectionRef = db.doc(`publishedStayReviews/${reviewId}`);
+      reviewStatsRef = db.doc(`profileReviewStats/${subjectUid}`);
+      const [reviewSnapshot, projectionSnapshot, statsSnapshot] = await Promise.all([
+        transaction.get(restoredReviewRef),
+        transaction.get(reviewProjectionRef),
+        transaction.get(reviewStatsRef),
+      ]);
+      restoredReview = reviewSnapshot.data();
+      reviewStats = statsSnapshot.data();
+      const rating = restoredReview?.['rating'];
+      const reviewCount = reviewStats?.['reviewCount'];
+      const ratingTotal = reviewStats?.['ratingTotal'];
+      if (!restoredReview || restoredReview['authorUid'] !== appeal['targetUid']
+          || restoredReview['subjectUid'] !== subjectUid
+          || restoredReview['status'] !== 'moderation_hidden'
+          || restoredReview['moderationCaseId'] !== caseId
+          || restoredReview['moderationDecisionId'] !== actionId
+          || projectionSnapshot.exists
+          || !Number.isInteger(rating) || rating < 1 || rating > 5
+          || reviewStats?.['uid'] !== subjectUid
+          || !Number.isInteger(reviewCount) || reviewCount < 0
+          || !Number.isInteger(ratingTotal) || ratingTotal < 0
+          || ratingTotal < reviewCount || ratingTotal + rating > (reviewCount + 1) * 5) {
+        throw new HttpsError('failed-precondition', 'The original review state has changed.');
+      }
+    }
+    if (isContentDecision && outcome === 'overturned') {
         const targetType = action['targetType'];
         const targetId = action['targetId'];
         if (targetType === 'communityPost' && typeof targetId === 'string'
@@ -599,7 +702,6 @@ export async function decideAppeal(
               || Number(restoredParentPost['commentCount']) < 0))) {
           throw new HttpsError('failed-precondition', 'The original content state has changed.');
         }
-      }
     }
     if (outcome === 'modified' && level === 5 && role !== 'SUPER_ADMIN') {
       throw new HttpsError('permission-denied', 'Permanent restrictions require senior authorization.');
@@ -634,6 +736,11 @@ export async function decideAppeal(
     if (isContentDecision) {
       await queueModerationNotification(
         transaction, db, appeal['targetUid'], operationId, 'community_appeal_decided', now,
+      );
+    }
+    if (isReviewDecision) {
+      await queueModerationNotification(
+        transaction, db, appeal['targetUid'], operationId, 'stay_review_appeal_decided', now,
       );
     }
 
@@ -720,10 +827,38 @@ export async function decideAppeal(
         });
       }
     }
+    if (isReviewDecision && outcome === 'overturned' && restoredReviewRef
+        && reviewProjectionRef && reviewStatsRef && restoredReview && reviewStats) {
+      const reviewId = action['targetId'] as string;
+      const subjectUid = restoredReview['subjectUid'] as string;
+      const rating = restoredReview['rating'] as number;
+      transaction.update(restoredReviewRef, {
+        status: 'published',
+        moderationCaseId: FieldValue.delete(),
+        moderationDecisionId: FieldValue.delete(),
+        moderationHiddenAt: FieldValue.delete(),
+        retentionAt: FieldValue.delete(),
+      });
+      transaction.create(reviewProjectionRef, {
+        reviewId,
+        subjectUid,
+        rating,
+        text: null,
+        status: 'published',
+        publishedAt: now,
+      });
+      transaction.update(reviewStatsRef, {
+        reviewCount: Number(reviewStats['reviewCount']) + 1,
+        ratingTotal: Number(reviewStats['ratingTotal']) + rating,
+        updatedAt: now,
+      });
+    }
 
-    const auditRetentionAt = Timestamp.fromMillis(
-      now.toMillis() + TRUST_SAFETY_POLICY.securityAuditRetentionDays * 86_400_000,
-    );
+    const auditRetentionAt = isReviewDecision
+      ? retentionAt
+      : Timestamp.fromMillis(
+        now.toMillis() + TRUST_SAFETY_POLICY.securityAuditRetentionDays * 86_400_000,
+      );
     const permanentRestrictionUpheld = outcome === 'upheld'
       && action['level'] === 5 && action['restrictionEndsAt'] === null;
     const originalRetentionAt = permanentRestrictionUpheld
@@ -770,6 +905,8 @@ export async function decideAppeal(
       caseId,
       action: isContentDecision && outcome === 'overturned'
         ? 'community_content_restored_after_appeal'
+        : isReviewDecision && outcome === 'overturned'
+          ? 'stay_review_restored_after_appeal'
         : 'appeal_decided',
       outcome,
       reason: reason.trim(),

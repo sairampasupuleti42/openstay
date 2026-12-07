@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { FieldPath, Timestamp } from 'firebase-admin/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
 import { enforceAppCheck } from '../app-check.js';
@@ -25,6 +26,10 @@ const categories = {
   messages: { collection: 'messages', owner: 'senderUid', group: true, fields: ['text', 'createdAt', 'deletedAt'] },
 } as const;
 type Category = keyof typeof categories;
+
+function createAppealId(uid: string, decisionActionId: string): string {
+  return createHash('sha256').update(`appeal\0${uid}\0${decisionActionId}`).digest('hex');
+}
 
 export const getMyDataExportPage = onCall(
   { region: 'us-central1', enforceAppCheck },
@@ -126,10 +131,14 @@ export async function readDataExportPage(request: CallableRequest<unknown>, db: 
       }
       if (category === 'reviews') {
         const requestId = data['requestId'];
-        if (typeof requestId !== 'string' || !/^[a-f0-9]{64}$/.test(requestId)
-            || data['status'] !== 'published') { consumed++; continue; }
+        if (!/^[a-f0-9]{64}$/.test(doc.id) || data['reviewId'] !== doc.id
+            || typeof requestId !== 'string' || !/^[a-f0-9]{64}$/.test(requestId)
+            || !['published', 'moderation_hidden'].includes(String(data['status']))) {
+          consumed++; continue;
+        }
         const stay = (await tx.get(db.doc(`hostingRequests/${requestId}`))).data();
         if (stay?.['requestId'] !== requestId
+            || data['authorUid'] !== uid
             || (stay['hostUid'] !== uid && stay['travellerUid'] !== uid)) { consumed++; continue; }
       }
       if (category === 'conversations' || category === 'messages') {
@@ -140,6 +149,23 @@ export async function readDataExportPage(request: CallableRequest<unknown>, db: 
         }
       }
       const item = select(data, config.fields);
+      if (category === 'reviews') {
+        const decisionId = data['moderationHistoryId'] ?? data['moderationDecisionId'];
+        if (typeof decisionId === 'string' && /^[a-f0-9]{64}$/.test(decisionId)) {
+          const appealId = createAppealId(uid, decisionId);
+          const appeal = (await tx.get(db.doc(`appeals/${appealId}`))).data();
+          if (appeal?.['targetUid'] === uid && appeal['decisionActionId'] === decisionId) {
+            item['moderationAppeal'] = {
+              status: appeal['status'],
+              outcome: appeal['outcome'] ?? null,
+              decisionReason: appeal['decisionReason'] ?? null,
+              decidedAt: appeal['decidedAt'] instanceof Timestamp
+                ? appeal['decidedAt'].toDate().toISOString()
+                : null,
+            };
+          }
+        }
+      }
       if (category === 'travel' || category === 'hosting') {
         const hostUid = data['hostUid'];
         const travellerUid = data['travellerUid'];
@@ -147,6 +173,7 @@ export async function readDataExportPage(request: CallableRequest<unknown>, db: 
             || data['requestId'] !== doc.id) {
           throw new HttpsError('failed-precondition', 'A hosting request requires attention.');
         }
+
         item['completion'] = projectCompletion(data, uid, hostUid, travellerUid);
       }
       if (category === 'posts' && data['status'] === 'deleted') item['body'] = '';

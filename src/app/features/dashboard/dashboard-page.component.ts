@@ -69,7 +69,7 @@ export class DashboardPageComponent {
 
     const [profileResult, summaryResult] = await Promise.allSettled([
       this.auth.getProfile(user.uid),
-      this.summaryService.loadForUser(user.uid),
+      this.summaryService.loadForCurrentUser(),
     ]);
 
     if (!this.loadTracker.isLatest(token)) return;
@@ -84,6 +84,7 @@ export class DashboardPageComponent {
       this.summary.set(summaryResult.value);
     } else {
       this.summary.set(null);
+      this.errorMessage.set('Some dashboard summaries could not be loaded. Please try refreshing.');
     }
 
     this.summaryLoading.set(false);

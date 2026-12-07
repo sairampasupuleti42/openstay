@@ -61,8 +61,20 @@ export function backendErrorMessage(error: unknown): string {
   ].includes(code)) {
     return timeoutMessage;
   }
-  if (['functions/unauthenticated', 'unauthenticated'].includes(code) || /unauthenticated|sign in/i.test(message)) {
+  if (/app check/i.test(message)) {
+    return 'App verification failed. Refresh the page and try again.';
+  }
+  if (['functions/unauthenticated', 'unauthenticated'].includes(code)) {
     return signInMessage;
+  }
+  if (message === 'AUTH_SESSION_EXPIRED') {
+    return signInMessage;
+  }
+  if (message === 'AUTH_ACCOUNT_CHANGED') {
+    return 'Your account changed. Please retry the action.';
+  }
+  if (message === 'NO_SIGNED_IN_USER') {
+    return 'Sign in before continuing.';
   }
   if ([
     'functions/permission-denied',

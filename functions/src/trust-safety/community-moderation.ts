@@ -14,7 +14,12 @@ type ModerationNotificationType =
   | 'community_content_moderated'
   | 'community_appeal_submitted'
   | 'community_appeal_assigned'
-  | 'community_appeal_decided';
+  | 'community_appeal_decided'
+  | 'stay_review_hidden'
+  | 'stay_review_restored'
+  | 'stay_review_appeal_submitted'
+  | 'stay_review_appeal_assigned'
+  | 'stay_review_appeal_decided';
 const moderationNotificationCopy: Record<ModerationNotificationType, {
   title: string;
   message: string;
@@ -34,6 +39,26 @@ const moderationNotificationCopy: Record<ModerationNotificationType, {
   community_appeal_decided: {
     title: 'Appeal decision',
     message: 'A reviewer decided your community content appeal. Review the outcome in Appeals.',
+  },
+  stay_review_hidden: {
+    title: 'Review moderation decision',
+    message: 'A moderation decision was made about one of your stay reviews. Review it in Appeals.',
+  },
+  stay_review_restored: {
+    title: 'Stay review restored',
+    message: 'One of your stay reviews was restored to public view.',
+  },
+  stay_review_appeal_submitted: {
+    title: 'Review appeal received',
+    message: 'Your stay review appeal was received. Review its status in Appeals.',
+  },
+  stay_review_appeal_assigned: {
+    title: 'Review appeal assigned',
+    message: 'A stay review appeal was assigned to you for review.',
+  },
+  stay_review_appeal_decided: {
+    title: 'Review appeal decision',
+    message: 'A reviewer decided your stay review appeal. Review the outcome in Appeals.',
   },
 };
 

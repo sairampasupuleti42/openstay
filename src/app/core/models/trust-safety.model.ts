@@ -104,6 +104,7 @@ export interface TrustSafetyCase extends TrustSafetyCaseSummary {
   targetUid?: string;
   legalHold?: boolean;
   communityContent?: { status: string; body: string | null } | null;
+  stayReview?: { status: string; rating: number; text: string | null } | null;
   actions?: {
     actionId: string;
     action: string;
@@ -165,19 +166,20 @@ export interface ModerationAppealReviewSummary extends ModerationAppealSummary {
   };
   additionalEvidence?: string | null;
   contentEvidence?: string | null;
-  targetType?: 'communityPost' | 'communityComment';
+  targetType?: 'communityPost' | 'communityComment' | 'stayReview';
   targetId?: string;
+  reviewRating?: number | null;
 }
 
 export interface AppealableDecision {
   decisionActionId: string;
-  action: 'warning_issued' | 'restriction_applied' | 'community_content_removed';
+  action: 'warning_issued' | 'restriction_applied' | 'community_content_removed' | 'stay_review_hidden';
   scope: string | null;
   level: number;
   reason: string;
   restrictionEndsAt: string | null;
   createdAt: string;
-  targetType?: 'communityPost' | 'communityComment';
+  targetType?: 'communityPost' | 'communityComment' | 'stayReview';
   targetId?: string;
   body?: string | null;
   appealDeadline?: string;

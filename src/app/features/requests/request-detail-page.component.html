@@ -109,10 +109,26 @@
       @if (request.otherParticipantReviews.length > 0) {
         <section aria-labelledby="participant-reviews-heading">
           <h2 id="participant-reviews-heading">Recent participant reviews</h2>
-          @for (review of request.otherParticipantReviews; track $index) {
+          @for (review of request.otherParticipantReviews; track review.reviewId) {
             <article>
               <p>Rating: {{ review.rating }} / 5</p>
               @if (review.text) { <p class="message">{{ review.text }}</p> }
+            </article>
+          }
+        </section>
+      }
+      @if (request.reviewsAboutViewer?.length) {
+        <section aria-labelledby="reviews-about-you-heading">
+          <h2 id="reviews-about-you-heading">Reviews about you</h2>
+          @for (review of request.reviewsAboutViewer ?? []; track review.reviewId) {
+            <article>
+              <p>Rating: {{ review.rating }} / 5</p>
+              @if (review.viewerCanReport) {
+                <a mat-button [routerLink]="['/account/trust/report']"
+                  [queryParams]="{ targetType: 'stayReview', targetId: review.reviewId }">
+                  Report this review
+                </a>
+              }
             </article>
           }
         </section>

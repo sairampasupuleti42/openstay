@@ -57,7 +57,7 @@ describe('DashboardPageComponent trust and safety', () => {
           getStaffAccess: async () => ({ role: 'SUPPORT' }),
           errorMessage: (error: unknown) => String(error),
         } },
-        { provide: DashboardSummaryService, useValue: { loadForUser: async () => null } },
+        { provide: DashboardSummaryService, useValue: { loadForCurrentUser: async () => null } },
       ],
     }).compileComponents();
     const fixture = TestBed.createComponent(DashboardPageComponent);
@@ -121,7 +121,7 @@ describe('DashboardPageComponent trust and safety', () => {
         },
         {
           provide: DashboardSummaryService,
-          useValue: { loadForUser: async () => summary },
+          useValue: { loadForCurrentUser: async () => summary },
         },
         { provide: TrustSafetyService, useValue: {
           getStaffAccess: async () => ({ role: null }),
@@ -188,7 +188,7 @@ describe('DashboardPageComponent trust and safety', () => {
         },
         {
           provide: DashboardSummaryService,
-          useValue: { loadForUser: async () => withdrawnSummary },
+          useValue: { loadForCurrentUser: async () => withdrawnSummary },
         },
         { provide: TrustSafetyService, useValue: {
           getStaffAccess: async () => ({ role: null }),

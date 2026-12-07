@@ -462,6 +462,7 @@ function publicReviewProjection(
     throw new HttpsError('failed-precondition', 'A participant review projection requires attention.');
   }
   return {
+    reviewId: doc.id,
     rating: data['rating'],
     text: null,
     publishedAt: (data['publishedAt'] as Timestamp).toDate().toISOString(),
@@ -515,7 +516,8 @@ export async function getRequest(request: CallableRequest<unknown>, db: Firebase
   const currentData = snapshot.data();
   if (!currentData) throw new HttpsError('not-found', 'This request could not be found.');
   const otherParticipantUid = currentData[currentData['hostUid'] === uid ? 'travellerUid' : 'hostUid'];
-  const [listing, traveller, otherParticipant, review, reviewStats, publishedReviews, ownBlock] = await Promise.all([
+  const [listing, traveller, otherParticipant, review, reviewStats, publishedReviews,
+    reviewsAboutViewer, ownBlock] = await Promise.all([
     db.doc(`listings/${currentData['listingId']}`).get(),
     db.doc(`users/${currentData['travellerUid']}`).get(),
     db.doc(`users/${otherParticipantUid}`).get(),
@@ -528,6 +530,13 @@ export async function getRequest(request: CallableRequest<unknown>, db: Firebase
       .orderBy('publishedAt', 'desc')
       .limit(5)
       .get(),
+    db.collection('publishedStayReviews')
+      .where('status', '==', 'published')
+      .where('subjectUid', '==', uid)
+      .where('text', '==', null)
+      .orderBy('publishedAt', 'desc')
+      .limit(5)
+      .get(),
     db.doc(`userBlocks/${uid}/blocked/${otherParticipantUid}`).get(),
   ]);
   const listingData = listing.data();
@@ -536,14 +545,33 @@ export async function getRequest(request: CallableRequest<unknown>, db: Firebase
   const otherName = otherParticipant.data()?.['displayName'];
   const city = listingData?.['city'];
   const country = listingData?.['country'];
+  const otherParticipantReviews = await Promise.all(publishedReviews.docs.map(async (doc) => {
+    const projection = publicReviewProjection(doc, otherParticipantUid);
+    const review = (await db.doc(`stayReviews/${doc.id}`).get()).data();
+    return {
+      ...projection,
+      viewerCanReport: false,
+    };
+  }));
+  const reviewsAboutCurrentUser = await Promise.all(reviewsAboutViewer.docs.map(async (doc) => {
+    const projection = publicReviewProjection(doc, uid);
+    const review = (await db.doc(`stayReviews/${doc.id}`).get()).data();
+    return {
+      ...projection,
+      viewerCanReport: review?.['reviewId'] === doc.id
+        && review['status'] === 'published'
+        && review['subjectUid'] === uid
+        && review['authorUid'] !== uid,
+    };
+  }));
   return {
     ...project(snapshot, uid),
     viewerIsHost: currentData['hostUid'] === uid,
     viewerHasBlockedOther: ownBlock.exists,
     viewerReviewSubmitted: review.exists,
     otherParticipantReviewStats: publicReviewStats(reviewStats.data(), otherParticipantUid),
-    otherParticipantReviews: publishedReviews.docs.map((doc) =>
-      publicReviewProjection(doc, otherParticipantUid)),
+    otherParticipantReviews,
+    reviewsAboutViewer: reviewsAboutCurrentUser,
     listingTitle: typeof title === 'string' && isSafePublicText(title) ? title : null,
     listingLocation: typeof city === 'string' && isSafePublicText(city)
       && typeof country === 'string' && isSafePublicText(country) ? `${city}, ${country}` : null,

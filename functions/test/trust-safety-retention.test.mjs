@@ -57,6 +57,98 @@ test('case legal holds are independent, audited, and pause linked retention clea
     status: 'active',
     bindingVersion: 1,
   });
+
+  test('review retention purges only closed unheld cases after 180 days and preserves pending appeals', async () => {
+    const now = Timestamp.now();
+    const expiredAt = Timestamp.fromMillis(now.toMillis() - 1000);
+    const closedCaseId = id('review-retention-closed-case');
+    const openCaseId = id('review-retention-open-case');
+    const appealCaseId = id('review-retention-pending-appeal-case');
+    const heldCaseId = id('review-retention-held-case');
+    const seedReviewCase = async (caseId, status, legalHold = false) => {
+      const authorUid = uid(`author-${caseId}`);
+      const subjectUid = uid(`subject-${caseId}`);
+      const reviewId = id(`review-${caseId}`);
+      const decisionId = id(`decision-${caseId}`);
+      await db.doc(`moderationCases/${caseId}`).set({
+        caseId,
+        targetType: 'stayReview',
+        targetId: reviewId,
+        targetUid: authorUid,
+        requestId: id(`request-${caseId}`),
+        reviewAuthorUid: authorUid,
+        reviewSubjectUid: subjectUid,
+        reporterUids: [subjectUid],
+        conflictUids: [authorUid, subjectUid],
+        reportCount: 1,
+        status,
+        assignedTo: uid('review-moderator'),
+        legalHold,
+        closedAt: status === 'closed' ? expiredAt : null,
+        retentionAt: expiredAt,
+      });
+      await db.doc(`stayReviews/${reviewId}`).set({
+        reviewId,
+        requestId: id(`request-${caseId}`),
+        authorUid,
+        subjectUid,
+        rating: 2,
+        text: 'Private review note.',
+        status: 'moderation_hidden',
+        moderationCaseId: caseId,
+        moderationDecisionId: decisionId,
+        retentionAt: expiredAt,
+      });
+      return { authorUid, subjectUid, reviewId, decisionId };
+    };
+    const closed = await seedReviewCase(closedCaseId, 'closed');
+    const open = await seedReviewCase(openCaseId, 'resolved');
+    const pending = await seedReviewCase(appealCaseId, 'closed');
+    const held = await seedReviewCase(heldCaseId, 'closed', true);
+    await Promise.all([
+      db.doc(`moderationActions/${closed.decisionId}`).set({
+        actionId: closed.decisionId,
+        caseId: closedCaseId,
+        targetUid: closed.authorUid,
+        targetType: 'stayReview',
+        targetId: closed.reviewId,
+        action: 'stay_review_hidden',
+        retentionAt: expiredAt,
+      }),
+      db.doc(`moderationActions/${pending.decisionId}`).set({
+        actionId: pending.decisionId,
+        caseId: appealCaseId,
+        targetUid: pending.authorUid,
+        targetType: 'stayReview',
+        targetId: pending.reviewId,
+        action: 'stay_review_hidden',
+        retentionAt: expiredAt,
+      }),
+    ]);
+    const pendingAppealId = id('review-retention-pending-appeal');
+    await db.doc(`appeals/${pendingAppealId}`).set({
+      appealId: pendingAppealId,
+      caseId: appealCaseId,
+      targetUid: pending.authorUid,
+      decisionActionId: pending.decisionId,
+      status: 'under_review',
+      retentionAt: expiredAt,
+      legalHold: false,
+    });
+
+    await purgeExpiredRecords(db, now);
+
+    assert.equal((await db.doc(`stayReviews/${closed.reviewId}`).get()).exists, false);
+    assert.equal((await db.doc(`moderationCases/${closedCaseId}`).get()).exists, false);
+    const expectedAuditId = createHash('sha256')
+      .update(`stay-review-retention-purge\0${closed.reviewId}`).digest('hex');
+    const deletionAudit = await db.doc(`auditLogs/${expectedAuditId}`).get();
+    assert.equal(deletionAudit.data().action, 'stay_review_permanently_deleted');
+    assert.equal((await db.doc(`stayReviews/${open.reviewId}`).get()).exists, true);
+    assert.equal((await db.doc(`stayReviews/${pending.reviewId}`).get()).exists, true);
+    assert.equal((await db.doc(`moderationCases/${appealCaseId}`).get()).exists, true);
+    assert.equal((await db.doc(`stayReviews/${held.reviewId}`).get()).exists, true);
+  });
   await db.doc(`moderationCases/${caseId}`).set({
     caseId,
     targetUid,

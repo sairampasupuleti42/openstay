@@ -69,6 +69,33 @@
             }
           </section>
         }
+        @if (item.targetType === 'stayReview') {
+          <section class="note" aria-labelledby="stay-review-heading">
+            <h3 id="stay-review-heading">Reported stay review</h3>
+            @if (item.stayReview; as review) {
+              <p>Status: {{ review.status }} · Rating: {{ review.rating }}/5</p>
+              @if (review.text) {
+                <p>{{ review.text }}</p>
+              } @else {
+                <p class="muted">This review contains a rating only.</p>
+              }
+              @if (access()?.canManageCases && item.status !== 'closed'
+                  && ['published', 'moderation_hidden'].includes(review.status)) {
+                <form [formGroup]="contentActionForm" (ngSubmit)="moderateStayReview()">
+                  <mat-form-field appearance="outline">
+                    <mat-label>Reason for review action</mat-label>
+                    <textarea matInput rows="3" maxlength="2000" formControlName="reason"></textarea>
+                  </mat-form-field>
+                  <button class="primary" mat-flat-button type="submit" [disabled]="saving()">
+                    {{ review.status === 'moderation_hidden' ? 'Restore review' : 'Hide review' }}
+                  </button>
+                </form>
+              }
+            } @else {
+              <p class="muted">The reported review is no longer available.</p>
+            }
+          </section>
+        }
         @if (access()?.role === 'SUPER_ADMIN') {
           <section class="note" aria-labelledby="hold-heading">
             <h3 id="hold-heading">Legal hold: {{ item.legalHold ? 'Applied' : 'Not applied' }}</h3>
@@ -165,7 +192,7 @@
             </button>
           </form>
         }
-        @if (access()?.canManageCases && item.targetUid) {
+        @if (access()?.canManageCases && item.targetUid && item.targetType !== 'stayReview') {
           <form [formGroup]="form" (ngSubmit)="applyRestriction()">
             <h3>Apply a member-level warning or restriction</h3>
             <p class="muted">This is separate from content moderation and affects the member's account privileges. Reporting or removing content does not automatically apply a restriction.</p>

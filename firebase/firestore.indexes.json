@@ -412,6 +412,166 @@
       ]
     },
     {
+      "collectionGroup": "listings",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "hostUid", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "hostingRequests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "travellerUid", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "hostingRequests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "travellerUid", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "startDate", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "hostingRequests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "travellerUid", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "endDate", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "hostingRequests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "travellerUid", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "startDate", "order": "ASCENDING" },
+        { "fieldPath": "endDate", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "hostingRequests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "travellerUid", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "completionStatus", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "hostingRequests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "travellerUid", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "completionStatus", "order": "ASCENDING" },
+        { "fieldPath": "endDate", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "hostingRequests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "travellerUid", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "completionStatus", "order": "ASCENDING" },
+        { "fieldPath": "completionReason", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "hostingRequests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "travellerUid", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "completionStatus", "order": "ASCENDING" },
+        { "fieldPath": "completionReason", "order": "ASCENDING" },
+        { "fieldPath": "travellerConfirmedAt", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "hostingRequests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "hostUid", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "hostingRequests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "hostUid", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "startDate", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "hostingRequests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "hostUid", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "endDate", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "hostingRequests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "hostUid", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "startDate", "order": "ASCENDING" },
+        { "fieldPath": "endDate", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "hostingRequests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "hostUid", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "completionStatus", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "hostingRequests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "hostUid", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "completionStatus", "order": "ASCENDING" },
+        { "fieldPath": "endDate", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "hostingRequests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "hostUid", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "completionStatus", "order": "ASCENDING" },
+        { "fieldPath": "completionReason", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "hostingRequests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "hostUid", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "completionStatus", "order": "ASCENDING" },
+        { "fieldPath": "completionReason", "order": "ASCENDING" },
+        { "fieldPath": "hostConfirmedAt", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "conversations",
       "queryScope": "COLLECTION",
       "fields": [

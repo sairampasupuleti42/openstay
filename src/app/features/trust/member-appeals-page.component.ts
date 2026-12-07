@@ -25,6 +25,17 @@ interface CommunityModerationDecision {
   createdAt: string;
 }
 
+interface StayReviewModerationDecision {
+  decisionActionId: string;
+  rating: number;
+  text: string | null;
+  status: string;
+  outcome: string | null;
+  appealDeadline: string;
+  canAppeal: boolean;
+  createdAt: string;
+}
+
 @Component({
   selector: 'app-member-appeals-page',
   imports: [
@@ -48,6 +59,7 @@ export class MemberAppealsPageComponent implements OnInit {
   readonly success = signal('');
   readonly decisions = signal<AppealableDecision[]>([]);
   readonly communityDecisions = signal<CommunityModerationDecision[]>([]);
+  readonly reviewDecisions = signal<StayReviewModerationDecision[]>([]);
   readonly appeals = signal<ModerationAppealSummary[]>([]);
   readonly selectedDecision = signal<AppealableDecision | null>(null);
   readonly selectedCommunityDecision = signal<CommunityModerationDecision | null>(null);
@@ -68,14 +80,16 @@ export class MemberAppealsPageComponent implements OnInit {
     this.loading.set(true);
     this.error.set('');
     try {
-      const [decisions, appeals, communityDecisions] = await Promise.all([
+      const [decisions, appeals, communityDecisions, reviewDecisions] = await Promise.all([
         this.service.listAppealableDecisions(null),
         this.service.listAppeals(null),
         this.service.listMyCommunityModerationDecisions(),
+        this.service.listMyStayReviewModerationDecisions(),
       ]);
       this.decisions.set(decisions.items);
       this.appeals.set(appeals.items);
       this.communityDecisions.set(communityDecisions.items);
+      this.reviewDecisions.set(reviewDecisions.items);
     } catch (error) {
       this.error.set(this.service.errorMessage(error));
     } finally {
@@ -116,6 +130,24 @@ export class MemberAppealsPageComponent implements OnInit {
       targetType: decision.targetType,
       targetId: decision.targetId,
       body: decision.body,
+      appealDeadline: decision.appealDeadline,
+    });
+  }
+
+  beginStayReviewAppeal(decision: StayReviewModerationDecision): void {
+    this.selectedCommunityDecision.set(null);
+    this.selectedAppeal.set(null);
+    this.success.set('');
+    this.form.reset({ reason: '', additionalEvidence: '' });
+    this.selectedDecision.set({
+      decisionActionId: decision.decisionActionId,
+      action: 'stay_review_hidden',
+      scope: null,
+      level: 1,
+      reason: '',
+      restrictionEndsAt: null,
+      createdAt: decision.createdAt,
+      body: decision.text,
       appealDeadline: decision.appealDeadline,
     });
   }

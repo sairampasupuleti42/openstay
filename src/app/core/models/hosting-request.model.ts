@@ -35,9 +35,11 @@ export interface StayCompletionState {
 }
 
 export interface PublicStayReview {
+  reviewId: string;
   rating: number;
   text: string | null;
   publishedAt: string;
+  viewerCanReport: boolean;
 }
 
 export interface HostingRequestDetails extends HostingRequest {
@@ -46,6 +48,7 @@ export interface HostingRequestDetails extends HostingRequest {
   viewerReviewSubmitted: boolean;
   otherParticipantReviewStats: { reviewCount: number; averageRating: number } | null;
   otherParticipantReviews: PublicStayReview[];
+  reviewsAboutViewer?: PublicStayReview[];
   listingTitle: string | null;
   listingLocation: string | null;
   otherParticipantName: string | null;

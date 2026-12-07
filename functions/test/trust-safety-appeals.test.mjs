@@ -5,6 +5,8 @@ import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { applyRestriction, restrictionRef } from '../lib/trust-safety/policy.js';
 import { moderateContent } from '../lib/trust-safety/community-moderation.js';
+import { moderateReview } from '../lib/trust-safety/review-moderation.js';
+import { submitReport } from '../lib/trust-safety/reports.js';
 import {
   claimAppeal,
   decideAppeal,
@@ -283,6 +285,98 @@ test('community content appeals preserve evidence, enforce independence, and res
   assert.ok(!JSON.stringify(queued).includes(reporterUid));
   await assert.rejects(claimAppeal(call(moderatorUid, { appealId: appeal.appealId }), db), {
     code: 'permission-denied',
+  });
+
+  test('stay review appeals require an independent reviewer and restore the anonymous projection on overturn', async () => {
+    const authorUid = uid('review-appeal-author');
+    const subjectUid = uid('review-appeal-subject');
+    const moderatorUid = uid('review-appeal-moderator');
+    const reviewerUid = uid('review-appeal-reviewer');
+    const requestId = id('review-appeal-request');
+    const reviewId = id('review-appeal-record');
+    const now = Timestamp.now();
+    await Promise.all([
+      seedUser(authorUid),
+      seedUser(subjectUid, 'APPEALS_REVIEWER'),
+      seedUser(moderatorUid, 'MODERATOR'),
+      seedUser(reviewerUid, 'APPEALS_REVIEWER'),
+      db.doc(`hostingRequests/${requestId}`).set({
+        requestId,
+        hostUid: subjectUid,
+        travellerUid: authorUid,
+        status: 'accepted',
+        completionStatus: 'completed',
+        hostConfirmedAt: now,
+        travellerConfirmedAt: now,
+        completedAt: now,
+      }),
+      db.doc(`stayReviews/${reviewId}`).set({
+        reviewId,
+        requestId,
+        authorUid,
+        subjectUid,
+        rating: 3,
+        text: 'Private review note for appeal.',
+        status: 'published',
+      }),
+      db.doc(`publishedStayReviews/${reviewId}`).set({
+        reviewId,
+        subjectUid,
+        rating: 3,
+        text: null,
+        status: 'published',
+        publishedAt: now,
+      }),
+      db.doc(`profileReviewStats/${subjectUid}`).set({
+        uid: subjectUid,
+        reviewCount: 1,
+        ratingTotal: 3,
+      }),
+    ]);
+    const report = await submitReport(call(subjectUid, {
+      targetType: 'stayReview',
+      targetId: reviewId,
+      category: 'BEHAVIOUR',
+      description: 'This review concerns me.',
+      idempotencyKey: 'stay-review-appeal-report-01',
+    }), db);
+    const hidden = await moderateReview(call(moderatorUid, {
+      caseId: report.caseId,
+      action: 'hide',
+      reason: 'The reported review needs moderation.',
+      idempotencyKey: 'stay-review-appeal-hide-01',
+    }), db);
+    const appeal = await submitAppeal(call(authorUid, {
+      decisionActionId: hidden.actionId,
+      reason: 'The review should be restored after independent review.',
+      idempotencyKey: 'stay-review-appeal-submit-01',
+    }), db);
+    await assert.rejects(claimAppeal(call(subjectUid, { appealId: appeal.appealId }), db), {
+      code: 'permission-denied',
+    });
+    assert.ok(!(await listReviewAppeals(call(subjectUid, { cursor: null }), db)).items
+      .some((item) => item.appealId === appeal.appealId));
+    const queue = await listReviewAppeals(call(reviewerUid, { cursor: null }), db);
+    const queued = queue.items.find((item) => item.appealId === appeal.appealId);
+    assert.equal(queued.targetType, 'stayReview');
+    assert.equal(queued.contentEvidence, 'Private review note for appeal.');
+    assert.equal(Object.hasOwn(queued, 'reporterUid'), false);
+    await claimAppeal(call(reviewerUid, { appealId: appeal.appealId }), db);
+    const decisionInput = {
+      appealId: appeal.appealId,
+      outcome: 'overturned',
+      reason: 'Independent review supports restoration.',
+      idempotencyKey: 'stay-review-appeal-decision-01',
+    };
+    const decision = await decideAppeal(call(reviewerUid, decisionInput), db);
+    assert.equal(decision.outcome, 'overturned');
+    assert.deepEqual(await decideAppeal(call(reviewerUid, decisionInput), db), decision);
+    assert.equal((await db.doc(`stayReviews/${reviewId}`).get()).data().status, 'published');
+    assert.equal((await db.doc(`publishedStayReviews/${reviewId}`).get()).data().text, null);
+    assert.equal((await db.doc(`profileReviewStats/${subjectUid}`).get()).data().reviewCount, 1);
+    const authorAppeal = await getMemberAppeal(call(authorUid, { appealId: appeal.appealId }), db);
+    assert.equal(authorAppeal.outcome, 'overturned');
+    assert.equal(authorAppeal.decisionReason, 'Independent review supports restoration.');
   });
   await assert.rejects(claimAppeal(call(reporterUid, { appealId: appeal.appealId }), db), {
     code: 'permission-denied',

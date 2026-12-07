@@ -335,6 +335,44 @@ describe('hosting request pages', () => {
     expect(fixture.nativeElement.textContent).not.toContain('Accept and confirm stay');
   });
 
+  it('lets a member report reviews about them without exposing review authors', async () => {
+    details.mockResolvedValueOnce({
+      ...request,
+      viewerIsHost: false,
+      listingTitle: listing.title,
+      traveller: null,
+      viewerReviewSubmitted: true,
+      otherParticipantReviewStats: null,
+      otherParticipantReviews: [{
+        reviewId: 'other-review',
+        rating: 4,
+        text: null,
+        publishedAt: '2030-01-01T00:00:00.000Z',
+        viewerCanReport: false,
+      }],
+      reviewsAboutViewer: [{
+        reviewId: 'review-about-me',
+        rating: 2,
+        text: null,
+        publishedAt: '2030-01-02T00:00:00.000Z',
+        viewerCanReport: true,
+      }],
+    });
+    const fixture = TestBed.createComponent(RequestDetailPageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Reviews about you');
+    expect(fixture.nativeElement.querySelectorAll('a').length).toBeGreaterThan(0);
+    const reportLink = fixture.nativeElement.querySelector(
+      'a[href*="targetType=stayReview"]',
+    ) as HTMLAnchorElement | null;
+    expect(reportLink?.getAttribute('href')).toContain('review-about-me');
+    expect(fixture.nativeElement.textContent).not.toContain('other-review');
+    fixture.destroy();
+  });
+
   it('rejects past arrival dates before submitting a stay request', async () => {
     const fixture = TestBed.createComponent(RequestFormPageComponent);
     fixture.detectChanges();

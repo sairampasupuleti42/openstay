@@ -63,6 +63,7 @@ export {
   reactToConversationMessage,
   deleteConversationMessage,
 } from './hosting/conversations.js';
+export { getMyDashboardSummary } from './hosting/dashboard-summary.js';
 export {
   notifyHostingRequestCreated,
   notifyHostingRequestTransition,
@@ -96,6 +97,10 @@ export {
   listMyCommunityModerationDecisions,
   moderateCommunityContent,
 } from './trust-safety/community-moderation.js';
+export {
+  listMyStayReviewModerationDecisions,
+  moderateStayReview,
+} from './trust-safety/review-moderation.js';
 export {
   claimAppealForReview,
   decideModerationAppeal,
