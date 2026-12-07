@@ -110,3 +110,42 @@ Focused correction verification:
 The client-enforced session deadline remains a documented limitation requiring
 separate design and authorization. M5.20 remains **NO-GO**; these checks do not
 establish release readiness.
+
+## Review appeal outcome export correction
+
+Review exports previously looked only for the original appeal document; after
+retention cleanup removed it, a restored published review no longer included
+its appeal outcome. Export now falls back to the existing deterministic
+review-appeal audit record when the original appeal is absent. The export
+transaction validates the authenticated member's review ownership and stay
+participation, then verifies the audit's owner, appeal, decision, review case,
+record type, outcome, decision timestamp, and retention deadline. Missing or
+expired history produces no outcome; malformed or mismatched history fails
+the export page with a generic error. The fallback uses no client-supplied
+member or decision identifier and requires no new index or migration.
+
+The response retains the existing `moderationAppeal` fields. Before cleanup,
+status and outcome come from the original appeal; after cleanup, a valid,
+unexpired compact record supplies the decided status, outcome and timestamp.
+For both paths `decisionReason` is now `null`: free-text reasons, evidence,
+reporter details and staff identities are not exported. The correction does
+not extend review/case retention or the 365-day compact audit deadline.
+Once the compact record's deadline is reached, export does not use it even if
+a legal hold delays its physical deletion. Records already deleted before the
+compact-audit mechanism existed cannot be reconstructed by this change.
+
+Focused verification:
+
+- `npx vitest run functions/test/review-retention.spec.ts` — 10 tests passed,
+  exercising the production export and retention functions using an in-memory
+  Firestore double, including before/after cleanup, ownership and malformed
+  records, privacy, expiry and pagination.
+- `npm --prefix functions run build -- --outDir <session-directory>` and the
+  focused TypeScript test check — passed, with build output outside the worktree.
+- `node --check functions/test/data-export.test.mjs` and `git diff --check` —
+  passed. The added Firestore emulator export/cleanup test was not executed.
+  Firestore transaction behavior, Rules and actual runtime behavior remain
+  unverified and require separate emulator approval.
+
+The separate owner decision about compact-audit retention remains outstanding;
+the historical M5.20 **NO-GO** decision is unchanged.

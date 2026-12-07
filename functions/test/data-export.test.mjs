@@ -7,6 +7,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { HOST_PARTICIPATION_TERMS_DIGEST, HOST_PARTICIPATION_TERMS_VERSION } from '../lib/hosting/host-participation.js';
 import { readDataExportPage } from '../lib/account/data-export.js';
 import { updateDiscoveryConsent, updateDiscoveryVisibility } from '../lib/trust-safety/discovery.js';
+import { purgeExpiredRecords } from '../lib/trust-safety/retention.js';
 
 if (!process.env.FIRESTORE_EMULATOR_HOST || process.env.GCLOUD_PROJECT !== 'demo-openstay') {
   throw new Error('Data export tests require the demo-openstay Firestore emulator.');
@@ -15,6 +16,51 @@ const app = initializeApp({ projectId: 'demo-openstay' });
 const db = getFirestore(app);
 after(async () => deleteApp(app));
 const call = (uid, data) => ({ auth: uid ? { uid, token: { email_verified: true } } : undefined, data });
+
+test('review export preserves a safe appeal outcome after retention cleanup', async () => {
+  const author = `review-export-${randomUUID()}`;
+  const subject = `review-subject-${randomUUID()}`;
+  const hash = (value) => createHash('sha256').update(value).digest('hex');
+  const reviewId = hash(randomUUID());
+  const requestId = hash(randomUUID());
+  const decisionId = hash(randomUUID());
+  const caseId = hash(`case\0stayReview\0${reviewId}`);
+  const appealId = hash(`appeal\0${author}\0${decisionId}`);
+  const now = Timestamp.now();
+  const expiredAt = Timestamp.fromMillis(now.toMillis() - 1);
+  await Promise.all([
+    db.doc(`users/${author}`).set({ uid: author, accountStatus: 'active' }),
+    db.doc(`users/${subject}`).set({ uid: subject, accountStatus: 'active' }),
+    db.doc(`hostingRequests/${requestId}`).set({
+      requestId, hostUid: subject, travellerUid: author,
+    }),
+    db.doc(`stayReviews/${reviewId}`).set({
+      reviewId, requestId, authorUid: author, subjectUid: subject,
+      status: 'published', rating: 3, text: 'My review', moderationHistoryId: decisionId,
+    }),
+    db.doc(`moderationCases/${caseId}`).set({
+      caseId, targetType: 'stayReview', targetId: reviewId,
+      targetUid: author, reviewAuthorUid: author, reviewSubjectUid: subject,
+      status: 'closed', legalHold: false, retentionAt: expiredAt,
+    }),
+    db.doc(`appeals/${appealId}`).set({
+      appealId, caseId, decisionActionId: decisionId, targetUid: author,
+      status: 'decided', outcome: 'overturned', decidedAt: now, retentionAt: expiredAt,
+      reason: 'private-reason', decisionReason: 'private-decision-reason',
+      additionalEvidence: 'private-evidence', reporterUid: 'private-reporter',
+    }),
+  ]);
+  const exportReviews = (uid) => readDataExportPage(call(uid, { category: 'reviews', cursor: null }), db);
+  const before = await exportReviews(author);
+  assert.equal(before.items[0].moderationAppeal.outcome, 'overturned');
+  assert.equal(before.items[0].moderationAppeal.decisionReason, null);
+  assert.deepEqual((await exportReviews(subject)).items, []);
+  await purgeExpiredRecords(db, now);
+  assert.equal((await db.doc(`appeals/${appealId}`).get()).exists, false);
+  const after = await exportReviews(author);
+  assert.deepEqual(after.items[0].moderationAppeal, before.items[0].moderationAppeal);
+  assert.doesNotMatch(JSON.stringify(after), /private-reason|private-decision-reason|private-evidence|private-reporter/);
+});
 
 test('export isolates owners, pages records and excludes retained deleted text', async () => {
   const uid = `export-${randomUUID()}`;
@@ -164,7 +210,7 @@ test('discovery changes update the projection and cannot be replayed after deact
     assert.deepEqual(reviews.map((item) => item.text), ['my review', 'my hidden review']);
     const hiddenReview = reviews.find((item) => item.id === '2'.repeat(64));
     assert.equal(hiddenReview.moderationAppeal.outcome, 'overturned');
-    assert.equal(hiddenReview.moderationAppeal.decisionReason, 'The review should be restored.');
+    assert.equal(hiddenReview.moderationAppeal.decisionReason, null);
     assert.doesNotMatch(JSON.stringify(hiddenReview), /private-reporter|never export/);
     const travel = await readDataExportPage(call(traveller, { category: 'travel' }), db);
     assert.equal(travel.items[0].completion.status, 'completed');

@@ -331,3 +331,7 @@ export async function listMemberReviewDecisions(
 export function reviewRetentionDeadline(closedAt: Timestamp): Timestamp {
   return Timestamp.fromMillis(closedAt.toMillis() + reviewRetentionMs);
 }
+
+export function reviewRetentionHistoryAuditId(documentPath: string): string {
+  return digest(`stay-review-retention-history\0${documentPath}`);
+}

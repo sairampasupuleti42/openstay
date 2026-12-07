@@ -7,7 +7,7 @@ import { enforceAppCheck } from '../app-check.js';
 import { getTargetFirestore } from '../firestore-db.js';
 import { assertStaffPermission, TRUST_SAFETY_POLICY } from './policy.js';
 import { caseAccessDenied } from './reports.js';
-import { reviewRetentionDeadline } from './review-moderation.js';
+import { reviewRetentionDeadline, reviewRetentionHistoryAuditId } from './review-moderation.js';
 
 const retentionCallableOptions = {
   region: 'us-central1',
@@ -461,7 +461,7 @@ async function purgeRetainedDocument(
           || documentRef.parent.id === 'auditLogs'
             && ['legal_hold_applied', 'legal_hold_released', 'case_updated'].includes(String(data['action'])))) {
       historyAuditRef = db.doc(
-        `auditLogs/${digest(`stay-review-retention-history\0${documentRef.path}`)}`,
+        `auditLogs/${reviewRetentionHistoryAuditId(documentRef.path)}`,
       );
       historyAudit = await transaction.get(historyAuditRef);
     }

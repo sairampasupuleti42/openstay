@@ -9,6 +9,7 @@ import { readEligibleMember, readNotificationPreferences, validatePublishedParen
 import { readBlockRelationship } from '../trust/blocking.js';
 import { canExportConversation } from '../hosting/conversations.js';
 import { projectCompletion } from '../hosting/stay-completion.js';
+import { reviewRetentionHistoryAuditId } from '../trust-safety/review-moderation.js';
 
 const pageSize = 10;
 const pageByteLimit = 512 * 1024;
@@ -29,6 +30,10 @@ type Category = keyof typeof categories;
 
 function createAppealId(uid: string, decisionActionId: string): string {
   return createHash('sha256').update(`appeal\0${uid}\0${decisionActionId}`).digest('hex');
+}
+
+function reviewCaseId(reviewId: string): string {
+  return createHash('sha256').update(`case\0stayReview\0${reviewId}`).digest('hex');
 }
 
 export const getMyDataExportPage = onCall(
@@ -154,15 +159,47 @@ export async function readDataExportPage(request: CallableRequest<unknown>, db: 
         if (typeof decisionId === 'string' && /^[a-f0-9]{64}$/.test(decisionId)) {
           const appealId = createAppealId(uid, decisionId);
           const appeal = (await tx.get(db.doc(`appeals/${appealId}`))).data();
-          if (appeal?.['targetUid'] === uid && appeal['decisionActionId'] === decisionId) {
+          if (appeal) {
+            if (appeal['targetUid'] !== uid || appeal['decisionActionId'] !== decisionId
+                || !['submitted', 'under_review', 'decided'].includes(String(appeal['status']))
+                || (appeal['status'] === 'decided'
+                  ? !['upheld', 'overturned'].includes(String(appeal['outcome']))
+                    || !(appeal['decidedAt'] instanceof Timestamp)
+                  : appeal['outcome'] != null)) {
+              throw new HttpsError('failed-precondition', 'A review appeal requires attention.');
+            }
             item['moderationAppeal'] = {
               status: appeal['status'],
               outcome: appeal['outcome'] ?? null,
-              decisionReason: appeal['decisionReason'] ?? null,
+              decisionReason: null,
               decidedAt: appeal['decidedAt'] instanceof Timestamp
                 ? appeal['decidedAt'].toDate().toISOString()
                 : null,
             };
+          } else {
+            const historyId = reviewRetentionHistoryAuditId(`appeals/${appealId}`);
+            const history = (await tx.get(db.doc(`auditLogs/${historyId}`))).data();
+            if (history) {
+              if (history['auditId'] !== historyId
+                  || history['action'] !== 'stay_review_appeal_retained'
+                  || history['targetUid'] !== uid
+                  || history['decisionActionId'] !== decisionId
+                  || history['appealId'] !== appealId
+                  || history['reviewCaseId'] !== reviewCaseId(doc.id)
+                  || !['upheld', 'overturned'].includes(String(history['outcome']))
+                  || !(history['decidedAt'] instanceof Timestamp)
+                  || !(history['retentionAt'] instanceof Timestamp)) {
+                throw new HttpsError('failed-precondition', 'A review appeal requires attention.');
+              }
+              if (history['retentionAt'].toMillis() > Date.now()) {
+                item['moderationAppeal'] = {
+                  status: 'decided',
+                  outcome: history['outcome'],
+                  decisionReason: null,
+                  decidedAt: history['decidedAt'].toDate().toISOString(),
+                };
+              }
+            }
           }
         }
       }

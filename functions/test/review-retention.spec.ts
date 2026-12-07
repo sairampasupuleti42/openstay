@@ -6,7 +6,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { decideAppeal, submitAppeal } from '../src/trust-safety/appeals.js';
 import { updateCase } from '../src/trust-safety/reports.js';
 import { purgeExpiredRecords, updateCaseLegalHold } from '../src/trust-safety/retention.js';
-import { listMemberReviewDecisions, moderateReview } from '../src/trust-safety/review-moderation.js';
+import {
+  listMemberReviewDecisions, moderateReview, reviewRetentionHistoryAuditId,
+} from '../src/trust-safety/review-moderation.js';
+import { readDataExportPage } from '../src/account/data-export.js';
 
 type Data = Record<string, unknown>;
 const day = 86_400_000;
@@ -40,7 +43,7 @@ class Ref {
 class Query {
   private filters: Array<[string, string, unknown]> = [];
   private maximum = Infinity;
-  private cursor: Snapshot | string | null = null;
+  private cursor: Snapshot | Ref | string | null = null;
   private order: string | null = null;
   constructor(private readonly db: MemoryDb, private readonly path: string, private readonly group = false) {}
   doc(name: string) { return new Ref(this.db, `${this.path}/${name}`); }
@@ -50,7 +53,7 @@ class Query {
   }
   limit(count: number) { this.maximum = count; return this; }
   orderBy(field: unknown) { this.order = typeof field === 'string' ? field : '__name__'; return this; }
-  startAfter(cursor: Snapshot | string) { this.cursor = cursor; return this; }
+  startAfter(cursor: Snapshot | Ref | string) { this.cursor = cursor; return this; }
   async get() {
     const parts = this.path.split('/').length + 1;
     const all = [...this.db.rows.entries()]
@@ -77,7 +80,7 @@ class Query {
       const right = sortKey(b);
       return left < right ? -1 : left > right ? 1 : a.id.localeCompare(b.id);
     });
-    const cursor = this.cursor;
+    const cursor = this.cursor instanceof Ref ? await this.cursor.get() : this.cursor;
     const docs = all.filter((doc) => {
       if (!cursor) return true;
       if (typeof cursor === 'string') return doc.id > cursor;
@@ -158,6 +161,125 @@ function seedReview(db: MemoryDb) {
 afterEach(() => vi.useRealTimers());
 
 describe('review legal holds and retention', () => {
+  it('exports only the owner safe appeal outcome before and after retention cleanup', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    const db = new MemoryDb();
+    const reviewId = id('export-review');
+    const requestId = id('export-request');
+    const actionId = id('export-action');
+    const caseId = id(`case\0stayReview\0${reviewId}`);
+    const appealId = id(`appeal\0author\0${actionId}`);
+    const deadline = Timestamp.fromMillis(Date.now() - 1);
+    db.rows.set('users/author', { uid: 'author', accountStatus: 'active' });
+    db.rows.set('users/subject', { uid: 'subject', accountStatus: 'active' });
+    db.rows.set(`hostingRequests/${requestId}`, { requestId, hostUid: 'subject', travellerUid: 'author' });
+    db.rows.set(`stayReviews/${reviewId}`, {
+      reviewId, requestId, authorUid: 'author', subjectUid: 'subject', status: 'published',
+      rating: 3, text: 'My review', moderationHistoryId: actionId,
+    });
+    db.rows.set(`moderationCases/${caseId}`, {
+      caseId, targetType: 'stayReview', targetId: reviewId, targetUid: 'author',
+      reviewAuthorUid: 'author', reviewSubjectUid: 'subject', status: 'closed',
+      retentionAt: deadline, legalHold: false,
+    });
+    const originalAppeal = {
+      appealId, caseId, decisionActionId: actionId, targetUid: 'author',
+      status: 'decided', outcome: 'overturned', decidedAt: Timestamp.now(),
+      retentionAt: deadline, decidedBy: 'private-staff',
+      reason: 'private-reason', decisionReason: 'private-decision-reason',
+      additionalEvidence: 'private-evidence', reporterUid: 'private-reporter',
+    };
+    db.rows.set(`appeals/${appealId}`, originalAppeal);
+    const exportReviews = (uid = 'author') =>
+      readDataExportPage(call(uid, { category: 'reviews', cursor: null }), db.firestore());
+    const expectedAppeal = {
+      status: 'decided', outcome: 'overturned', decisionReason: null,
+      decidedAt: new Date(Date.now()).toISOString(),
+    };
+    expect((await exportReviews()).items[0]).toMatchObject({
+      id: reviewId, text: 'My review', moderationAppeal: expectedAppeal,
+    });
+    expect((await exportReviews('subject')).items).toEqual([]);
+    db.rows.set(`appeals/${appealId}`, { ...originalAppeal, targetUid: 'subject' });
+    await expect(exportReviews()).rejects.toMatchObject({ code: 'failed-precondition' });
+    db.rows.set(`appeals/${appealId}`, originalAppeal);
+    await expect(readDataExportPage(call('subject', {
+      category: 'reviews', uid: 'author',
+    }), db.firestore())).rejects.toMatchObject({ code: 'invalid-argument' });
+    db.rows.set('users/inactive', { uid: 'inactive', accountStatus: 'deactivated' });
+    await expect(exportReviews('inactive')).rejects.toMatchObject({ code: 'failed-precondition' });
+    await purgeExpiredRecords(db.firestore(), Timestamp.now());
+    expect(db.rows.has(`appeals/${appealId}`)).toBe(false);
+    const after = await exportReviews();
+    expect(after.items[0]).toMatchObject({ id: reviewId, moderationAppeal: expectedAppeal });
+    expect(JSON.stringify(after)).not.toMatch(/private-staff|private-reason|private-decision-reason|private-evidence|private-reporter/);
+    expect(after.nextCursor).toBeNull();
+
+    const historyPath = `auditLogs/${reviewRetentionHistoryAuditId(`appeals/${appealId}`)}`;
+    const history = db.rows.get(historyPath)!;
+    db.rows.set(historyPath, {
+      ...history, reason: 'private-audit-reason', reporterUid: 'private-audit-reporter',
+      internalStaffNotes: 'private-audit-notes',
+    });
+    expect(JSON.stringify(await exportReviews())).not.toMatch(/private-audit/);
+    for (const invalid of [
+      { targetUid: 'subject' },
+      { decisionActionId: id('another-action') },
+      { appealId: id('another-appeal') },
+      { reviewCaseId: id('another-case') },
+      { action: 'stay_review_decision_retained' },
+      { outcome: 'modified' },
+      { decidedAt: 'invalid' },
+      { retentionAt: null },
+    ]) {
+      db.rows.set(historyPath, { ...history, ...invalid });
+      await expect(exportReviews()).rejects.toMatchObject({ code: 'failed-precondition' });
+    }
+    db.rows.set(historyPath, { ...history, retentionAt: Timestamp.now() });
+    expect((await exportReviews()).items[0]).not.toHaveProperty('moderationAppeal');
+    db.rows.delete(historyPath);
+    expect((await exportReviews()).items[0]).not.toHaveProperty('moderationAppeal');
+  });
+
+  it('keeps review export pagination stable with a retained appeal outcome', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    const db = new MemoryDb();
+    const requestId = id('paged-export-request');
+    db.rows.set('users/author', { uid: 'author', accountStatus: 'active' });
+    db.rows.set(`hostingRequests/${requestId}`, { requestId, hostUid: 'subject', travellerUid: 'author' });
+    for (let index = 0; index < 11; index++) {
+      const reviewId = id(`paged-review-${index}`);
+      const actionId = id(`paged-action-${index}`);
+      const appealId = id(`appeal\0author\0${actionId}`);
+      const historyId = reviewRetentionHistoryAuditId(`appeals/${appealId}`);
+      db.rows.set(`stayReviews/${reviewId}`, {
+        reviewId, requestId, authorUid: 'author', status: 'published',
+        rating: 5, moderationHistoryId: actionId,
+      });
+      db.rows.set(`auditLogs/${historyId}`, {
+        auditId: historyId, action: 'stay_review_appeal_retained', targetUid: 'author',
+        decisionActionId: actionId, appealId, reviewCaseId: id(`case\0stayReview\0${reviewId}`),
+        outcome: 'overturned', decidedAt: Timestamp.now(),
+        retentionAt: Timestamp.fromMillis(Date.now() + day),
+      });
+    }
+    const first = await readDataExportPage(call('author', { category: 'reviews', cursor: null }), db.firestore());
+    expect(first.items).toHaveLength(10);
+    expect(first.nextCursor).toBeTruthy();
+    expect(await readDataExportPage(call('author', { category: 'reviews', cursor: null }), db.firestore()))
+      .toEqual(first);
+    const second = await readDataExportPage(call('author', {
+      category: 'reviews', cursor: first.nextCursor,
+    }), db.firestore());
+    expect(second.items).toHaveLength(1);
+    expect(second.nextCursor).toBeNull();
+    expect(new Set([...first.items, ...second.items].map((item) => item['id'])).size).toBe(11);
+    expect([...first.items, ...second.items].every((item) =>
+      (item['moderationAppeal'] as { outcome: string }).outcome === 'overturned')).toBe(true);
+  });
+
   it('keeps review hide and restore case-linked and anonymous', async () => {
     const db = new MemoryDb();
     seedStaff(db, 'moderator', 'MODERATOR');
