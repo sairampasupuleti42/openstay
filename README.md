@@ -185,11 +185,12 @@ Local development continues to use the Auth and Firestore emulators.
 
 ### GitHub Actions deployment
 
-The `Deploy to Firebase` workflow runs only when manually dispatched from
-`main`. Before enabling deployment, create the GitHub `production`
+The `Deploy to Firebase` workflow deploys to the live Hosting channel in
+Firebase project `open-stay` on pushes to `main` (including merges); it can
+also be manually dispatched from `main`. Configure the GitHub `production`
 environment with required reviewers, prevent self-review and administrator
-bypass, restrict its deployment branches to `main`, and restrict who can
-dispatch workflows. GitHub can automatically create a missing environment
+bypass, and restrict its deployment branches to `main` before enabling
+automatic deployment. GitHub can automatically create a missing environment
 without protection; the environment name alone does not enforce approval. Add
 an Actions secret named
 `FIREBASE_SERVICE_ACCOUNT_OPENSTAY` containing the Firebase service-account
