@@ -1,8 +1,242 @@
 # Phase 6: Session security architecture
 
-**Status: Implemented and verified locally against Auth and Firestore emulators;
-production deployment and legacy-session cutover remain awaiting owner
-approval (release decision remains NO-GO pending external/operator gates).**
+## Session remediation and adversarial verification — 2026-12-07
+
+**Partial remediation; release remains NO-GO.** At the start of this work
+`main` was at `2d5574f0948a85e3c382505e33141c9dfa695af4`. Reflog showed
+the four commits following `a4e0030`; nine tracked files were already modified,
+none staged or non-ignored untracked. Those changes were preserved.
+
+- **Revoke-all/suspension:** `functions/src/auth/sessions.ts` now validates the
+  caller and advances the security cutoff in one transaction without setting
+  `disabled: false`. `functions/src/hosting/account-suspension.ts` reads the
+  same security record in its transaction and never moves an existing cutoff
+  backwards. A cutoff one millisecond beyond the observed time includes
+  sessions created in the same millisecond. Batching selects only sessions
+  older than that cutoff, in batches of 500; the required composite index is in
+  `firebase/firestore.indexes.json`. This prevents a concurrent suspension from
+  being overwritten, but does **not** make batch processing atomic. A failed
+  batch leaves records unmarked; a fresh authenticated session can retry.
+  Functions and Rules paths that consult the cutoff reject the old records,
+  but conversation/message and draft listing paths do not, as described below.
+  Auth refresh-token revocation remains account-wide, so its effects on a
+  concurrently established new device need further evaluation.
+- **Firestore Rules:** Both copies now reject malformed non-null cutoffs for
+  paths using `validSession()`; their session lookup is evaluated once.
+  Missing security-state documents remain accepted under the existing
+  bootstrap behavior. They must not be described as fail-closed. A complete
+  fail-closed transition requires initializing security state consistently
+  and reviewing existing-session compatibility.
+- **Unresolved cutoff coverage:** Applying `validSession()` to all previously
+  cheaper paths caused legitimate conversation/message reads to exceed the
+  Rules document-access budget. Listing creation/update with maximum valid
+  fields also hit the 1,000-expression limit: the broader targeted Rules run
+  reported 114/120 passes, with four failing boundary subtests and their two
+  parent tests. Those attempted path changes were removed, rather than
+  breaking legitimate operations or weakening other checks. Existing
+  `validSessionRecord()` paths remain vulnerable until their individual
+  records are marked. The new Rules regression explicitly reproduces an
+  unmarked session reading a conversation after the account cutoff.
+- **Google:** No challenge-binding protocol was introduced. Current Firebase
+  native ID tokens do not carry the separate challenge/mode proof, and a
+  client-generated nonce alone would not bind it to a Google authentication
+  event. A synthetic verified-claims handler test reproduces exchange of an
+  unrelated challenge into remembered mode; it is not a real Google OAuth or
+  App Check test. A provider-supported proof/broker design and owner approval
+  are required. The same UID and integer-second `auth_time` still collide;
+  exact retries return the same session, while a different exchange fails.
+  Its error now says to retry sign-in and contact support if it continues;
+  the code does not promise that merely waiting one second is sufficient.
+- **Email rate limit:** An emulator test using real local password identity
+  verification reproduced victim-targeted exhaustion, including case and
+  whitespace normalization and the shared registration/sign-in bucket.
+  Its 20-attempt limit, account-existence response differences and unbounded
+  distinct-address writes are unchanged. Removing failed-attempt accounting
+  would weaken the existing control, and no caller-bound privacy-preserving
+  alternative is approved. The owner must select an abuse-control and
+  enumeration policy before a complete mitigation.
+
+Verification used only local Auth and Firestore emulators, no imported data,
+with a separate session-local config specifying `127.0.0.1:9099` and
+`127.0.0.1:8080`. `env -i` removed inherited credentials and project
+environment variables; `--project demo-openstay` was explicit and the test
+script checked project and endpoints before executing. The emulators stopped
+after each command. No Storage or Hosting emulator was started.
+
+| Command | Result |
+| --- | --- |
+| `npm --prefix functions run build` | Passed after final Functions edits. |
+| `env -i HOME=/home/codespace PATH="$PATH" XDG_CONFIG_HOME=/home/codespace/.copilot/session-state/9803e44c-3ea1-43f6-9924-32f75506aaae/files/remediation-cli CLOUDSDK_CORE_DISABLE_PROMPTS=1 FIREBASE_CLI_DISABLE_UPDATE_CHECK=1 ./node_modules/.bin/firebase emulators:exec --config /home/codespace/.copilot/session-state/9803e44c-3ea1-43f6-9924-32f75506aaae/files/remediation-emulator.json --project demo-openstay --only auth,firestore 'node -e "if (process.env.GCLOUD_PROJECT !== \"demo-openstay\" || process.env.FIRESTORE_EMULATOR_HOST !== \"127.0.0.1:8080\" || process.env.FIREBASE_AUTH_EMULATOR_HOST !== \"127.0.0.1:9099\") process.exit(1)" && node --test --test-concurrency=1 functions/test/sessions.test.mjs'` | Passed: 11 tests. Synthetic Google handler claims do not verify real provider token binding. |
+| Same emulator wrapper, with `node --test --test-concurrency=1 --test-name-pattern="stay review records\|conversation and notification\|conversation reads can fall back\|known limitation: unmarked sessions\|listing writes enforce owner\|listing creation validates\|listing updates validate\|Firestore Rules reject missing" firebase/firestore.rules.test.mjs` as the test command | Passed: 120 tests, including nested cases. This includes a test that deliberately demonstrates the unresolved cutoff bypass; passing does not mean the vulnerability is fixed. |
+| `./node_modules/.bin/ng test --watch=false --isolate --include=app/core/auth/auth-session-policy.spec.ts --include=app/core/auth/auth.service.spec.ts --include=app/features/authentication/shared/auth-page.component.spec.ts --include=app/features/authentication/shared/auth-page.login.spec.ts` | Passed: 4 files, 38 tests. |
+| `cmp firestore.rules firebase/firestore.rules`, JSON parse of `firebase/firestore.indexes.json`, `git diff --check` | Passed after implementation and documentation updates. |
+
+Focused emulator tests exercised transaction conflicts, a failure injected
+after the first 500-session batch, authenticated retry, reactivation in an
+existing test, Rules reads/writes, local password authentication and synthetic
+Google handler claims. One concurrent schedule is not a proof of all possible
+interleavings; externally initiated Firebase Auth state changes, real Google,
+production indexes, and deployed behavior were not tested.
+
+## Final integrity review — current worktree
+
+The implementation and verification claims below are historical and are not,
+by themselves, evidence of current runtime or production behavior. The final
+security review is not complete; in particular, its previous race-safety and
+coverage claims must not be used as release approval. M5.20 remains NO-GO.
+
+The inspected branch is `main` at
+`2d5574f0948a85e3c382505e33141c9dfa695af4`. Reflog and ancestry show that
+`a4e00300f223faa7ea3e0485db00ceb9a140c643` was followed by four commits,
+ending at the current HEAD; the earlier report describes the earlier state.
+The review began with nine modified tracked files and no non-ignored untracked
+files or staged changes. The two Rules copies matched. `functions/lib/index.js`
+is tracked and generated; a build to an isolated directory matched all 25
+tracked JavaScript outputs. The generated `functions/lib/auth/sessions.js`
+is ignored, exists locally, and matched that build. The reported session
+source, tests, Angular integration, and architecture document exist.
+
+The security review found that conversation/message reads and draft listing
+writes use `validSessionRecord()` without the account-wide `revokedBefore`
+check. `revokeAllUserSessions` writes the cutoff before updating individual
+sessions in batches; until a record is updated, or if batch processing fails,
+these paths can remain available. This is a demonstrated source-level
+revocation gap, not proof of a tested runtime exploit. The earlier claim that
+all protected Rules enforce the account cutoff is incorrect. A safe correction
+must preserve Rules expression/document-access limits and needs focused
+Firestore-emulator regression tests; no Rules changes or emulator operations
+were made in this review.
+
+Additional source-level findings, not emulator or production reproductions:
+
+- **High — Google bootstrap bearer-token promotion.** A caller with a recent,
+  unused native Google Firebase ID token and a valid App Check invocation can
+  obtain an unrelated challenge and exchange first with `rememberDevice: true`.
+  The resulting session can last 30 days, and the legitimate competing
+  exchange loses. The challenge is one-use but is not bound to the browser or
+  authentication event. A stolen bearer token is already a credential; this
+  defect permits extending it into a remembered session, contrary to the
+  approved replay/mode boundary. A replacement binding protocol requires
+  design approval and focused runtime verification.
+- **Medium — targeted password lockout and write amplification.** Both
+  password entry points count every attempt against the same normalized email
+  before credential validation. Twenty failed attempts from a caller able to
+  invoke the App Check-protected callable block a victim's password sign-in
+  and registration until the 15-minute window resets. The counter transaction
+  is atomic. Case/whitespace normalize; provider-specific aliases do not,
+  and their identity behavior is unverified. Distinct addresses can create
+  distinct documents without a global bound; daily cleanup removes at most
+  200 eligible records per collection, so a backlog can grow. Registration's
+  existing-email error also differs from the sign-in credential error.
+  Avoiding victim-targeted lockout while maintaining abuse controls requires
+  an approved mitigation; no IP/device tracking or external service was added.
+- **Medium — revoke-all/suspension state race.** The nontransactional
+  revoke-all write can overwrite a concurrently committed `disabled: true`
+  with `false` and replace the cutoff with an older timestamp. The subsequent
+  per-session batch normally revokes sessions, and session creation also
+  checks account state. A partial batch failure combined with stale state is
+  an unverified residual access risk, not a proven complete suspension bypass.
+  Fixing the state race safely requires concurrency and failure tests.
+- **Low — Google same-second collisions.** Independent Google sign-ins for
+  one UID with the same integer-second `auth_time` share a replay key. A
+  different exchange is rejected; existing tests do not cover independent
+  collisions. Angular displays the returned callable error, but a fresh
+  provider authentication event after a second is not guaranteed by this
+  code. Recommend a clear retry instruction without weakening replay checks.
+
+Property classifications for this review:
+
+| Property | Classification and evidence |
+| --- | --- |
+| Password verification precedes registration/sign-in replay, including `EMAIL_EXISTS`; replay checks UID, mode, expiry, revocation and 120-second window | Verified by source inspection; the existing assertions were inspected but were not run here. |
+| Session creation versus suspension; disabled/account eligibility and revoke-all | Defective: the revoke-all state race above. Transactional creation/suspension conflict handling and millisecond cutoff equality need runtime tests. |
+| Google challenge single-use and native replay key | Verified by source inspection; challenge-to-authentication binding is defective as described above. |
+| Google reauthentication retains session ID, mode and deadline | Not verified by a current focused backend test. |
+| Eight-hour/30-day fixed expiry and supported modes | Verified by source inspection of creation and existing Rules checks; boundary behavior has not been tested in this review. |
+| Expired, revoked, malformed, disabled or older-than-cutoff sessions denied everywhere | Defective: the Rules paths described above omit the account-wide cutoff. External Auth disable/state synchronization and listeners remain unverified. |
+| Current-device revocation, more-than-500 session revocation and partial failures | Not verified by a current focused backend test; the source loops batches but its failure/interleaving behavior is not established. |
+| Cleanup avoids active sessions/security state | Verified by source inspection of query cutoffs and collection selection; concurrent cleanup and backlog behavior were not runtime-tested. |
+| All protected callables, public projections and Rules paths | Not verified exhaustively; the index and Rules inventory below are not evidence of every handler's guard. |
+
+The current media flow is narrower than the Phase 0 target:
+
+| Media | Upload | Read and authorization | Status |
+| --- | --- | --- | --- |
+| Listing/host photos | No upload flow found | Listing projection contains no image field; host display uses initials | Incomplete, not server-mediated |
+| Member photo | No upload flow found; profile may contain a URL supplied by the identity provider or member | Opt-in member discovery can render that URL; access depends on its external host and token, not Storage Rules | External URL behavior; privacy and lifetime unverified |
+| Community/verification evidence | No media upload or download flow found | No evidence-media access path established | Not implemented/unknown; do not collect identity evidence absent approval |
+| Home gallery | Bundled assets | Static Hosting assets | Not member uploads |
+
+Client Storage Rules deny every path; no Storage upload, signed URL or Admin
+bucket flow was found in the application or Functions source. Existing
+external objects, download-token exposure, and deployed bucket configuration
+were not inspected. Phase 0 calls for validated owner-scoped uploads, safe
+variants, private evidence and deletion/token handling; an owner-approved
+architecture and tests are needed before enabling access.
+
+Current local checks: Angular auth tests passed (4 files, 38 tests);
+Functions TypeScript compiled into a separate session directory; Angular app
+and spec typechecks passed sequentially with a 768 MiB Node heap; Firebase
+configuration/deployment policy tests passed (11); JSON parsing, JavaScript
+syntax, Rules parity and `git diff --check` passed. A concurrent unbounded
+Angular typecheck was terminated with exit 143; its cause is not established.
+The Storage test could not run without the Storage emulator, which was not
+started. With about 1.9 GiB available and no swap on a shared host, a production
+Angular build was not attempted; it remains unverified for this review.
+
+| Command | Current result |
+| --- | --- |
+| `./node_modules/.bin/ng test --watch=false --isolate --include=app/core/auth/auth-session-policy.spec.ts --include=app/core/auth/auth.service.spec.ts --include=app/features/authentication/shared/auth-page.component.spec.ts --include=app/features/authentication/shared/auth-page.login.spec.ts` | Passed: 4 files, 38 tests. |
+| `./node_modules/.bin/tsc -p functions/tsconfig.json --outDir /home/codespace/.copilot/session-state/9803e44c-3ea1-43f6-9924-32f75506aaae/files/audit-functions-build` | Passed; output was compared with the tracked JavaScript and ignored session module. |
+| `./node_modules/.bin/tsc -p tsconfig.app.json --noEmit && ./node_modules/.bin/tsc -p tsconfig.spec.json --noEmit` | Terminated with exit 143 while other checks ran; no cause established. |
+| `NODE_OPTIONS=--max-old-space-size=768 ./node_modules/.bin/tsc -p tsconfig.app.json --noEmit && NODE_OPTIONS=--max-old-space-size=768 ./node_modules/.bin/tsc -p tsconfig.spec.json --noEmit` | Passed sequentially. |
+| `node --test scripts/generate-firebase-config.test.mjs .github/workflows/deploy-policy.test.mjs` | Passed: 11 tests. |
+| `node --test firebase/storage.rules.test.mjs` | Exit 1: Storage emulator host/port missing; no Storage test passed. |
+| `env -u FIRESTORE_EMULATOR_HOST -u FIREBASE_AUTH_EMULATOR_HOST GCLOUD_PROJECT=demo-openstay node --test functions/test/sessions.test.mjs` | Exit 1: test explicitly requires Auth and Firestore emulators; no session security test passed. |
+| `node --check functions/lib/index.js && node --check functions/lib/auth/sessions.js && node --check functions/test/sessions.test.mjs` | Passed. |
+| `node -e "for (const f of ['firebase.json','firebase/firestore.indexes.json']) {JSON.parse(require('node:fs').readFileSync(f,'utf8')); console.log(f + ': valid JSON')}"` | Both parsed. |
+| `cmp firestore.rules firebase/firestore.rules` and `git diff --check` | Passed before this documentation update; rerun after final edits. |
+
+Rules inventory from `firebase/firestore.rules`:
+
+- Client-readable with owner/participant or session conditions: `users`,
+  `userPrivate`, `hostProfiles`, `hostPrivate` and its `consentEvents`,
+  `usernames`, `listings`, `hostingRequests`, `conversations` and `messages`,
+  `notifications`, `notificationCounts`, `stayReviews`, `userBlocks/blocked`
+  and `reportStatuses`. Direct writes are limited to specific user/private
+  profile, username and draft-listing operations.
+- `publishedStayReviews` is the explicit public Firestore projection, subject
+  to its published-status condition.
+- Explicit server-only paths include `profileReviewStats`,
+  `verificationCases`, `verificationEvents`, `reports`, `reportRateLimits`,
+  `memberSupportRequests`, `userSessions`, `userSecurityState`,
+  `authChallenges`, `consumedNativeAuth`, `sessionAttempts`, staff role and
+  moderation collections/subcollections, `userRestrictions/items`,
+  `auditLogs`, `accountLifecycle`, discovery settings/events and projections,
+  community posts/comments/reactions, follows, follow counts, engagement
+  operations and notification preferences. `authRateLimits` and all otherwise
+  unmatched paths are covered by the final default deny.
+- The exported callable and trigger inventory is `functions/src/index.ts`;
+  public listing search/detail and the session bootstrap endpoints are
+  intentional exceptions to normal existing-session authorization. Triggers
+  and scheduled jobs run as service operations, not client sessions. This
+  inventory alone does not establish that every handler is correctly guarded.
+
+Legacy tokens lacking `sid` fail current protected checks; the Angular
+integration signs the member out when it observes the missing claim. An
+approved transition must identify affected users using aggregate or
+privacy-preserving operational evidence, announce the change, and let them
+sign in again with their password or Google account. Bookings, requests,
+conversations and messages are not migrated by reauthentication and should
+remain associated with the same UID, subject to existing authorization.
+Failed reauthentication needs a support/recovery path. A staged rollout must
+explicitly account for any period in which legacy access is permitted; it
+must not be described as equivalent to enforced session security. Cutover,
+grace-period and recovery decisions require owner approval; none was executed.
+
+**Historical implementation status:** The prior work reported local Auth and
+Firestore emulator verification. That evidence is not a current security
+sign-off; see the final integrity review above and its limitations.
 
 The approved session policy is enforced server-side:
 1. Browser-session-only sign-in is the default (`rememberDevice` unchecked).
@@ -150,6 +384,32 @@ The approved session policy is enforced server-side:
   identity-scoped `BrowserCacheService` data.
 - `logOut` revokes the server session best-effort before local `signOut` so
   offline sign-out still clears local session metadata and private cache.
+
+- **Retention & rate limiting (`purgeExpiredSessionRecords`, `authRateLimits`):**
+  - `purgeExpiredSessionRecords` (daily scheduled cleanup, bounded 200-doc
+    batches) purges expired `authChallenges` (>1h past expiry), `sessionAttempts`,
+    `consumedNativeAuth`, `authRateLimits` (>24h), and expired `userSessions`
+    (>7d past expiry) without deleting active sessions or `userSecurityState`.
+  - `registerWithPasswordSession` and `signInWithPasswordSession` enforce a
+    per-email `authRateLimits` window (max 20 attempts per 15 minutes).
+- **Storage & other services:**
+  - `firebase/storage.rules` unconditionally denies all client reads and
+    writes (`allow read, write: if false;`), and no Realtime Database is
+    configured. If client Storage access is opened in the future, it must
+    either route through server-signed/mediated endpoints or verify session
+    validity because Storage Rules cannot natively validate custom per-device
+    `userSessions` state without cross-service Rules support.
+
+## Adversarial Security Audit Findings & Remediation (2026-12-07)
+
+| Finding | Severity | Status & Fix Applied |
+| --- | --- | --- |
+| Unauthenticated `attemptId` replay in `registerWithPasswordSession` | **Critical** | **Fixed & verified:** `registerPasswordSessionHandler` now calls Identity Toolkit (`signUp`, or `signInWithPassword` on `EMAIL_EXISTS` retry) before allowing an idempotent retry; wrong passwords are rejected. |
+| Replaying `attemptId` after session revocation or expiry | **High** | **Fixed & verified:** `createOrReplaySessionForAttempt` and `establishGoogleSessionHandler` now enforce `revokedAt == null`, `now < expiresAt`, `createdAt >= revokedBefore`, and a 120s retry window (`SESSION_RETRY_WINDOW_MS`). |
+| Session creation racing with `suspendAccount` / `revokeAllUserSessions` | **High** | **Fixed & verified:** `assertAccountEligibleInTransaction` checks `userSecurityState/{uid}` and `users/{uid}` inside the session-creation transaction; `revokeAllUserSessionsHandler` loops batches of 500 to revoke all active sessions. |
+| Unbounded session/attempt/challenge growth & missing password rate limit | **Medium** | **Fixed & verified:** Added `purgeExpiredSessionRecords` (bounded 200-doc cleanup) and `authRateLimits` (20 attempts / 15 min per normalized email). |
+| Missing `d.mode in ['browser-session', 'remembered']` in `validSessionRecord()` | **Medium** | **Fixed & verified:** Added explicit mode check to `validSessionRecord()` in both `firestore.rules` and `firebase/firestore.rules`. |
+| Same-second `auth_time` collision on concurrent Google sign-ins | **Low (documented)** | `consumedNativeAuth` keys by `(uid, authTime)` to block refresh-based replay of a stolen native Google token; concurrent Google sign-ins in the exact same UTC second collide and require retrying after 1 second. |
 
 ### 4. Migration, operator prerequisites, and known limitations
 

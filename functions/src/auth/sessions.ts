@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { getAuth } from 'firebase-admin/auth';
 import { Timestamp } from 'firebase-admin/firestore';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
+import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { enforceAppCheck } from '../app-check.js';
 import { getTargetFirestore } from '../firestore-db.js';
 
@@ -9,6 +10,9 @@ export const BROWSER_SESSION_MAX_AGE_MS = 8 * 60 * 60 * 1000;
 export const REMEMBERED_SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 export const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 export const RECENT_NATIVE_AUTH_WINDOW_SECONDS = 120;
+export const SESSION_RETRY_WINDOW_MS = 120 * 1000;
+export const AUTH_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+export const AUTH_RATE_LIMIT_MAX_ATTEMPTS = 20;
 
 export type SessionMode = 'browser-session' | 'remembered';
 export type SessionProvider = 'password' | 'google';
@@ -158,6 +162,13 @@ export const revokeAllUserSessions = onCall(callableOptions, (request) =>
   revokeAllUserSessionsHandler(request, getTargetFirestore()),
 );
 
+export const purgeExpiredSessionRecords = onSchedule(
+  { region: FUNCTIONS_REGION, schedule: 'every 24 hours', timeoutSeconds: 540 },
+  async () => {
+    await purgeSessionRecords(getTargetFirestore());
+  },
+);
+
 export async function createChallengeHandler(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
@@ -192,22 +203,33 @@ export async function registerPasswordSessionHandler(
   const attemptId = normalizeAttemptId(input['attemptId']);
   const attemptHash = sha256(`register:${email}:${attemptId}`);
 
-  const attemptRef = db.doc(`sessionAttempts/${attemptHash}`);
-  const existingAttempt = await attemptRef.get();
-  if (existingAttempt.exists) {
-    const existingData = existingAttempt.data();
-    const existingUid = existingData?.['uid'];
-    const existingSessionId = existingData?.['sessionId'];
-    if (typeof existingUid === 'string' && typeof existingSessionId === 'string') {
-      const existingSession = await db.doc(`userSessions/${existingSessionId}`).get();
-      if (existingSession.exists && existingSession.data()?.['uid'] === existingUid) {
-        return issueTokenForExistingSession(existingUid, existingSessionId, existingSession.data()!);
+  await assertAuthRateLimit(db, sha256(`pw:${email}`));
+
+  let uid: string;
+  try {
+    ({ uid } = await verifyWithIdentityToolkit('signUp', email, password));
+  } catch (error) {
+    if (error instanceof HttpsError && error.code === 'already-exists') {
+      const attemptSnap = await db.doc(`sessionAttempts/${attemptHash}`).get();
+      if (!attemptSnap.exists) {
+        throw error;
       }
+      // Require credential proof before allowing idempotent registration retry.
+      const verified = await verifyWithIdentityToolkit('signInWithPassword', email, password).catch(() => {
+        throw error;
+      });
+      uid = verified.uid;
+      await assertUserNotDisabled(uid, db);
+      return createOrReplaySessionForAttempt(db, {
+        uid,
+        mode,
+        provider: 'password',
+        attemptHash,
+      });
     }
-    throw new HttpsError('already-exists', 'An account with this email already exists.');
+    throw error;
   }
 
-  const { uid } = await verifyWithIdentityToolkit('signUp', email, password);
   return createOrReplaySessionForAttempt(db, {
     uid,
     mode,
@@ -228,6 +250,7 @@ export async function signInPasswordSessionHandler(
   const attemptId = normalizeAttemptId(input['attemptId']);
   const attemptHash = sha256(`signin:${email}:${attemptId}`);
 
+  await assertAuthRateLimit(db, sha256(`pw:${email}`));
   const { uid } = await verifyWithIdentityToolkit('signInWithPassword', email, password);
   await assertUserNotDisabled(uid, db);
   return createOrReplaySessionForAttempt(db, {
@@ -278,10 +301,15 @@ export async function establishGoogleSessionHandler(
   const challengeRef = db.doc(`authChallenges/${challengeId}`);
 
   const sessionRecord = await db.runTransaction(async (transaction) => {
-    const [nativeSnap, challengeSnap] = await Promise.all([
+    const [nativeSnap, challengeSnap, secSnap, userSnap] = await Promise.all([
       transaction.get(nativeRef),
       transaction.get(challengeRef),
+      transaction.get(db.doc(`userSecurityState/${uid}`)),
+      transaction.get(db.doc(`users/${uid}`)),
     ]);
+
+    const nowMs = Date.now();
+    assertAccountEligibleInTransaction(uid, secSnap, userSnap);
 
     if (nativeSnap.exists) {
       const existing = nativeSnap.data();
@@ -293,20 +321,22 @@ export async function establishGoogleSessionHandler(
       ) {
         const existingSessionSnap = await transaction.get(db.doc(`userSessions/${existing['sessionId']}`));
         const existingSession = existingSessionSnap.data();
-        if (existingSession && existingSession['uid'] === uid) {
+        if (isReplayableSession(existingSession, uid, mode, secSnap, nowMs)) {
           return {
             sessionId: existing['sessionId'] as string,
-            mode: existingSession['mode'] as SessionMode,
-            createdAt: existingSession['createdAt'] as Timestamp,
-            expiresAt: existingSession['expiresAt'] as Timestamp,
+            mode: existingSession!['mode'] as SessionMode,
+            createdAt: existingSession!['createdAt'] as Timestamp,
+            expiresAt: existingSession!['expiresAt'] as Timestamp,
           };
         }
       }
-      throw new HttpsError('already-exists', 'This Google sign-in has already been used.');
+      throw new HttpsError(
+        'already-exists',
+        'This Google sign-in has already been used. Try signing in again; contact support if it continues.',
+      );
     }
 
     const challenge = challengeSnap.data();
-    const nowMs = Date.now();
     if (
       !challengeSnap.exists
       || !challenge
@@ -527,29 +557,68 @@ export async function revokeAllUserSessionsHandler(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ): Promise<{ revoked: true }> {
-  const session = await assertValidSession(request, db, { requireEmailVerified: false });
-  const now = Timestamp.now();
-  await db.doc(`userSecurityState/${session.uid}`).set({
-    uid: session.uid,
-    disabled: false,
-    revokedBefore: now,
-    updatedAt: now,
-  }, { merge: true });
-  const activeSessions = await db
-    .collection('userSessions')
-    .where('uid', '==', session.uid)
-    .where('revokedAt', '==', null)
-    .limit(500)
-    .get();
-  if (!activeSessions.empty) {
+  const { uid, cutoff } = await db.runTransaction(async (transaction) => {
+    const session = await assertValidSession(request, db, {
+      requireEmailVerified: false,
+      transaction,
+    });
+    const now = Timestamp.now();
+    const cutoff = Timestamp.fromMillis(Math.max(now.toMillis(), session.createdAt.toMillis()) + 1);
+    transaction.set(db.doc(`userSecurityState/${session.uid}`), {
+      uid: session.uid,
+      revokedBefore: cutoff,
+      updatedAt: now,
+    }, { merge: true });
+    return { uid: session.uid, cutoff };
+  });
+  while (true) {
+    const activeSessions = await db
+      .collection('userSessions')
+      .where('uid', '==', uid)
+      .where('revokedAt', '==', null)
+      .where('createdAt', '<', cutoff)
+      .limit(500)
+      .get();
+    if (activeSessions.empty) break;
     const batch = db.batch();
     for (const docSnap of activeSessions.docs) {
-      batch.update(docSnap.ref, { revokedAt: now });
+      batch.update(docSnap.ref, { revokedAt: cutoff });
     }
     await batch.commit();
   }
-  await getAuth().revokeRefreshTokens(session.uid);
+  await getAuth().revokeRefreshTokens(uid);
   return { revoked: true };
+}
+
+export async function purgeSessionRecords(
+  db: FirebaseFirestore.Firestore,
+  nowMs: number = Date.now(),
+): Promise<{ deleted: number }> {
+  const batchLimit = 200;
+  const targets: Array<{ collection: string; field: string; cutoff: Timestamp }> = [
+    { collection: 'authChallenges', field: 'expiresAt', cutoff: Timestamp.fromMillis(nowMs - 60 * 60 * 1000) },
+    { collection: 'sessionAttempts', field: 'createdAt', cutoff: Timestamp.fromMillis(nowMs - 24 * 60 * 60 * 1000) },
+    { collection: 'consumedNativeAuth', field: 'createdAt', cutoff: Timestamp.fromMillis(nowMs - 24 * 60 * 60 * 1000) },
+    { collection: 'authRateLimits', field: 'windowStart', cutoff: Timestamp.fromMillis(nowMs - 24 * 60 * 60 * 1000) },
+    { collection: 'userSessions', field: 'expiresAt', cutoff: Timestamp.fromMillis(nowMs - 7 * 24 * 60 * 60 * 1000) },
+  ];
+  let deleted = 0;
+  for (const target of targets) {
+    const snapshot = await db
+      .collection(target.collection)
+      .where(target.field, '<=', target.cutoff)
+      .limit(batchLimit)
+      .get();
+    if (!snapshot.empty) {
+      const batch = db.batch();
+      for (const docSnap of snapshot.docs) {
+        batch.delete(docSnap.ref);
+      }
+      await batch.commit();
+      deleted += snapshot.size;
+    }
+  }
+  return { deleted };
 }
 
 async function createOrReplaySessionForAttempt(
@@ -564,7 +633,15 @@ async function createOrReplaySessionForAttempt(
   const attemptRef = db.doc(`sessionAttempts/${params.attemptHash}`);
 
   const record = await db.runTransaction(async (transaction) => {
-    const attemptSnap = await transaction.get(attemptRef);
+    const [attemptSnap, secSnap, userSnap] = await Promise.all([
+      transaction.get(attemptRef),
+      transaction.get(db.doc(`userSecurityState/${params.uid}`)),
+      transaction.get(db.doc(`users/${params.uid}`)),
+    ]);
+
+    const nowMs = Date.now();
+    assertAccountEligibleInTransaction(params.uid, secSnap, userSnap);
+
     if (attemptSnap.exists) {
       const attempt = attemptSnap.data();
       if (
@@ -574,12 +651,12 @@ async function createOrReplaySessionForAttempt(
       ) {
         const existingSessionSnap = await transaction.get(db.doc(`userSessions/${attempt['sessionId']}`));
         const existingSession = existingSessionSnap.data();
-        if (existingSession && existingSession['uid'] === params.uid) {
+        if (isReplayableSession(existingSession, params.uid, params.mode, secSnap, nowMs)) {
           return {
             sessionId: attempt['sessionId'] as string,
-            mode: existingSession['mode'] as SessionMode,
-            createdAt: existingSession['createdAt'] as Timestamp,
-            expiresAt: existingSession['expiresAt'] as Timestamp,
+            mode: existingSession!['mode'] as SessionMode,
+            createdAt: existingSession!['createdAt'] as Timestamp,
+            expiresAt: existingSession!['expiresAt'] as Timestamp,
           };
         }
       }
@@ -587,7 +664,6 @@ async function createOrReplaySessionForAttempt(
     }
 
     const sessionId = randomBytes(32).toString('hex');
-    const nowMs = Date.now();
     const createdAt = Timestamp.fromMillis(nowMs);
     const expiresAt = Timestamp.fromMillis(nowMs + sessionMaxAgeMs(params.mode));
 
@@ -622,27 +698,78 @@ async function createOrReplaySessionForAttempt(
   };
 }
 
-async function issueTokenForExistingSession(
+function assertAccountEligibleInTransaction(
   uid: string,
-  sessionId: string,
-  session: FirebaseFirestore.DocumentData,
-): Promise<SessionIssueResult> {
-  const mode = session['mode'];
-  const createdAt = session['createdAt'];
-  const expiresAt = session['expiresAt'];
-  if ((mode !== 'browser-session' && mode !== 'remembered')
-      || !(createdAt instanceof Timestamp)
-      || !(expiresAt instanceof Timestamp)) {
-    throw new HttpsError('failed-precondition', 'Existing session state is invalid.');
+  secSnap: FirebaseFirestore.DocumentSnapshot,
+  userSnap: FirebaseFirestore.DocumentSnapshot,
+): void {
+  if (secSnap.exists) {
+    const sec = secSnap.data();
+    if (!sec || sec['uid'] !== uid || sec['disabled'] === true) {
+      throw new HttpsError('permission-denied', 'This account has been disabled.');
+    }
   }
-  const customToken = await getAuth().createCustomToken(uid, { sid: sessionId });
-  return {
-    customToken,
-    sessionId,
-    mode,
-    createdAtMs: createdAt.toMillis(),
-    expiresAtMs: expiresAt.toMillis(),
-  };
+  if (userSnap.exists) {
+    const status = userSnap.data()?.['accountStatus'];
+    if (status === 'suspended' || status === 'deleted') {
+      throw new HttpsError('permission-denied', 'This account is unavailable.');
+    }
+  }
+}
+
+function isReplayableSession(
+  session: FirebaseFirestore.DocumentData | undefined,
+  uid: string,
+  mode: SessionMode,
+  secSnap: FirebaseFirestore.DocumentSnapshot,
+  nowMs: number,
+): boolean {
+  if (
+    !session
+    || session['uid'] !== uid
+    || session['mode'] !== mode
+    || session['revokedAt'] !== null
+    || !(session['createdAt'] instanceof Timestamp)
+    || !(session['expiresAt'] instanceof Timestamp)
+    || session['expiresAt'].toMillis() !== session['createdAt'].toMillis() + sessionMaxAgeMs(mode)
+    || nowMs >= session['expiresAt'].toMillis()
+    || nowMs - session['createdAt'].toMillis() > SESSION_RETRY_WINDOW_MS
+  ) {
+    return false;
+  }
+  if (secSnap.exists) {
+    const revokedBefore = secSnap.data()?.['revokedBefore'];
+    if (revokedBefore instanceof Timestamp
+        && session['createdAt'].toMillis() < revokedBefore.toMillis()) {
+      return false;
+    }
+  }
+  return true;
+}
+
+async function assertAuthRateLimit(
+  db: FirebaseFirestore.Firestore,
+  key: string,
+): Promise<void> {
+  const ref = db.doc(`authRateLimits/${key}`);
+  await db.runTransaction(async (transaction) => {
+    const snap = await transaction.get(ref);
+    const nowMs = Date.now();
+    const now = Timestamp.fromMillis(nowMs);
+    const data = snap.data();
+    const windowStart = data?.['windowStart'];
+    const count = typeof data?.['count'] === 'number' ? data['count'] : 0;
+    if (!snap.exists
+        || !(windowStart instanceof Timestamp)
+        || nowMs - windowStart.toMillis() >= AUTH_RATE_LIMIT_WINDOW_MS) {
+      transaction.set(ref, { windowStart: now, count: 1, updatedAt: now });
+      return;
+    }
+    if (count >= AUTH_RATE_LIMIT_MAX_ATTEMPTS) {
+      throw new HttpsError('resource-exhausted', 'Too many authentication attempts. Try again later.');
+    }
+    transaction.update(ref, { count: count + 1, updatedAt: now });
+  });
 }
 
 async function assertUserNotDisabled(uid: string, db: FirebaseFirestore.Firestore): Promise<void> {
@@ -721,7 +848,7 @@ function normalizeEmail(value: unknown): string {
   if (typeof value !== 'string') {
     throw new HttpsError('invalid-argument', 'Enter a valid email address.');
   }
-  const trimmed = value.trim();
+  const trimmed = value.trim().toLowerCase();
   if (!trimmed || trimmed.length > 254 || !EMAIL_PATTERN.test(trimmed)) {
     throw new HttpsError('invalid-argument', 'Enter a valid email address.');
   }

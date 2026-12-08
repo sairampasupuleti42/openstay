@@ -5,6 +5,7 @@ service cloud.firestore {
     function validSessionRecord() {
       let d = get(/databases/$(database)/documents/userSessions/$(request.auth.token.sid)).data;
       return d.uid == request.auth.uid
+        && d.mode in ['browser-session', 'remembered']
         && d.revokedAt == null
         && request.time < d.expiresAt
         && d.expiresAt.toMillis() == d.createdAt.toMillis()
@@ -23,12 +24,19 @@ service cloud.firestore {
         ? get(/databases/$(database)/documents/userSessions/$(sid))
         : null;
       let session = sessionDoc != null ? sessionDoc.data : null;
-      return validSessionRecord()
+      return session != null
+        && session.uid == request.auth.uid
+        && session.mode in ['browser-session', 'remembered']
+        && session.revokedAt == null
+        && request.time < session.expiresAt
+        && session.expiresAt.toMillis() == session.createdAt.toMillis()
+          + (session.mode == 'remembered' ? 2592000000 : 28800000)
         && (sec == null || (
           sec.uid == request.auth.uid
-          && sec.disabled != true
-          && (!(sec.revokedBefore is timestamp)
-            || (session != null && session.createdAt >= sec.revokedBefore))
+          && sec.get('disabled', false) == false
+          && (sec.get('revokedBefore', null) == null
+            || (sec.revokedBefore is timestamp
+              && session != null && session.createdAt >= sec.revokedBefore))
         ));
     }
 

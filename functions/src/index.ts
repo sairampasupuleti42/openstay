@@ -5,6 +5,7 @@ initializeApp();
 export {
   createAuthChallenge,
   establishGoogleSession,
+  purgeExpiredSessionRecords,
   reauthenticateGoogleSession,
   reauthenticatePasswordSession,
   registerWithPasswordSession,

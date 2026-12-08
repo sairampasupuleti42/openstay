@@ -20,9 +20,11 @@ async function suspendAccount(db, uid, expectedPreviousSuspensionId) {
     const { userRef, stateRef } = suspensionRefs(db, uid);
     const suspensionId = (0, node_crypto_1.randomUUID)();
     await db.runTransaction(async (transaction) => {
-        const [user, state] = await Promise.all([
+        const securityRef = db.doc(`userSecurityState/${uid}`);
+        const [user, state, security] = await Promise.all([
             transaction.get(userRef),
             transaction.get(stateRef),
+            transaction.get(securityRef),
         ]);
         if (user.data()?.['accountStatus'] === 'suspended') {
             if ((state.data()?.['status'] === 'pending' || state.data()?.['status'] === 'complete')
@@ -49,10 +51,12 @@ async function suspendAccount(db, uid, expectedPreviousSuspensionId) {
             accountStatus: 'suspended',
             updatedAt: firestore_1.FieldValue.serverTimestamp(),
         });
-        transaction.set(db.doc(`userSecurityState/${uid}`), {
+        const previousCutoff = security.data()?.['revokedBefore'];
+        const cutoff = firestore_1.Timestamp.fromMillis(Math.max(Date.now() + 1, previousCutoff instanceof firestore_1.Timestamp ? previousCutoff.toMillis() : 0));
+        transaction.set(securityRef, {
             uid,
             disabled: true,
-            revokedBefore: firestore_1.Timestamp.now(),
+            revokedBefore: cutoff,
             updatedAt: firestore_1.FieldValue.serverTimestamp(),
         }, { merge: true });
     });

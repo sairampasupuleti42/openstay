@@ -20,9 +20,11 @@ export async function suspendAccount(
   const { userRef, stateRef } = suspensionRefs(db, uid);
   const suspensionId = randomUUID();
   await db.runTransaction(async (transaction) => {
-    const [user, state] = await Promise.all([
+    const securityRef = db.doc(`userSecurityState/${uid}`);
+    const [user, state, security] = await Promise.all([
       transaction.get(userRef),
       transaction.get(stateRef),
+      transaction.get(securityRef),
     ]);
     if (user.data()?.['accountStatus'] === 'suspended') {
       if (
@@ -52,10 +54,15 @@ export async function suspendAccount(
       accountStatus: 'suspended',
       updatedAt: FieldValue.serverTimestamp(),
     });
-    transaction.set(db.doc(`userSecurityState/${uid}`), {
+    const previousCutoff = security.data()?.['revokedBefore'];
+    const cutoff = Timestamp.fromMillis(Math.max(
+      Date.now() + 1,
+      previousCutoff instanceof Timestamp ? previousCutoff.toMillis() : 0,
+    ));
+    transaction.set(securityRef, {
       uid,
       disabled: true,
-      revokedBefore: Timestamp.now(),
+      revokedBefore: cutoff,
       updatedAt: FieldValue.serverTimestamp(),
     }, { merge: true });
   });

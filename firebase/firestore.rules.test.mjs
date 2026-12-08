@@ -395,6 +395,32 @@ test('conversation reads can fall back to eligible hosting-request participants 
   await assertFails(messages(host));
 });
 
+test('known limitation: unmarked sessions can read conversations after an account-wide cutoff', async () => {
+  const hostUid = 'cutoff-gap-host';
+  const travellerUid = 'cutoff-gap-traveller';
+  const conversationId = 'cutoff-gap-conversation';
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const admin = context.firestore();
+    await Promise.all([
+      setDoc(doc(admin, `users/${hostUid}`), { accountStatus: 'active' }),
+      setDoc(doc(admin, `users/${travellerUid}`), { accountStatus: 'active' }),
+      setDoc(doc(admin, `hostPrivate/${hostUid}`), hostPrivateProfile(hostUid)),
+      setDoc(doc(admin, `conversations/${conversationId}`), {
+        conversationId, requestId: conversationId, hostUid, travellerUid,
+        participantUids: [hostUid, travellerUid],
+      }),
+    ]);
+  });
+  const host = await authenticatedDb(hostUid, true);
+  await assertSucceeds(getDoc(doc(host, `conversations/${conversationId}`)));
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), `userSecurityState/${hostUid}`), {
+      uid: hostUid, disabled: false, revokedBefore: Timestamp.now(),
+    });
+  });
+  await assertSucceeds(getDoc(doc(host, `conversations/${conversationId}`)));
+});
+
 before(async () => {
   testEnv = await initializeTestEnvironment({
     projectId,
@@ -2221,6 +2247,13 @@ test('Firestore Rules reject missing, forged, expired, revoked, cross-user, and 
       uid,
       disabled: false,
       revokedBefore: Timestamp.fromMillis(nowMs),
+    });
+  });
+  await assertFails(getDoc(doc(validDb, `userPrivate/${uid}`)));
+
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), `userSecurityState/${uid}`), {
+      uid, disabled: false, revokedBefore: 'invalid',
     });
   });
   await assertFails(getDoc(doc(validDb, `userPrivate/${uid}`)));

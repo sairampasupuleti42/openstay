@@ -944,6 +944,7 @@ test('account administration helpers are not exported as public Functions', () =
     'publishCommunityPost',
     'publishListing',
     'purgeExpiredNotifications',
+    'purgeExpiredSessionRecords',
     'purgeExpiredSupportCases',
     'purgeExpiredTrustSafetyRecords',
     'reactToConversationMessage',
