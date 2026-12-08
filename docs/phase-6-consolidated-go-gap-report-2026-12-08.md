@@ -1129,3 +1129,56 @@ provides Firebase project/provider setup, secret handling, least-privilege
 IAM, App Check rollout, Rules/index commands, GitHub approvals, validation,
 smoke testing, monitoring, rollback, and legacy-session member-communication
 requirements. It is preparation only; production release remains **NO-GO**.
+
+## Remediation: `AUTH_SESSION_METADATA_INVALID` shown at password sign-in
+
+### Confirmed vs unresolved
+
+**Confirmed (from source):**
+- The string was only thrown in `src/app/core/auth/auth.service.ts`. Before this change it was a plain `Error` whose message was the code, so `getErrorMessage` (which only matched `.code`) showed it raw.
+- A browser storage failure and invalid server metadata were indistinguishable, and a Firebase user could stay signed in without stored metadata.
+- The Functions response (`customToken`, `sessionId`, `mode`, `createdAtMs`, `expiresAtMs`, Unix ms) matches the client contract locally. The 8h/30d lifetimes match `auth-session-policy.ts`. The shape has not changed since `a098a72`.
+
+**Unresolved (live trigger NOT identified):**
+1. Browser storage blocked or full.
+2. Frontend/Functions version mismatch. `deploy.yml` `build_and_deploy` is disabled (`if: false`), so Hosting and Functions are deployed out-of-band and can differ. The live frontend version is not recorded in the repo.
+3. Missing or failed Firebase app initialization.
+
+The live defect is **not** claimed fixed. The new diagnostics identify the trigger on the next live occurrence.
+
+### Fix
+- Typed `AuthSessionError` (`code`, internal `reason`, `cleanup`), mapped to a friendly message.
+- The response is validated strictly **before** `signInWithCustomToken`: shape, 64-hex sid, mode equals the requested mode, safe-integer timestamps, expiry after creation, `expiresAt` exactly equal to `createAuthSessionMetadata(...)`, and not already expired. Nothing is coerced.
+- Storage failures are a separate reason from invalid metadata.
+
+### Cleanup guarantees and limits
+- Revocation uses `revokeCurrentSession`, which revokes the session named by the server-verified token `sid` claim, checks the session belongs to the caller, and ignores client data. The client never sends the response `sessionId`.
+- On validation failure after issuance, a non-empty `customToken` is exchanged only to prove and revoke the session bound to that server-signed token, then the user is signed out. The same applies to sid-claim mismatch and storage failure. The bound session is the exact server-issued one.
+- `cleanup` is `revoked`, `revoke-failed` or `not-attempted`. Local sign-out always happens.
+- Limits: if the revoke call fails (e.g. offline), the server session remains until expiry or revoke-all. If the response has no usable `customToken`, the session cannot be reached and expires on schedule. Expiry is not treated as immediate revocation.
+- Firestore rules are unchanged.
+
+### Diagnostics (no email, password, tokens, raw sid or attempt id)
+- `[auth] session setup rejected` `{operation, reason, cleanup, correlationId}`. Reasons cover missing app, functions init failure, invalid response shape, invalid session id, mode mismatch, timestamp/lifetime mismatch, already expired, sid claim mismatch and storage failure.
+- `[auth] session callable failed` `{operation, code, correlationId}` for transport/backend errors.
+- `correlationId` = first 16 hex of `sha256("correlation:"+attemptId)`, computed identically in `functions/src/auth/sessions.ts`. The backend logs `Session issued.` / `Session issuance rejected.` with `{operation, mode|code, correlationId}`.
+
+### Tests
+- `auth.service.spec.ts`: 55/55. The auth and authentication specs together: 6 files, 89/89 (`--isolate`).
+- New cases: sid-claim mismatch (response sid differs from token sid) revokes via an empty payload and never sends the response sid. A failed revoke gives `revoke-failed`. Invalid responses are cleaned up. Callable failure logs are correlatable and leak nothing.
+- Functions emulator (`demo-openstay`, isolated ports): `sessions.test.mjs` 26/26, including the correlation vector and "revoke only the verified-token session" (other members and a client `sessionId` cannot redirect revocation).
+- `tsc` app and spec projects pass. `npm --prefix functions run build` passes. `git diff --check` is clean.
+
+### Required production components and order
+Hosting only deploys the frontend. For a compatible release:
+1. Firestore rules and indexes (unchanged by this fix; deploy only if they are behind).
+2. Cloud Functions (adds correlation logging; the response contract is unchanged).
+3. Firebase Hosting (the new client).
+
+Older frontends work with the new Functions. Missing callables would yield `functions/not-found`, not this error. Production config that could produce related callable failures (not this exact string): the App Check site key, `OPENSTAY_SOURCE_HMAC_SECRET`, and the Functions runtime service-account IAM. These were not inspected (no production access).
+
+### Post-deployment verification
+1. Sign in with "Remember this device" unchecked, then checked. Both should succeed, with metadata in `sessionStorage` and `localStorage` respectively.
+2. If the error appears, read the console `[auth] session setup rejected` or `session callable failed` line for the reason and `correlationId`.
+3. Match the `correlationId` to the Cloud Functions log `Session issued.` or `Session issuance rejected.`.
+4. Confirm that no `userSessions` record remains active for a failed attempt, and that sign-out and revoke-all clear metadata.

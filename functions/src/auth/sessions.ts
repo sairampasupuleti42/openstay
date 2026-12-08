@@ -67,6 +67,36 @@ const PASSWORD_AUTH_CALLABLE_OPTIONS = {
   secrets: [SOURCE_HMAC_SECRET],
 };
 
+/**
+ * Non-reversible per-attempt identifier for correlating a client failure with the
+ * backend operation log. The client derives the same value; it never reveals the
+ * attempt ID, session ID, email or any credential.
+ */
+export function sessionCorrelationId(attemptId: string): string {
+  return createHash('sha256').update(`correlation:${attemptId}`).digest('hex').slice(0, 16);
+}
+
+async function withSessionOperationLog(
+  operation: string,
+  request: CallableRequest<unknown>,
+  run: () => Promise<SessionIssueResult>,
+): Promise<SessionIssueResult> {
+  const data: unknown = request.data;
+  const attemptId = isRecord(data) ? data['attemptId'] : undefined;
+  const correlationId = typeof attemptId === 'string' && ATTEMPT_ID.test(attemptId)
+    ? sessionCorrelationId(attemptId)
+    : 'none';
+  try {
+    const result = await run();
+    logger.info('Session issued.', { operation, mode: result.mode, correlationId });
+    return result;
+  } catch (error) {
+    const code = isRecord(error) && typeof error['code'] === 'string' ? error['code'] : 'unknown';
+    logger.warn('Session issuance rejected.', { operation, code, correlationId });
+    throw error;
+  }
+}
+
 export function sessionMaxAgeMs(mode: SessionMode): number {
   return mode === 'remembered' ? REMEMBERED_SESSION_MAX_AGE_MS : BROWSER_SESSION_MAX_AGE_MS;
 }
@@ -169,15 +199,18 @@ export const createAuthChallenge = onCall(callableOptions, (request) =>
 );
 
 export const registerWithPasswordSession = onCall(callableOptions, (request) =>
-  registerPasswordSessionHandler(request, getTargetFirestore()),
+  withSessionOperationLog('registerWithPasswordSession', request, () =>
+    registerPasswordSessionHandler(request, getTargetFirestore())),
 );
 
 export const signInWithPasswordSession = onCall(PASSWORD_AUTH_CALLABLE_OPTIONS, (request) =>
-  signInPasswordSessionHandler(request, getTargetFirestore()),
+  withSessionOperationLog('signInWithPasswordSession', request, () =>
+    signInPasswordSessionHandler(request, getTargetFirestore())),
 );
 
 export const establishGoogleSession = onCall(callableOptions, (request) =>
-  establishGoogleSessionHandler(request, getTargetFirestore()),
+  withSessionOperationLog('establishGoogleSession', request, () =>
+    establishGoogleSessionHandler(request, getTargetFirestore())),
 );
 
 export const reauthenticatePasswordSession = onCall(PASSWORD_AUTH_CALLABLE_OPTIONS, (request) =>

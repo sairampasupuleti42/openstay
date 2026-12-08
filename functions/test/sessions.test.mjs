@@ -35,6 +35,7 @@ import {
   MAX_PASSWORD_FAILURES_PER_SOURCE,
   revokeAllUserSessionsHandler,
   revokeCurrentSessionHandler,
+  sessionCorrelationId,
   signInPasswordSessionHandler,
 } from '../lib/auth/sessions.js';
 import { suspendAccount, reactivateAccount } from '../lib/hosting/account-suspension.js';
@@ -1266,4 +1267,61 @@ test('independent Google proof tokens with the same UID and auth_time do not col
   const secondSession = await establishGoogleSessionHandler(second.request, db, second.verify);
   assert.notEqual(firstSession.sessionId, secondSession.sessionId);
   assert.equal(secondSession.mode, 'remembered');
+});
+
+test('session correlation id is stable, short and does not expose the attempt id', () => {
+  const attemptId = 'attempt-fixed-vector-1';
+  const correlationId = sessionCorrelationId(attemptId);
+  // The Angular client derives the same value; this vector is mirrored in auth.service.spec.ts.
+  assert.equal(correlationId, '6951589ac35d5106');
+  assert.match(correlationId, /^[a-f0-9]{16}$/);
+  assert.ok(!correlationId.includes(attemptId));
+  assert.notEqual(correlationId, sessionCorrelationId('attempt-fixed-vector-2'));
+});
+
+test('revokeCurrentSession revokes only the session named by the verified token sid', async () => {
+  const password = 'synthetic-password-123';
+  const accounts = [];
+  for (const name of ['exact-revoke-a', 'exact-revoke-b']) {
+    const email = `${name}@example.invalid`;
+    const first = await registerPasswordSessionHandler(
+      { data: { email, password, rememberDevice: false, attemptId: `attempt-${name}-register` } },
+      db,
+    );
+    const uid = (await adminAuth.getUserByEmail(email)).uid;
+    await adminAuth.updateUser(uid, { emailVerified: true });
+    await db.doc(`users/${uid}`).set({
+      uid, accountStatus: 'active', sessionRevokedBefore: Timestamp.fromMillis(0),
+    });
+    const second = await signInPasswordSessionHandler(
+      { data: { email, password, rememberDevice: false, attemptId: `attempt-${name}-signin` } },
+      db,
+    );
+    accounts.push({ uid, first, second });
+  }
+  const [a, b] = accounts;
+  const revokedAt = async (sessionId) => (await db.doc(`userSessions/${sessionId}`).get()).data().revokedAt;
+
+  // A caller cannot revoke another member's session even by presenting its identifier.
+  await assert.rejects(
+    revokeCurrentSessionHandler(
+      { auth: { uid: a.uid, token: { email_verified: true, sid: b.second.sessionId } }, data: {} },
+      db,
+    ),
+    (error) => error.code === 'permission-denied',
+  );
+  assert.equal(await revokedAt(b.second.sessionId), null);
+
+  // The caller's data cannot redirect revocation to a different session.
+  await revokeCurrentSessionHandler(
+    {
+      auth: { uid: a.uid, token: { email_verified: true, sid: a.second.sessionId } },
+      data: { sessionId: a.first.sessionId },
+    },
+    db,
+  );
+  assert.notEqual(await revokedAt(a.second.sessionId), null);
+  assert.equal(await revokedAt(a.first.sessionId), null);
+  assert.equal(await revokedAt(b.first.sessionId), null);
+  assert.equal(await revokedAt(b.second.sessionId), null);
 });

@@ -761,6 +761,308 @@ describe('AuthService', () => {
       .rejects.toThrow('AUTH_SESSION_EXPIRED');
     expect(signOutSpy).toHaveBeenCalledOnce();
   });
+
+  describe('password sign-in session establishment', () => {
+    const DAY = 24 * 60 * 60 * 1000;
+
+    function validResponse(mode: 'browser-session' | 'remembered', overrides: Record<string, unknown> = {}) {
+      const createdAtMs = Date.now() - 1000;
+      return {
+        customToken: 'custom-token',
+        sessionId: TEST_SESSION_ID,
+        mode,
+        createdAtMs,
+        expiresAtMs: createdAtMs + (mode === 'remembered' ? 30 * DAY : 8 * 60 * 60 * 1000),
+        ...overrides,
+      };
+    }
+
+    async function setup(options: {
+      response?: (rememberDevice: boolean) => unknown;
+      provideApp?: boolean;
+      claimsSid?: string;
+    } = {}) {
+      const revoke = vi.fn().mockResolvedValue({ data: { revoked: true } });
+      const auth: {
+        currentUser: User | null;
+        signOut: typeof signOutSpy;
+        onAuthStateChanged: ReturnType<typeof vi.fn>;
+      } = { currentUser: null, signOut: signOutSpy, onAuthStateChanged: vi.fn(() => () => {}) };
+      activeAuth = auth;
+      const user = sessionUser('member-1', Date.now() - 1000, options.claimsSid ?? TEST_SESSION_ID);
+      authMocks.httpsCallable.mockImplementation((_fns: unknown, name: string) => {
+        if (name === 'signInWithPasswordSession') {
+          return vi.fn().mockImplementation(async (payload: { rememberDevice: boolean }) => ({
+            data: (options.response ?? ((remember: boolean) =>
+              validResponse(remember ? 'remembered' : 'browser-session')))(payload.rememberDevice),
+          }));
+        }
+        return revoke;
+      });
+      authMocks.signInWithCustomToken.mockImplementation(async () => {
+        auth.currentUser = user;
+        return { user };
+      });
+      const { FirebaseApp } = await import('@angular/fire/app');
+      TestBed.configureTestingModule({
+        providers: [
+          AuthService,
+          BrowserCacheService,
+          ...(options.provideApp === false ? [] : [{ provide: FirebaseApp, useValue: {} }]),
+          { provide: Auth, useValue: auth },
+          {
+            provide: UserProfileService,
+            useValue: { ensureProfile: vi.fn().mockResolvedValue({ uid: user.uid, accountStatus: 'active' }) },
+          },
+        ],
+      });
+      return { service: TestBed.inject(AuthService), auth, user, revoke };
+    }
+
+    function expectNoStoredMetadata(): void {
+      expect(window.sessionStorage.length).toBe(0);
+      expect(window.localStorage.length).toBe(0);
+    }
+
+    it('stores browser-session metadata only in sessionStorage when Remember is unchecked', async () => {
+      const { service, user } = await setup();
+      await service.signIn('member@example.com', 'password', false);
+      const raw = window.sessionStorage.getItem(authSessionMetadataKey(user.uid, 'browser-session'));
+      expect(raw).not.toBeNull();
+      expect(window.localStorage.length).toBe(0);
+      const stored = JSON.parse(raw as string);
+      expect(stored).toMatchObject({ version: 1, uid: user.uid, mode: 'browser-session', sessionId: TEST_SESSION_ID });
+      expect(stored.expiresAt - stored.issuedAt).toBe(8 * 60 * 60 * 1000);
+    });
+
+    it('stores remembered metadata only in localStorage when Remember is checked', async () => {
+      const { service, user } = await setup();
+      await service.signIn('member@example.com', 'password', true);
+      const raw = window.localStorage.getItem(authSessionMetadataKey(user.uid, 'remembered'));
+      expect(raw).not.toBeNull();
+      expect(window.sessionStorage.length).toBe(0);
+      const stored = JSON.parse(raw as string);
+      expect(stored).toMatchObject({ mode: 'remembered', sessionId: TEST_SESSION_ID });
+      expect(stored.expiresAt - stored.issuedAt).toBe(30 * DAY);
+    });
+
+    const invalidResponses: Array<[string, (remember: boolean) => unknown]> = [
+      ['response is not an object', () => 'ok'],
+      ['missing customToken', (r) => validResponse(r ? 'remembered' : 'browser-session', { customToken: undefined })],
+      ['missing sid', (r) => validResponse(r ? 'remembered' : 'browser-session', { sessionId: undefined })],
+      ['malformed sid', (r) => validResponse(r ? 'remembered' : 'browser-session', { sessionId: 'short' })],
+      ['invalid mode', (r) => validResponse(r ? 'remembered' : 'browser-session', { mode: 'forever' })],
+      ['mode differs from request', (r) => validResponse(r ? 'browser-session' : 'remembered')],
+      ['missing createdAtMs', (r) => validResponse(r ? 'remembered' : 'browser-session', { createdAtMs: undefined })],
+      ['ISO string createdAtMs', (r) => validResponse(r ? 'remembered' : 'browser-session', { createdAtMs: new Date().toISOString() })],
+      ['Firestore-style timestamp object', (r) => validResponse(r ? 'remembered' : 'browser-session', {
+        createdAtMs: { seconds: 1, nanoseconds: 0 },
+      })],
+      ['unix-seconds expiry', (r) => validResponse(r ? 'remembered' : 'browser-session', {
+        expiresAtMs: Math.floor(Date.now() / 1000),
+      })],
+      ['expiry earlier than creation', (r) => {
+        const base = validResponse(r ? 'remembered' : 'browser-session');
+        return { ...base, expiresAtMs: base.createdAtMs - 1 };
+      }],
+      ['lifetime beyond the mode limit', (r) => {
+        const base = validResponse(r ? 'remembered' : 'browser-session');
+        return { ...base, expiresAtMs: base.expiresAtMs + 1 };
+      }],
+      ['already expired', (r) => {
+        const createdAtMs = Date.now() - 31 * DAY;
+        return validResponse(r ? 'remembered' : 'browser-session', {
+          createdAtMs,
+          expiresAtMs: createdAtMs + (r ? 30 * DAY : 8 * 60 * 60 * 1000),
+        });
+      }],
+    ];
+
+    for (const remember of [false, true]) {
+      for (const [name, response] of invalidResponses) {
+        it(`rejects an invalid backend response before Firebase sign-in (${remember ? 'remembered' : 'browser-session'}): ${name}`, async () => {
+          const { service, auth, revoke } = await setup({ response });
+          const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+          const failure = await service.signIn('member@example.com', 'password', remember).catch((e) => e);
+          expect(failure).toMatchObject({ code: 'AUTH_SESSION_METADATA_INVALID' });
+          expect(service.getErrorMessage(failure)).toBe(
+            'Your sign-in session could not be verified. Sign in again to continue.',
+          );
+          const raw = response(remember) as Record<string, unknown> | string;
+          const carriesToken = typeof raw === 'object' && typeof raw['customToken'] === 'string';
+          // A rejected response that still carries a server token is exchanged only to revoke
+          // the session its own sid claim names; otherwise nothing was issued to the client.
+          expect(authMocks.signInWithCustomToken).toHaveBeenCalledTimes(carriesToken ? 1 : 0);
+          expect(revoke).toHaveBeenCalledTimes(carriesToken ? 1 : 0);
+          expect(failure.cleanup).toBe(carriesToken ? 'revoked' : 'not-attempted');
+          expect(auth.currentUser).toBeNull();
+          expectNoStoredMetadata();
+          warn.mockRestore();
+        });
+      }
+    }
+
+    it('signs out and revokes the server session when the sid claim does not match the response', async () => {
+      const { service, auth, user, revoke } = await setup({ claimsSid: 'b'.repeat(64) });
+      const failure = await service.signIn('member@example.com', 'password').catch((e) => e);
+      expect(failure).toMatchObject({
+        code: 'AUTH_SESSION_METADATA_INVALID',
+        reason: 'sid-claim-mismatch',
+      });
+      // Revocation carries no client-supplied session id: the server derives it from the
+      // verified token, and the unverified response sessionId is never sent.
+      expect(revoke).toHaveBeenCalledTimes(1);
+      expect(revoke).toHaveBeenCalledWith({});
+      expect(JSON.stringify(revoke.mock.calls)).not.toContain(TEST_SESSION_ID);
+      expect(failure.cleanup).toBe('revoked');
+      expect(signOutSpy).toHaveBeenCalled();
+      expect(auth.currentUser).toBeNull();
+      expect(window.sessionStorage.getItem(authSessionMetadataKey(user.uid, 'browser-session'))).toBeNull();
+    });
+
+    it('reports an unconfirmed revocation instead of claiming cleanup, and still signs out locally', async () => {
+      const { service, auth, revoke } = await setup({ claimsSid: 'b'.repeat(64) });
+      revoke.mockRejectedValue(Object.assign(new Error('offline'), { code: 'functions/unavailable' }));
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const failure = await service.signIn('member@example.com', 'password').catch((e) => e);
+      expect(failure).toMatchObject({ reason: 'sid-claim-mismatch', cleanup: 'revoke-failed' });
+      expect(signOutSpy).toHaveBeenCalled();
+      expect(auth.currentUser).toBeNull();
+      expectNoStoredMetadata();
+      expect(warn).toHaveBeenCalledWith('[auth] session setup rejected', expect.objectContaining({
+        reason: 'sid-claim-mismatch',
+        cleanup: 'revoke-failed',
+      }));
+      warn.mockRestore();
+    });
+
+    it('distinguishes a browser storage write failure and leaves no authenticated user', async () => {
+      const { service, auth, revoke } = await setup();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new DOMException('quota', 'QuotaExceededError');
+      });
+      const failure = await service.signIn('member@example.com', 'password').catch((e) => e);
+      setItem.mockRestore();
+      expect(failure).toMatchObject({ code: 'AUTH_SESSION_STORAGE_UNAVAILABLE', reason: 'storage-write-failed' });
+      expect(service.getErrorMessage(failure)).toContain('blocked storage');
+      expect(revoke).toHaveBeenCalled();
+      expect(signOutSpy).toHaveBeenCalled();
+      expect(auth.currentUser).toBeNull();
+      expectNoStoredMetadata();
+      expect(failure.cleanup).toBe('revoked');
+      expect(warn).toHaveBeenCalledWith('[auth] session setup rejected', {
+        operation: 'signInWithPasswordSession',
+        reason: 'storage-write-failed',
+        cleanup: 'revoked',
+        correlationId: expect.stringMatching(/^[a-f0-9]{16}$/),
+      });
+      warn.mockRestore();
+    });
+
+    it('treats an inaccessible storage API as a storage failure and clears partial authentication', async () => {
+      const { service, auth, revoke } = await setup();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const getter = vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+        throw new DOMException('denied', 'SecurityError');
+      });
+      const failure = await service.signIn('member@example.com', 'password').catch((e) => e);
+      getter.mockRestore();
+      expect(failure).toMatchObject({ code: 'AUTH_SESSION_STORAGE_UNAVAILABLE', reason: 'storage-write-failed' });
+      expect(revoke).toHaveBeenCalled();
+      expect(signOutSpy).toHaveBeenCalled();
+      expect(auth.currentUser).toBeNull();
+      warn.mockRestore();
+    });
+
+    it('logs callable transport failures with a backend-correlatable id and no credentials', async () => {
+      vi.spyOn(crypto, 'randomUUID').mockReturnValue('attempt-fixed-vector-1' as `${string}-${string}-${string}-${string}-${string}`);
+      const { service } = await setup();
+      authMocks.httpsCallable.mockImplementation(() => vi.fn().mockRejectedValue(
+        Object.assign(new Error('boom for member@example.com'), { code: 'functions/internal' }),
+      ));
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      await service.signIn('member@example.com', 'hunter2-password').catch(() => undefined);
+      // Mirrors the backend vector in functions/test/sessions.test.mjs.
+      expect(warn).toHaveBeenCalledWith('[auth] session callable failed', {
+        operation: 'signInWithPasswordSession',
+        code: 'functions/internal',
+        correlationId: '6951589ac35d5106',
+      });
+      const logged = JSON.stringify(warn.mock.calls);
+      for (const secret of ['member@example.com', 'hunter2-password', 'attempt-fixed-vector-1']) {
+        expect(logged).not.toContain(secret);
+      }
+      warn.mockRestore();
+      vi.restoreAllMocks();
+    });
+
+    it('never logs credentials, tokens, session ids or email when rejecting metadata', async () => {
+      const { service } = await setup({ response: () => ({ customToken: 'secret-token', sessionId: 'bad' }) });
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      await service.signIn('member@example.com', 'hunter2-password').catch(() => undefined);
+      const logged = JSON.stringify(warn.mock.calls);
+      for (const secret of ['secret-token', 'member@example.com', 'hunter2-password', 'bad"']) {
+        expect(logged).not.toContain(secret);
+      }
+      warn.mockRestore();
+    });
+
+    it('fails closed before any callable when the Firebase app is unavailable', async () => {
+      const { service, auth } = await setup({ provideApp: false });
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const failure = await service.signIn('member@example.com', 'password').catch((e) => e);
+      expect(failure).toMatchObject({ code: 'AUTH_SERVICE_UNAVAILABLE', reason: 'firebase-app-unavailable' });
+      expect(authMocks.signInWithCustomToken).not.toHaveBeenCalled();
+      expect(auth.currentUser).toBeNull();
+      warn.mockRestore();
+    });
+
+    it('fails closed when Functions initialization throws', async () => {
+      const { service, auth } = await setup();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      authMocks.getFunctions.mockImplementation(() => { throw new Error('init failed'); });
+      const failure = await service.signIn('member@example.com', 'password').catch((e) => e);
+      expect(failure).toMatchObject({ code: 'AUTH_SERVICE_UNAVAILABLE', reason: 'functions-init-failed' });
+      expect(service.getErrorMessage(failure)).toContain('temporarily unavailable');
+      expect(authMocks.signInWithCustomToken).not.toHaveBeenCalled();
+      expect(auth.currentUser).toBeNull();
+      warn.mockRestore();
+    });
+
+    it('restores a valid stored session after a page refresh and rejects malformed metadata', async () => {
+      const state = new Subject<User | null>();
+      authMocks.authState.mockReturnValue(state);
+      const { service, auth, user } = await setup();
+      await service.signIn('member@example.com', 'password', true);
+      const stored = window.localStorage.getItem(authSessionMetadataKey(user.uid, 'remembered')) as string;
+      TestBed.resetTestingModule();
+
+      const refreshed = await setup();
+      window.localStorage.setItem(authSessionMetadataKey(user.uid, 'remembered'), stored);
+      auth.currentUser = user;
+      refreshed.auth.currentUser = user;
+      const received: Array<User | null> = [];
+      const subscription = refreshed.service.user$.subscribe((value) => received.push(value));
+      state.next(user);
+      await vi.waitFor(() => expect(received).toContain(user));
+      subscription.unsubscribe();
+
+      TestBed.resetTestingModule();
+      const tampered = await setup();
+      window.localStorage.setItem(
+        authSessionMetadataKey(user.uid, 'remembered'),
+        JSON.stringify({ ...JSON.parse(stored), sessionId: 'c'.repeat(64) }),
+      );
+      tampered.auth.currentUser = user;
+      const accepted: Array<User | null> = [];
+      const second = tampered.service.user$.subscribe((value) => accepted.push(value));
+      state.next(user);
+      await vi.waitFor(() => expect(signOutSpy).toHaveBeenCalled());
+      expect(accepted).not.toContain(user);
+      second.unsubscribe();
+    });
+  });
 });
 
 function sessionUser(uid: string, authTime: number, sid = TEST_SESSION_ID): User {

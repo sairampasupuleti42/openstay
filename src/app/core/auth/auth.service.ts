@@ -52,6 +52,75 @@ interface ServerSessionIssueResult {
 
 const SESSION_ID_PATTERN = /^[a-f0-9]{64}$/;
 
+type AuthSessionFailureReason =
+  | 'firebase-app-unavailable'
+  | 'functions-init-failed'
+  | 'response-not-object'
+  | 'custom-token-missing'
+  | 'session-id-invalid'
+  | 'mode-invalid'
+  | 'mode-mismatch'
+  | 'created-at-invalid'
+  | 'expires-at-invalid'
+  | 'expiry-before-creation'
+  | 'lifetime-mismatch'
+  | 'already-expired'
+  | 'sid-claim-mismatch'
+  | 'storage-write-failed';
+
+type SessionCleanupOutcome = 'revoked' | 'revoke-failed' | 'not-attempted';
+
+/** Internal failure with a stable code for the UI and a non-sensitive reason for diagnostics. */
+export class AuthSessionError extends Error {
+  readonly code: 'AUTH_SESSION_METADATA_INVALID' | 'AUTH_SESSION_STORAGE_UNAVAILABLE' | 'AUTH_SERVICE_UNAVAILABLE';
+  /** Whether the server session bound to the issued credential was confirmed revoked. */
+  cleanup: SessionCleanupOutcome = 'not-attempted';
+
+  constructor(readonly reason: AuthSessionFailureReason) {
+    super(reason === 'storage-write-failed'
+      ? 'AUTH_SESSION_STORAGE_UNAVAILABLE'
+      : reason === 'firebase-app-unavailable' || reason === 'functions-init-failed'
+        ? 'AUTH_SERVICE_UNAVAILABLE'
+        : 'AUTH_SESSION_METADATA_INVALID');
+    this.name = 'AuthSessionError';
+    this.code = this.message as AuthSessionError['code'];
+  }
+}
+
+/**
+ * Non-reversible, per-attempt identifier shared with the backend's operation log
+ * (same derivation in functions/src/auth/sessions.ts) so a client failure can be
+ * matched to the sign-in without exposing the attempt ID, session ID or credentials.
+ */
+async function sessionCorrelationId(attemptId: string): Promise<string> {
+  try {
+    return (await sha256Hex(`correlation:${attemptId}`)).slice(0, 16);
+  } catch {
+    return 'unavailable';
+  }
+}
+
+async function logSessionFailure(
+  operation: string,
+  attemptId: string | undefined,
+  error: unknown,
+): Promise<void> {
+  if (!(error instanceof AuthSessionError)) return;
+  console.warn('[auth] session setup rejected', {
+    operation,
+    reason: error.reason,
+    cleanup: error.cleanup,
+    correlationId: attemptId ? await sessionCorrelationId(attemptId) : 'none',
+  });
+}
+
+function safeCallableCode(error: unknown): string {
+  const code = typeof error === 'object' && error !== null && 'code' in error
+    ? String(error.code)
+    : '';
+  return /^[a-z][a-z0-9/-]{0,40}$/.test(code) ? code : 'unknown';
+}
+
 function newAttemptId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -83,6 +152,33 @@ function isRecoverableAuthError(error: unknown): boolean {
     'auth/timeout',
     'auth/internal-error',
   ].includes(String(error.code));
+}
+
+function validateIssuedSession(
+  value: unknown,
+  expectedMode: AuthPersistenceMode | null,
+  now: number,
+): ServerSessionIssueResult {
+  if (!isRecord(value)) throw new AuthSessionError('response-not-object');
+  const { customToken, sessionId, mode, createdAtMs, expiresAtMs } = value;
+  if (typeof customToken !== 'string' || customToken.length === 0) {
+    throw new AuthSessionError('custom-token-missing');
+  }
+  if (typeof sessionId !== 'string' || !SESSION_ID_PATTERN.test(sessionId)) {
+    throw new AuthSessionError('session-id-invalid');
+  }
+  if (mode !== 'browser-session' && mode !== 'remembered') {
+    throw new AuthSessionError('mode-invalid');
+  }
+  if (expectedMode !== null && mode !== expectedMode) throw new AuthSessionError('mode-mismatch');
+  if (!isFiniteTimestamp(createdAtMs)) throw new AuthSessionError('created-at-invalid');
+  if (!isFiniteTimestamp(expiresAtMs)) throw new AuthSessionError('expires-at-invalid');
+  if (expiresAtMs <= createdAtMs) throw new AuthSessionError('expiry-before-creation');
+  if (expiresAtMs !== createAuthSessionMetadata('', mode, createdAtMs, now).expiresAt) {
+    throw new AuthSessionError('lifetime-mismatch');
+  }
+  if (now >= expiresAtMs) throw new AuthSessionError('already-expired');
+  return { customToken, sessionId, mode, createdAtMs, expiresAtMs };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -144,14 +240,15 @@ export class AuthService {
   ): Promise<void> {
     const attemptId = newAttemptId();
     const user = await this.startAuthenticatedSession(
+      'registerWithPasswordSession',
+      attemptId,
       rememberDevice,
       async () => {
         const issued = await this.callSessionFunction<
           { email: string; password: string; rememberDevice: boolean; attemptId: string },
           ServerSessionIssueResult
         >('registerWithPasswordSession', { email, password, rememberDevice, attemptId });
-        const credential = await signInWithCustomToken(this.auth, issued.customToken);
-        return { user: credential.user, issued };
+        return this.exchangeIssuedSession(issued, rememberDevice ? 'remembered' : 'browser-session');
       },
     );
     await this.profiles.createInitialProfile(user, {
@@ -164,14 +261,15 @@ export class AuthService {
   async signIn(email: string, password: string, rememberDevice = false): Promise<User> {
     const attemptId = newAttemptId();
     const user = await this.startAuthenticatedSession(
+      'signInWithPasswordSession',
+      attemptId,
       rememberDevice,
       async () => {
         const issued = await this.callSessionFunction<
           { email: string; password: string; rememberDevice: boolean; attemptId: string },
           ServerSessionIssueResult
         >('signInWithPasswordSession', { email, password, rememberDevice, attemptId });
-        const credential = await signInWithCustomToken(this.auth, issued.customToken);
-        return { user: credential.user, issued };
+        return this.exchangeIssuedSession(issued, rememberDevice ? 'remembered' : 'browser-session');
       },
     );
     await this.ensureAccountAccess(user);
@@ -184,6 +282,8 @@ export class AuthService {
     const bindingSecret = newGoogleBindingSecret();
     const bindingSecretHash = await sha256Hex(bindingSecret);
     const user = await this.startAuthenticatedSession(
+      'establishGoogleSession',
+      attemptId,
       rememberDevice,
       async () => {
         const { challengeId } = await this.callSessionFunction<
@@ -206,8 +306,7 @@ export class AuthService {
           attemptId,
           bindingSecret,
         });
-        const credential = await signInWithCustomToken(this.auth, issued.customToken);
-        return { user: credential.user, issued };
+        return this.exchangeIssuedSession(issued, rememberDevice ? 'remembered' : 'browser-session');
       },
     );
     await this.ensureAccountAccess(user);
@@ -269,59 +368,105 @@ export class AuthService {
   }
 
   private async startAuthenticatedSession(
+    operation: string,
+    attemptId: string,
     rememberDevice: boolean,
     authenticate: () => Promise<{ user: User; issued: ServerSessionIssueResult }>,
   ): Promise<User> {
-    const mode: AuthPersistenceMode = rememberDevice ? 'remembered' : 'browser-session';
     const authenticatedUser: { user: User | null } = { user: null };
-    const operation = (async () => {
+    const transition = (async () => {
       await setPersistence(
         this.auth,
         rememberDevice ? browserLocalPersistence : browserSessionPersistence,
       );
       const { user, issued } = await authenticate();
       authenticatedUser.user = user;
-      const now = Date.now();
       const metadata = createAuthSessionMetadata(
         user.uid,
         issued.mode,
         issued.createdAtMs,
-        now,
+        Date.now(),
         issued.sessionId,
       );
-      if (
-        issued.mode !== mode
-        || !SESSION_ID_PATTERN.test(issued.sessionId)
-        || metadata.expiresAt !== issued.expiresAtMs
-        || now >= metadata.expiresAt
-      ) {
-        throw new Error('AUTH_SESSION_METADATA_INVALID');
-      }
       this.clearSessionMetadata(user.uid);
       if (!this.writeSessionMetadata(metadata)) {
-        throw new Error('AUTH_SESSION_METADATA_INVALID');
+        throw new AuthSessionError('storage-write-failed');
       }
       this.scheduleExpiry(user, metadata.expiresAt);
       return user;
     })();
-    const settled = operation.then(() => undefined, () => undefined);
+    const settled = transition.then(() => undefined, () => undefined);
     this.pendingAuthTransition = settled;
     try {
-      return await operation;
+      return await transition;
     } catch (error) {
       if (authenticatedUser.user
           && this.auth.currentUser?.uid === authenticatedUser.user.uid
           && !isRecoverableAuthError(error)) {
+        if (error instanceof AuthSessionError) {
+          error.cleanup = await this.revokeServerSessionBestEffort() ? 'revoked' : 'revoke-failed';
+        }
         try {
           await signOut(this.auth);
         } finally {
           this.clearIdentityData(authenticatedUser.user.uid);
         }
       }
+      await logSessionFailure(operation, attemptId, error);
       throw error;
     } finally {
       if (this.pendingAuthTransition === settled) this.pendingAuthTransition = null;
     }
+  }
+
+  private async exchangeIssuedSession(
+    raw: unknown,
+    mode: AuthPersistenceMode | null,
+  ): Promise<{ user: User; issued: ServerSessionIssueResult }> {
+    let issued: ServerSessionIssueResult;
+    try {
+      issued = validateIssuedSession(raw, mode, Date.now());
+    } catch (error) {
+      if (error instanceof AuthSessionError) error.cleanup = await this.revokeUnvalidatedIssuance(raw);
+      throw error;
+    }
+    const credential = await signInWithCustomToken(this.auth, issued.customToken);
+    const claims = (await credential.user.getIdTokenResult()).claims;
+    if (claims?.['sid'] !== issued.sessionId) {
+      const error = new AuthSessionError('sid-claim-mismatch');
+      error.cleanup = await this.discardPartialAuthentication(credential.user) ? 'revoked' : 'revoke-failed';
+      throw error;
+    }
+    return { user: credential.user, issued };
+  }
+
+  /**
+   * The server may already have issued a session for a response the client rejects.
+   * Exchange the server-signed token only to prove and revoke the session its own
+   * `sid` claim names; the unverified response sessionId is never used for revocation.
+   */
+  private async revokeUnvalidatedIssuance(raw: unknown): Promise<SessionCleanupOutcome> {
+    if (!isRecord(raw) || typeof raw['customToken'] !== 'string' || raw['customToken'].length === 0) {
+      return 'not-attempted';
+    }
+    try {
+      const credential = await signInWithCustomToken(this.auth, raw['customToken']);
+      return await this.discardPartialAuthentication(credential.user) ? 'revoked' : 'revoke-failed';
+    } catch {
+      return 'revoke-failed';
+    }
+  }
+
+  /** Revokes the session named by the current token's `sid`, signs out and clears local data. */
+  private async discardPartialAuthentication(user: User): Promise<boolean> {
+    let revoked = false;
+    try {
+      revoked = await this.revokeServerSessionBestEffort();
+      if (this.auth.currentUser?.uid === user.uid) await signOut(this.auth);
+    } finally {
+      this.clearIdentityData(user.uid);
+    }
+    return revoked;
   }
 
   private async isSessionValid(user: User): Promise<boolean> {
@@ -602,17 +747,22 @@ export class AuthService {
         bindingSecret,
       });
     }
-    const credential = await signInWithCustomToken(this.auth, issued.customToken);
+    const { user: reauthenticated, issued: validated } = await this.exchangeIssuedSession(issued, null);
     const updated = createAuthSessionMetadata(
-      credential.user.uid,
-      issued.mode,
-      issued.createdAtMs,
+      reauthenticated.uid,
+      validated.mode,
+      validated.createdAtMs,
       Date.now(),
-      issued.sessionId,
+      validated.sessionId,
     );
-    this.writeSessionMetadata(updated);
-    this.scheduleExpiry(credential.user, updated.expiresAt);
-    await credential.user.getIdToken(true);
+    if (!this.writeSessionMetadata(updated)) {
+      const failure = new AuthSessionError('storage-write-failed');
+      failure.cleanup = await this.discardPartialAuthentication(reauthenticated) ? 'revoked' : 'revoke-failed';
+      await logSessionFailure('reauthenticate', undefined, failure);
+      throw failure;
+    }
+    this.scheduleExpiry(reauthenticated, updated.expiresAt);
+    await reauthenticated.getIdToken(true);
   }
 
   async logOut(): Promise<void> {
@@ -626,25 +776,37 @@ export class AuthService {
     }
   }
 
-  private async revokeServerSessionBestEffort(): Promise<void> {
-    if (!this.app || !this.auth.currentUser) return;
+  private async revokeServerSessionBestEffort(): Promise<boolean> {
+    if (!this.app || !this.auth.currentUser) return false;
     try {
-      await this.callSessionFunction<Record<string, never>, { revoked: true }>(
+      const result = await this.callSessionFunction<Record<string, never>, { revoked: true }>(
         'revokeCurrentSession',
         {},
       );
+      return result?.revoked === true;
     } catch {
       // Offline or already-expired sign-out still clears local state.
+      return false;
     }
   }
 
   private async getFunctions() {
-    const sdk = await import('firebase/functions');
+    let sdk: typeof import('firebase/functions');
+    try {
+      sdk = await import('firebase/functions');
+    } catch {
+      throw new AuthSessionError('functions-init-failed');
+    }
     if (!this.functions) {
-      if (!this.app) throw new Error('AUTH_SESSION_METADATA_INVALID');
-      this.functions = sdk.getFunctions(this.app, 'us-central1');
-      if (environment.useEmulators) {
-        sdk.connectFunctionsEmulator(this.functions, '127.0.0.1', 5001);
+      if (!this.app) throw new AuthSessionError('firebase-app-unavailable');
+      try {
+        const functions = sdk.getFunctions(this.app, 'us-central1');
+        if (environment.useEmulators) {
+          sdk.connectFunctionsEmulator(functions, '127.0.0.1', 5001);
+        }
+        this.functions = functions;
+      } catch {
+        throw new AuthSessionError('functions-init-failed');
       }
     }
     return { sdk, functions: this.functions };
@@ -655,7 +817,19 @@ export class AuthService {
     data: TRequest,
   ): Promise<TResponse> {
     const { sdk, functions } = await this.getFunctions();
-    return (await sdk.httpsCallable<TRequest, TResponse>(functions, name)(data)).data;
+    try {
+      return (await sdk.httpsCallable<TRequest, TResponse>(functions, name)(data)).data;
+    } catch (error) {
+      const attemptId = isRecord(data) && typeof data['attemptId'] === 'string' ? data['attemptId'] : undefined;
+      if (name !== 'revokeCurrentSession') {
+        console.warn('[auth] session callable failed', {
+          operation: name,
+          code: safeCallableCode(error),
+          correlationId: attemptId ? await sessionCorrelationId(attemptId) : 'none',
+        });
+      }
+      throw error;
+    }
   }
 
   getErrorMessage(error: unknown): string {
@@ -715,6 +889,10 @@ export class AuthService {
         return 'Your browser blocked the Google sign-in window. Allow pop-ups and try again.';
       case 'AUTH_SESSION_METADATA_INVALID':
         return 'Your sign-in session could not be verified. Sign in again to continue.';
+      case 'AUTH_SESSION_STORAGE_UNAVAILABLE':
+        return 'Your browser blocked storage that sign-in needs. Allow site storage or leave private browsing, then try again.';
+      case 'AUTH_SERVICE_UNAVAILABLE':
+        return "Openstay's sign-in service is temporarily unavailable. Please try again shortly.";
       default:
         return backendErrorMessage(error);
     }
