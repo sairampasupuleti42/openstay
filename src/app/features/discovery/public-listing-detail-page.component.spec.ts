@@ -110,7 +110,7 @@ describe('PublicListingDetailPageComponent', () => {
       .toContain('Pending request lookup failed: Pending lookup failed');
     expect(fixture.nativeElement.textContent).not.toContain('Request a stay');
 
-    (fixture.nativeElement.querySelector('button') as HTMLButtonElement).click();
+    (fixture.nativeElement.querySelector('.summary-card button') as HTMLButtonElement).click();
     fixture.detectChanges();
     expect(watchPendingForListing).toHaveBeenCalledTimes(2);
   });
@@ -161,7 +161,7 @@ describe('PublicListingDetailPageComponent', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent).toContain('Lookup failed');
     expect(fixture.nativeElement.textContent).not.toContain('Request a stay');
-    (fixture.nativeElement.querySelector('button') as HTMLButtonElement).click();
+    (fixture.nativeElement.querySelector('.summary-card button') as HTMLButtonElement).click();
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Request a stay');
   });

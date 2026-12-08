@@ -1,0 +1,40 @@
+@if (variant() === 'flat') {
+  <button
+    mat-flat-button
+    class="share-btn"
+    type="button"
+    [attr.aria-label]="buttonLabel()"
+    [title]="buttonLabel()"
+    (click)="share()"
+  >
+    <mat-icon aria-hidden="true">share</mat-icon>
+    <span>{{ buttonLabel() }}</span>
+  </button>
+} @else if (variant() === 'icon') {
+  <button
+    mat-icon-button
+    class="share-btn"
+    type="button"
+    [attr.aria-label]="buttonLabel()"
+    [title]="buttonLabel()"
+    (click)="share()"
+  >
+    <mat-icon aria-hidden="true">share</mat-icon>
+  </button>
+} @else {
+  <button
+    mat-stroked-button
+    class="share-btn"
+    type="button"
+    [attr.aria-label]="buttonLabel()"
+    [title]="buttonLabel()"
+    (click)="share()"
+  >
+    <mat-icon aria-hidden="true">share</mat-icon>
+    <span>{{ buttonLabel() }}</span>
+  </button>
+}
+
+@if (feedback(); as msg) {
+  <span class="share-feedback" role="status" aria-live="polite">{{ msg }}</span>
+}

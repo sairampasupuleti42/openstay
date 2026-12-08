@@ -1,0 +1,23 @@
+.share-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 12px !important;
+  font-weight: 600 !important;
+}
+
+.share-feedback {
+  display: inline-block;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--openstay-forest);
+  background: color-mix(in srgb, var(--openstay-forest) 10%, transparent);
+  padding: 4px 10px;
+  border-radius: 8px;
+  animation: fadeIn 0.2s ease;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}

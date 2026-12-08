@@ -12,10 +12,11 @@ import {
   getAmenityIcon,
   getScenicImageForListing,
 } from '../../shared/utils/stay-ui-helpers';
+import { ShareButtonComponent } from '../../shared/components/share-button/share-button.component';
 
 @Component({
   selector: 'app-public-listing-detail-page',
-  imports: [MatButtonModule, MatIconModule, RouterLink],
+  imports: [MatButtonModule, MatIconModule, RouterLink, ShareButtonComponent],
   templateUrl: './public-listing-detail-page.component.html',
   styleUrl: './public-listing-detail-page.component.scss',
 })
