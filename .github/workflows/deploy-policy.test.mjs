@@ -34,6 +34,7 @@ test('only blocked production job can deploy and validates configuration and cre
   assert.equal((workflow.match(/firebase\s+deploy|firebase-tools@\S+ deploy/g) ?? []).length, 1);
   assert.ok(deploy.includes('firebase-tools@latest deploy --only firestore:rules'), 'rules deploy must live in the gated job');
   assert.ok(deploy.indexOf('Deploy Firestore rules') < deploy.indexOf('action-hosting-deploy'));
+  assert.match(deploy, /- name: Normalize Firebase auth domain[\s\S]*?FIREBASE_AUTH_DOMAIN=\$\{url\.hostname\}/);
   assert.match(deploy, /run: npm run config:firebase/);
   assert.match(deploy, /run: node scripts\/validate-firebase-deployment\.mjs/);
   assert.match(deploy, /firebaseServiceAccount:\s*\${{\s*secrets\./);

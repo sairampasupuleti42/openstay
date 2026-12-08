@@ -75,6 +75,28 @@ jobs:
         with:
           node-version: '24'
 
+      - name: Normalize Firebase auth domain
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+
+          const value = process.env.FIREBASE_AUTH_DOMAIN.trim();
+          const url = new URL(value.includes('://') ? value : `https://${value}`);
+          if (
+            url.protocol !== 'https:' ||
+            !url.hostname ||
+            url.username ||
+            url.password ||
+            url.port ||
+            url.pathname !== '/' ||
+            url.search ||
+            url.hash
+          ) {
+            throw new Error('FIREBASE_AUTH_DOMAIN must be a hostname or HTTPS origin.');
+          }
+          appendFileSync(process.env.GITHUB_ENV, `FIREBASE_AUTH_DOMAIN=${url.hostname}\n`);
+          NODE
+
       - name: Install dependencies
         run: |
           npm install --no-audit --no-fund
