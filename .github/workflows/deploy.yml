@@ -45,9 +45,7 @@ jobs:
           npm run build
 
   build_and_deploy:
-    # Release is NO-GO. A reviewed source change is required to enable this job
-    # after independent verification of production environment protection.
-    if: ${{ false && github.ref == 'refs/heads/main' }}
+    if: ${{ github.ref == 'refs/heads/main' }}
     needs: verify_main
     runs-on: ubuntu-latest
     timeout-minutes: 15

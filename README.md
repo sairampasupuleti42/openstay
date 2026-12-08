@@ -220,7 +220,8 @@ These checks do not prove that custom domains, credentials, App Check or remote
 resource permissions are correct. Local commands without a target do not use
 these target-specific checks, and `.firebaserc` defaults to `open-stay`; do
 not run direct deployment commands without separate authorization. The
-`npm run deploy` shortcut also fails closed until an authorized release change.
+`npm run deploy` shortcut deploys Firestore rules/indexes, then Functions, then
+Hosting to `open-stay`; run it only with release authorization.
 
 ### Verify
 

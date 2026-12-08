@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
-import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 
 const workflow = await readFile(new URL('./deploy.yml', import.meta.url), 'utf8');
@@ -8,7 +7,7 @@ const ci = await readFile(new URL('./ci.yml', import.meta.url), 'utf8');
 const verify = workflow.split('  verify_main:')[1]?.split('  build_and_deploy:')[0];
 const deploy = workflow.split('  build_and_deploy:')[1];
 
-test('main pushes and manual dispatch verify safely while production is source-blocked', () => {
+test('main pushes and manual dispatch verify safely with production deploy gated to main behind the production environment', () => {
   const triggers = workflow.match(/^on:\s*([\s\S]*?)^permissions:/m)?.[1];
   assert.match(triggers, /^\s*push:\s*\n\s*branches:\s*\n\s*-\s*main\s*$/m);
   assert.match(triggers, /^\s*workflow_dispatch:\s*$/m);
@@ -16,7 +15,7 @@ test('main pushes and manual dispatch verify safely while production is source-b
   assert.match(verify, /^\s{6}FIREBASE_CONFIG_TARGET: preview\s*$/m);
   assert.doesNotMatch(verify, /secrets\.|action-hosting-deploy|firebase deploy/);
   assert.match(ci, /^\s{6}FIREBASE_CONFIG_TARGET: preview\s*$/m);
-  assert.match(deploy, /^\s{4}if: \${{ false && github\.ref == 'refs\/heads\/main' }}\s*$/m);
+  assert.match(deploy, /^\s{4}if: \${{ github\.ref == 'refs\/heads\/main' }}\s*$/m);
   assert.match(deploy, /^\s{4}needs: verify_main\s*$/m);
   assert.match(deploy, /^\s{4}environment: production\s*$/m);
   assert.match(deploy, /^\s{6}FIREBASE_CONFIG_TARGET: production\s*$/m);
@@ -50,11 +49,11 @@ test('only blocked production job can deploy and validates configuration and cre
   }
 });
 
-test('npm deploy fails closed instead of bypassing release approval', () => {
-  const result = spawnSync('npm', ['run', 'deploy'], {
-    cwd: new URL('../..', import.meta.url),
-    encoding: 'utf8',
-  });
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /Deployment is disabled/);
+test('npm deploy runs rules, then functions, then hosting after local verification', async () => {
+  const { scripts } = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
+  assert.equal(scripts.deploy, 'npm run deploy:rules && npm run deploy:functions && npm run deploy:hosting');
+  assert.match(scripts.predeploy, /npm run lint.*test:config.*cmp -s firestore\.rules firebase\/firestore\.rules.*functions run build.*npm run build/);
+  assert.match(scripts['deploy:rules'], /--only firestore:rules,firestore:indexes --project open-stay/);
+  assert.match(scripts['deploy:functions'], /--only functions --project open-stay/);
+  assert.match(scripts['deploy:hosting'], /--only hosting --project open-stay/);
 });

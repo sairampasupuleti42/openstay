@@ -215,8 +215,10 @@ Before a future enablement:
    protected environment approvals, and ensure the CI verification job cannot
    access production secrets.
 
-The repository's `npm run deploy` command intentionally fails closed. Do not
-enable it or invoke a production deployment without separate authorization.
+`npm run deploy` verifies locally (`predeploy`), then deploys in the compatible
+order: Firestore rules and indexes, Cloud Functions, then Hosting (also
+available as `deploy:rules`, `deploy:functions`, `deploy:hosting`). It targets
+`open-stay`; do not run it without separate authorization.
 
 ## 7. Pre-deployment validation
 
