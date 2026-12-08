@@ -25,6 +25,8 @@ const authMocks = vi.hoisted(() => ({
   httpsCallable: vi.fn(),
   getFunctions: vi.fn(),
   connectFunctionsEmulator: vi.fn(),
+  initializeAppCheck: vi.fn(),
+  getAppCheckToken: vi.fn(),
 }));
 
 vi.mock('@angular/fire/app', async () => {
@@ -38,6 +40,12 @@ vi.mock('firebase/functions', () => ({
   getFunctions: authMocks.getFunctions,
   connectFunctionsEmulator: authMocks.connectFunctionsEmulator,
   httpsCallable: authMocks.httpsCallable,
+}));
+
+vi.mock('firebase/app-check', () => ({
+  initializeAppCheck: authMocks.initializeAppCheck,
+  getToken: authMocks.getAppCheckToken,
+  ReCaptchaEnterpriseProvider: class {},
 }));
 
 vi.mock('@angular/fire/auth', async () => {
@@ -81,6 +89,8 @@ describe('AuthService', () => {
     authMocks.httpsCallable.mockReset();
     authMocks.getFunctions.mockReset();
     authMocks.connectFunctionsEmulator.mockReset();
+    authMocks.initializeAppCheck.mockReset().mockReturnValue({});
+    authMocks.getAppCheckToken.mockReset().mockResolvedValue({ token: 'app-check-token' });
     authMocks.getFunctions.mockReturnValue({});
     authMocks.httpsCallable.mockImplementation((_fns: unknown, name: string) => {
       if (name === 'revokeCurrentSession') {
@@ -823,6 +833,47 @@ describe('AuthService', () => {
       expect(window.sessionStorage.length).toBe(0);
       expect(window.localStorage.length).toBe(0);
     }
+
+    it('waits for App Check before calling password sign-in', async () => {
+      const { service } = await setup();
+      let releaseToken: (value: { token: string }) => void = () => {};
+      authMocks.getAppCheckToken.mockReturnValue(new Promise((resolve) => { releaseToken = resolve; }));
+      const signIn = service.signIn('member@example.com', 'password');
+      await vi.waitFor(() => expect(authMocks.getAppCheckToken).toHaveBeenCalledOnce());
+      expect(authMocks.httpsCallable).not.toHaveBeenCalled();
+      releaseToken({ token: 'app-check-token' });
+      await signIn;
+      expect(authMocks.httpsCallable).toHaveBeenCalled();
+    });
+
+    it('reports App Check token failures without sending credentials to the callable or logging them', async () => {
+      const { service, auth } = await setup();
+      authMocks.getAppCheckToken.mockRejectedValue({
+        code: 'appCheck/fetch-status-error',
+        message: 'member@example.com password secret-token',
+        customData: { httpStatus: 403, unrelated: 'secret-token' },
+      });
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        const failure = await service.signIn('member@example.com', 'password').catch((error) => error);
+        expect(failure).toMatchObject({ code: 'AUTH_APP_CHECK_UNAVAILABLE', reason: 'app-check-token-unavailable' });
+        expect(service.getErrorMessage(failure)).toContain('App verification failed');
+        expect(authMocks.httpsCallable).not.toHaveBeenCalled();
+        expect(auth.currentUser).toBeNull();
+        expect(warn).toHaveBeenCalledWith('[auth] app verification failed', {
+          operation: 'signInWithPasswordSession',
+          code: 'appCheck/fetch-status-error',
+          httpStatus: 403,
+          correlationId: expect.stringMatching(/^[a-f0-9]{16}$/),
+        });
+        const logged = JSON.stringify(warn.mock.calls);
+        for (const secret of ['member@example.com', 'password', 'secret-token']) {
+          expect(logged).not.toContain(secret);
+        }
+      } finally {
+        warn.mockRestore();
+      }
+    });
 
     it('does not describe an unauthenticated password callable response as an expired session', async () => {
       const { service, auth } = await setup();

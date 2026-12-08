@@ -18,6 +18,7 @@ import {
 } from '@angular/fire/auth';
 import { Observable, from, map, of, shareReplay, switchMap } from 'rxjs';
 import { environment } from '../../../environments/environment';
+import { initializeConfiguredAppCheck } from '../../app-check-config';
 import { RegistrationProfile } from './auth.models';
 import { UserProfileService } from '../services/user-profile.service';
 import { UserProfile } from '../models/user.model';
@@ -51,10 +52,17 @@ interface ServerSessionIssueResult {
 }
 
 const SESSION_ID_PATTERN = /^[a-f0-9]{64}$/;
+const APP_CHECK_ERROR_CODES = new Set([
+  'appCheck/already-initialized', 'appCheck/use-before-activation',
+  'appCheck/fetch-network-error', 'appCheck/fetch-parse-error', 'appCheck/fetch-status-error',
+  'appCheck/storage-open', 'appCheck/storage-get', 'appCheck/storage-set',
+  'appCheck/recaptcha-error', 'appCheck/initial-throttle', 'appCheck/throttled',
+]);
 
 type AuthSessionFailureReason =
   | 'firebase-app-unavailable'
   | 'functions-init-failed'
+  | 'app-check-token-unavailable'
   | 'response-not-object'
   | 'custom-token-missing'
   | 'session-id-invalid'
@@ -79,16 +87,18 @@ class PasswordSignInRejectedError extends Error {
 
 /** Internal failure with a stable code for the UI and a non-sensitive reason for diagnostics. */
 export class AuthSessionError extends Error {
-  readonly code: 'AUTH_SESSION_METADATA_INVALID' | 'AUTH_SESSION_STORAGE_UNAVAILABLE' | 'AUTH_SERVICE_UNAVAILABLE';
+  readonly code: 'AUTH_SESSION_METADATA_INVALID' | 'AUTH_SESSION_STORAGE_UNAVAILABLE' | 'AUTH_SERVICE_UNAVAILABLE' | 'AUTH_APP_CHECK_UNAVAILABLE';
   /** Whether the server session bound to the issued credential was confirmed revoked. */
   cleanup: SessionCleanupOutcome = 'not-attempted';
 
   constructor(readonly reason: AuthSessionFailureReason) {
     super(reason === 'storage-write-failed'
       ? 'AUTH_SESSION_STORAGE_UNAVAILABLE'
-      : reason === 'firebase-app-unavailable' || reason === 'functions-init-failed'
-        ? 'AUTH_SERVICE_UNAVAILABLE'
-        : 'AUTH_SESSION_METADATA_INVALID');
+      : reason === 'app-check-token-unavailable'
+        ? 'AUTH_APP_CHECK_UNAVAILABLE'
+        : reason === 'firebase-app-unavailable' || reason === 'functions-init-failed'
+          ? 'AUTH_SERVICE_UNAVAILABLE'
+          : 'AUTH_SESSION_METADATA_INVALID');
     this.name = 'AuthSessionError';
     this.code = this.message as AuthSessionError['code'];
   }
@@ -824,6 +834,29 @@ export class AuthService {
     data: TRequest,
   ): Promise<TResponse> {
     const { sdk, functions } = await this.getFunctions();
+    if (name === 'signInWithPasswordSession' && !environment.useEmulators && this.app) {
+      try {
+        const appCheck = await import('firebase/app-check');
+        await appCheck.getToken(initializeConfiguredAppCheck(this.app));
+      } catch (error) {
+        const code = typeof error === 'object' && error !== null && 'code' in error
+          && typeof error.code === 'string' && APP_CHECK_ERROR_CODES.has(error.code)
+          ? error.code : 'unknown';
+        const httpStatus = isRecord(error) && isRecord(error['customData'])
+          && typeof error['customData']['httpStatus'] === 'number'
+          && Number.isInteger(error['customData']['httpStatus'])
+          && error['customData']['httpStatus'] >= 400 && error['customData']['httpStatus'] <= 599
+          ? error['customData']['httpStatus'] : undefined;
+        const attemptId = isRecord(data) && typeof data['attemptId'] === 'string' ? data['attemptId'] : undefined;
+        console.warn('[auth] app verification failed', {
+          operation: name,
+          code,
+          ...(httpStatus === undefined ? {} : { httpStatus }),
+          correlationId: attemptId ? await sessionCorrelationId(attemptId) : 'none',
+        });
+        throw new AuthSessionError('app-check-token-unavailable');
+      }
+    }
     try {
       return (await sdk.httpsCallable<TRequest, TResponse>(functions, name)(data)).data;
     } catch (error) {
@@ -907,6 +940,8 @@ export class AuthService {
         return 'Your browser blocked storage that sign-in needs. Allow site storage or leave private browsing, then try again.';
       case 'AUTH_SERVICE_UNAVAILABLE':
         return "Openstay's sign-in service is temporarily unavailable. Please try again shortly.";
+      case 'AUTH_APP_CHECK_UNAVAILABLE':
+        return 'App verification failed. Refresh the page and try again. If the problem persists, contact support.';
       default:
         return backendErrorMessage(error);
     }

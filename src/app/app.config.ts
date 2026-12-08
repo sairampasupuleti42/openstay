@@ -23,8 +23,7 @@ import {
 } from '@angular/fire/firestore';
 import { provideStorage, connectStorageEmulator, getStorage } from '@angular/fire/storage';
 import { initializeApp } from 'firebase/app';
-import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
-import { initializeBrowserAppCheck } from './app-check-config';
+import { initializeBrowserAppCheck, initializeConfiguredAppCheck } from './app-check-config';
 import { environment } from '../environments/environment';
 import { HttpBackend, provideHttpClient } from '@angular/common/http';
 import { provideTranslateLoader, provideTranslateService } from '@ngx-translate/core';
@@ -102,10 +101,7 @@ export const appConfig: ApplicationConfig = {
         environment.useEmulators,
         environment.appCheckSiteKey,
         () => {
-          initializeAppCheck(inject(FirebaseApp), {
-            provider: new ReCaptchaEnterpriseProvider(environment.appCheckSiteKey),
-            isTokenAutoRefreshEnabled: true,
-          });
+          initializeConfiguredAppCheck(inject(FirebaseApp));
         },
         () => { void testConnection(inject(Firestore)); },
       );

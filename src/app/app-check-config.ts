@@ -1,3 +1,14 @@
+import { FirebaseApp } from 'firebase/app';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
+import { environment } from '../environments/environment';
+
+export function initializeConfiguredAppCheck(app: FirebaseApp) {
+  return initializeAppCheck(app, {
+    provider: new ReCaptchaEnterpriseProvider(environment.appCheckSiteKey),
+    isTokenAutoRefreshEnabled: true,
+  });
+}
+
 export function assertAppCheckSiteKeyConfigured(
   useEmulators: boolean,
   siteKey: string,

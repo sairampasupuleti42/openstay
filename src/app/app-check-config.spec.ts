@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { deleteApp, initializeApp } from 'firebase/app';
+import { CustomProvider, getToken, initializeAppCheck } from 'firebase/app-check';
+import { getFunctions, httpsCallable } from 'firebase/functions';
 import { assertAppCheckSiteKeyConfigured, initializeBrowserAppCheck } from './app-check-config';
 
 const validKey = 'aB3_-'.repeat(8);
@@ -25,6 +28,31 @@ describe('initializeBrowserAppCheck', () => {
     initializeBrowserAppCheck(true, false, validKey,
       () => calls.push('app-check'), () => calls.push('firestore'));
     expect(calls).toEqual(['app-check', 'firestore']);
+  });
+
+  it('attaches a prefetched App Check token to the first callable request', async () => {
+    const app = initializeApp({ projectId: 'demo-openstay', apiKey: 'test-key', appId: 'test-app' }, 'app-check-test');
+    const appCheck = initializeAppCheck(app, {
+      provider: new CustomProvider({
+        getToken: async () => ({ token: 'test-app-check-token', expireTimeMillis: Date.now() + 60_000 }),
+      }),
+      isTokenAutoRefreshEnabled: false,
+    });
+    const functions = getFunctions(app, 'us-central1');
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ result: { ok: true } }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    }));
+    vi.stubGlobal('fetch', fetch);
+    try {
+      await getToken(appCheck);
+      await httpsCallable(functions, 'signInWithPasswordSession')({});
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(fetch.mock.calls[0][1].headers).toMatchObject({ 'X-Firebase-AppCheck': 'test-app-check-token' });
+    } finally {
+      vi.unstubAllGlobals();
+      await deleteApp(app);
+    }
   });
 
   it('does not start the connection check when validation or initialization fails', () => {

@@ -162,6 +162,14 @@ printing credentials or private keys.
 
 App Check enforcement in source and local wrapper tests is not evidence that
 the production key, provider, domains, or service enforcement are configured.
+Password sign-in waits for an App Check token before invoking its callable.
+If verification fails, the browser logs `[auth] app verification failed` with
+an allowlisted error code and, when available, the token exchange HTTP status.
+Do not collect the token or request headers. Check the App Check web app
+registration, reCAPTCHA Enterprise key and authorized origins if the exchange
+fails. A callable log with `app: MISSING` and HTTP 401 indicates rejection
+before the password handler; it does not by itself identify why token issuance
+failed.
 
 ## 5. Firestore Rules and indexes
 
