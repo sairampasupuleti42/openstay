@@ -7,6 +7,7 @@ import { PublicListingDetails } from '../../core/models/listing.model';
 import { AuthService } from '../../core/auth/auth.service';
 import { HostingRequestService } from '../../core/services/hosting-request.service';
 import { ListingService } from '../../core/services/listing.service';
+import { SeoService } from '../../core/services/seo.service';
 import {
   formatDisplayLabel,
   getAmenityIcon,
@@ -25,6 +26,7 @@ export class PublicListingDetailPageComponent implements OnInit {
   private readonly service = inject(ListingService);
   private readonly auth = inject(AuthService);
   private readonly requests = inject(HostingRequestService);
+  private readonly seo = inject(SeoService, { optional: true });
   private readonly destroyRef = inject(DestroyRef);
   private readonly loadTracker = createAsyncGenerationTracker();
   readonly listing = signal<PublicListingDetails | null>(null);
@@ -60,6 +62,7 @@ export class PublicListingDetailPageComponent implements OnInit {
       subscription.unsubscribe();
       this.stopWatchingAccepted?.();
       this.stopWatchingPending?.();
+      this.seo?.removeStructuredData();
     });
     void this.loadListing();
   }
@@ -114,8 +117,27 @@ export class PublicListingDetailPageComponent implements OnInit {
         ? await this.service.getPublicListingDetails(this.listingId, true)
         : await this.service.getPublicListingDetails(this.listingId);
       if (!this.loadTracker.isLatest(token)) return;
-      if (listing) this.listing.set(listing);
-      else {
+      if (listing) {
+        this.listing.set(listing);
+        this.seo?.updateSeo({
+          title: `${listing.title} — ${listing.city}, ${listing.country} — Openstay`,
+          description: listing.description
+            ? `${listing.description.slice(0, 150)}...`
+            : `Discover ${listing.title} in ${listing.city}, hosted by ${listing.host?.displayName || 'local host'}.`,
+          image: this.heroImageUrl(),
+          structuredData: {
+            '@context': 'https://schema.org',
+            '@type': 'LodgingBusiness',
+            name: listing.title,
+            description: listing.description,
+            address: {
+              '@type': 'PostalAddress',
+              addressLocality: listing.city,
+              addressCountry: listing.country,
+            },
+          },
+        });
+      } else {
         this.listing.set(null);
         this.isUnavailable.set(true);
       }

@@ -90,8 +90,16 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
   }
 
-  const config = makeFirebaseConfig(env);
   const output = resolve('src/environments/firebase-config.generated.ts');
-  mkdirSync(dirname(output), { recursive: true });
-  writeFileSync(output, `export default ${JSON.stringify(config, null, 2)};\n`, { mode: 0o600 });
+  try {
+    const config = makeFirebaseConfig(env);
+    mkdirSync(dirname(output), { recursive: true });
+    writeFileSync(output, `export default ${JSON.stringify(config, null, 2)};\n`, { mode: 0o600 });
+  } catch (error) {
+    if (existsSync(output)) {
+      console.warn('[config] Using existing firebase-config.generated.ts due to missing runtime env vars:', error.message);
+      process.exit(0);
+    }
+    throw error;
+  }
 }

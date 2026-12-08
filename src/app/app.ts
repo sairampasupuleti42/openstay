@@ -6,13 +6,14 @@ import { Firestore } from '@angular/fire/firestore';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule, MatIconRegistry } from '@angular/material/icon';
 import { MatToolbarModule } from '@angular/material/toolbar';
-import { NavigationCancel, NavigationEnd, NavigationError, NavigationStart, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { ActivatedRoute, NavigationCancel, NavigationEnd, NavigationError, NavigationStart, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { AuthService } from './core/auth/auth.service';
 import { BrowserNotificationService } from './core/services/browser-notification.service';
 import { NotificationService } from './core/services/notification.service';
 import { PwaInstallService } from './core/services/pwa-install.service';
 import { PwaStatusService } from './core/services/pwa-status.service';
+import { SeoService } from './core/services/seo.service';
 import { LanguageService } from './services/language.service';
 import { TranslatePipe } from '@ngx-translate/core';
 import { LanguageSwitcher } from './shared/components/language-switcher/language-switcher';
@@ -48,8 +49,10 @@ export class App {
   readonly pwa = inject(PwaStatusService);
   readonly pwaInstall = inject(PwaInstallService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private readonly injector = inject(Injector);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly seo = inject(SeoService, { optional: true });
   readonly languageService = inject(LanguageService);
   readonly session$ = this.auth.user$.pipe(map((user) => ({ user })));
   readonly isInstalled = this.pwaInstall.isInstalled;
@@ -70,6 +73,9 @@ export class App {
     inject(MatIconRegistry).setDefaultFontSetClass('material-symbols-outlined');
     inject(BrowserNotificationService);
     this.languageService.setInitialAppLanguage();
+    if (this.seo) {
+      this.seo.initRouteListener(this.router, this.route);
+    }
     this.router.events
       .pipe(takeUntilDestroyed())
       .subscribe((event) => {

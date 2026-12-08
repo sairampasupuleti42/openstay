@@ -17,6 +17,11 @@ export const routes: Routes = [
   {
     path: '',
     canActivate: [welcomeGuard],
+    data: {
+      title: 'Openstay — Local hosts. Meaningful stays.',
+      description:
+        'Discover local hosts and meaningful cultural exchange with Openstay. Connect with community hosts, find peaceful nature stays, and travel better together.',
+    },
     loadComponent: () =>
       import('./features/home/home-page.component').then(
         (module) => module.HomePageComponent,
@@ -24,6 +29,11 @@ export const routes: Routes = [
   },
   {
     path: 'explore',
+    data: {
+      title: 'Explore Community Stays & Destinations — Openstay',
+      description:
+        'Search and discover verified community stays, mountain retreats, coastal cottages, and local hosts worldwide.',
+    },
     loadComponent: () =>
       import('./features/discovery/discovery-page.component').then(
         (module) => module.DiscoveryPageComponent,
@@ -31,6 +41,11 @@ export const routes: Routes = [
   },
   {
     path: 'assistant',
+    data: {
+      title: 'Trip Assistant & Recommendations — Openstay',
+      description:
+        'Find personalized travel inspiration and community stay ideas with the Openstay assistant.',
+    },
     loadComponent: () =>
       import('./features/assistant/assistant-page.component').then(
         (module) => module.AssistantPageComponent,
@@ -46,6 +61,7 @@ export const routes: Routes = [
   {
     path: 'messages',
     canActivate: [authenticatedGuard],
+    data: { noindex: true },
     loadComponent: () =>
       import('./features/messages/conversation-list-page.component').then(
         (module) => module.ConversationListPageComponent,
@@ -54,6 +70,7 @@ export const routes: Routes = [
   {
     path: 'messages/:conversationId',
     canActivate: [authenticatedGuard],
+    data: { noindex: true },
     loadComponent: () =>
       import('./features/messages/conversation-detail-page.component').then(
         (module) => module.ConversationDetailPageComponent,
@@ -62,6 +79,7 @@ export const routes: Routes = [
   {
     path: 'notifications',
     canActivate: [authenticatedGuard],
+    data: { noindex: true },
     loadComponent: () =>
       import('./features/notifications/notification-list-page.component').then(
         (module) => module.NotificationListPageComponent,
@@ -70,6 +88,7 @@ export const routes: Routes = [
   {
     path: 'account/trust/report',
     canActivate: [authenticatedGuard],
+    data: { noindex: true },
     loadComponent: () =>
       import('./features/trust/trust-report-page.component').then(
         (module) => module.TrustReportPageComponent,
@@ -78,6 +97,7 @@ export const routes: Routes = [
   {
     path: 'account/support',
     canActivate: [authenticatedGuard],
+    data: { noindex: true },
     loadComponent: () =>
       import('./features/support/member-support-page.component').then(
         (module) => module.MemberSupportPageComponent,
@@ -86,6 +106,7 @@ export const routes: Routes = [
   {
     path: 'account/appeals',
     canActivate: [appealsAccessGuard],
+    data: { noindex: true },
     loadComponent: () =>
       import('./features/trust/member-appeals-page.component').then(
         (module) => module.MemberAppealsPageComponent,
@@ -94,6 +115,7 @@ export const routes: Routes = [
   {
     path: 'community',
     canActivate: [authenticatedGuard],
+    data: { noindex: true },
     loadComponent: () =>
       import('./features/trust/member-discovery-page.component').then(
         (module) => module.MemberDiscoveryPageComponent,
@@ -102,6 +124,7 @@ export const routes: Routes = [
   {
     path: 'community/posts/:postId',
     canActivate: [authenticatedGuard],
+    data: { noindex: true },
     loadComponent: () =>
       import('./features/community/community-post-detail-page.component').then(
         (module) => module.CommunityPostDetailPageComponent,
@@ -110,6 +133,7 @@ export const routes: Routes = [
   {
     path: 'community/posts',
     canActivate: [authenticatedGuard],
+    data: { noindex: true },
     loadComponent: () =>
       import('./features/community/community-posts-page.component').then(
         (module) => module.CommunityPostsPageComponent,
@@ -118,6 +142,7 @@ export const routes: Routes = [
   {
     path: 'community/feed',
     canActivate: [authenticatedGuard],
+    data: { noindex: true },
     loadComponent: () =>
       import('./features/community/community-feed-page.component').then(
         (module) => module.CommunityFeedPageComponent,
@@ -126,6 +151,7 @@ export const routes: Routes = [
   {
     path: 'community/:username',
     canActivate: [authenticatedGuard],
+    data: { noindex: true },
     loadComponent: () =>
       import('./features/trust/member-profile-page.component').then(
         (module) => module.MemberProfilePageComponent,
@@ -134,6 +160,7 @@ export const routes: Routes = [
   {
     path: 'staff/support/cases',
     canActivate: [authenticatedGuard, supportCaseStaffGuard],
+    data: { noindex: true },
     loadComponent: () =>
       import('./features/support/support-case-operations-page.component').then(
         (module) => module.SupportCaseOperationsPageComponent,
@@ -142,6 +169,7 @@ export const routes: Routes = [
   {
     path: 'staff/trust/access',
     canActivate: [authenticatedGuard, staffAdministrationGuard],
+    data: { noindex: true },
     loadComponent: () =>
       import('./features/trust/staff-roles-page.component').then(
         (module) => module.StaffRolesPageComponent,
@@ -150,6 +178,7 @@ export const routes: Routes = [
   {
     path: 'staff/trust/cases',
     canActivate: [authenticatedGuard, trustSafetyStaffGuard],
+    data: { noindex: true },
     loadComponent: () =>
       import('./features/trust/moderation-cases-page.component').then(
         (module) => module.ModerationCasesPageComponent,
@@ -158,6 +187,7 @@ export const routes: Routes = [
   {
     path: 'staff/trust/appeals',
     canActivate: [authenticatedGuard, appealsReviewerGuard],
+    data: { noindex: true },
     loadComponent: () =>
       import('./features/trust/appeal-review-page.component').then(
         (module) => module.AppealReviewPageComponent,
@@ -166,6 +196,7 @@ export const routes: Routes = [
   {
     path: 'account/privacy',
     canActivate: [authenticatedGuard],
+    data: { noindex: true },
     loadComponent: () =>
       import('./features/account/privacy-page.component').then(
         (module) => module.PrivacyPageComponent,
@@ -174,6 +205,7 @@ export const routes: Routes = [
   {
     path: 'account/lifecycle',
     canActivate: [accountLifecycleGuard],
+    data: { noindex: true },
     loadComponent: () =>
       import('./features/account/account-lifecycle-page.component').then(
         (module) => module.AccountLifecyclePageComponent,
@@ -182,6 +214,7 @@ export const routes: Routes = [
   {
     path: 'account/blocked-users',
     canActivate: [authenticatedGuard],
+    data: { noindex: true },
     loadComponent: () =>
       import('./features/trust/blocked-users-page.component').then(
         (module) => module.BlockedUsersPageComponent,
@@ -190,6 +223,7 @@ export const routes: Routes = [
   {
     path: 'requests',
     canActivate: [authenticatedGuard],
+    data: { noindex: true },
     children: [
       {
         path: 'new/:listingId',
@@ -197,12 +231,12 @@ export const routes: Routes = [
       },
       {
         path: 'mine',
-        data: { kind: 'mine' },
+        data: { kind: 'mine', noindex: true },
         loadComponent: () => import('./features/requests/request-list-page.component').then((m) => m.RequestListPageComponent),
       },
       {
         path: 'incoming',
-        data: { kind: 'incoming' },
+        data: { kind: 'incoming', noindex: true },
         loadComponent: () => import('./features/requests/request-list-page.component').then((m) => m.RequestListPageComponent),
       },
       {
@@ -211,14 +245,16 @@ export const routes: Routes = [
       },
     ],
   },
-  { path: 'auth', children: authenticationRoutes },
+  { path: 'auth', data: { noindex: true }, children: authenticationRoutes },
   {
     path: 'onboarding',
+    data: { noindex: true },
     children: onboardingRoutes,
   },
   {
     path: 'hosting',
     canActivate: [authenticatedGuard],
+    data: { noindex: true },
     loadChildren: () =>
       import('./features/hosting/hosting.routes').then(
         (module) => module.hostingRoutes,
@@ -227,6 +263,7 @@ export const routes: Routes = [
   {
     path: 'dashboard',
     canActivate: [authenticatedGuard, dashboardGuard],
+    data: { noindex: true },
     loadComponent: () =>
       import('./features/dashboard/dashboard-page.component').then(
         (module) => module.DashboardPageComponent,
@@ -234,6 +271,11 @@ export const routes: Routes = [
   },
   {
     path: 'privacy',
+    data: {
+      title: 'Privacy Policy — Openstay',
+      description:
+        'Learn how Openstay protects your personal information, data sovereignty, and security.',
+    },
     loadComponent: () =>
       import('./features/legal/privacy-policy-page.component').then(
         (module) => module.PrivacyPolicyPageComponent,
@@ -241,6 +283,11 @@ export const routes: Routes = [
   },
   {
     path: 'terms',
+    data: {
+      title: 'Terms of Service & Community Standards — Openstay',
+      description:
+        'Review the Openstay terms of service, host participation standards, and traveler expectations.',
+    },
     loadComponent: () =>
       import('./features/legal/terms-of-service-page.component').then(
         (module) => module.TermsOfServicePageComponent,
@@ -248,6 +295,11 @@ export const routes: Routes = [
   },
   {
     path: 'openstay-status',
+    data: {
+      title: 'System Status & Platform Metrics — Openstay',
+      description:
+        'Real-time operational status, service health checks, telemetry logs, and diagnostic metrics for the Openstay platform.',
+    },
     loadComponent: () =>
       import('./features/status/openstay-status-page.component').then(
         (module) => module.OpenstayStatusPageComponent,

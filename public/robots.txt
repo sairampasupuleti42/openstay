@@ -1,0 +1,18 @@
+User-agent: *
+Allow: /
+Allow: /explore
+Allow: /listings/
+Allow: /privacy
+Allow: /terms
+Allow: /openstay-status
+
+# Disallow private user accounts, administrative flows, and authenticated pages
+Disallow: /account/
+Disallow: /staff/
+Disallow: /messages/
+Disallow: /notifications/
+Disallow: /onboarding/
+Disallow: /requests/
+Disallow: /auth/
+
+Sitemap: https://openstay.org/sitemap.xml
