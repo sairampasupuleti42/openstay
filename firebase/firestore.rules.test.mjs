@@ -2245,6 +2245,7 @@ test('Firestore Rules reject missing, forged, expired, revoked, cross-user, and 
         roles: ['traveller'],
         accountStatus: 'active',
         verificationStatus: 'unverified',
+        sessionRevokedBefore: Timestamp.fromMillis(0),
         createdAt: Timestamp.fromMillis(nowMs - 5000),
         updatedAt: Timestamp.fromMillis(nowMs - 5000),
       }),
@@ -2295,6 +2296,26 @@ test('Firestore Rules reject missing, forged, expired, revoked, cross-user, and 
 
   const validDb = testEnv.authenticatedContext(uid, { email_verified: true, sid: validSid }).firestore();
   await assertSucceeds(getDoc(doc(validDb, `userPrivate/${uid}`)));
+
+  for (const cutoff of [Timestamp.fromMillis(1), new Timestamp(0, 1000), 'invalid', null]) {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await updateDoc(doc(context.firestore(), `users/${uid}`), { sessionRevokedBefore: cutoff });
+    });
+    await assertFails(getDoc(doc(validDb, `userPrivate/${uid}`)));
+  }
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await updateDoc(doc(context.firestore(), `users/${uid}`), { sessionRevokedBefore: deleteField() });
+  });
+  await assertFails(getDoc(doc(validDb, `userPrivate/${uid}`)));
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await deleteDoc(doc(context.firestore(), `users/${uid}`));
+  });
+  await assertSucceeds(getDoc(doc(validDb, `userPrivate/${uid}`)));
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), `users/${uid}`), {
+      uid, sessionRevokedBefore: Timestamp.fromMillis(0),
+    });
+  });
 
   // Server-only session collections are never client-readable or writable.
   await assertFails(getDoc(doc(validDb, `userSessions/${validSid}`)));

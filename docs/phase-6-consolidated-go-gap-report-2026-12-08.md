@@ -1,5 +1,126 @@
 # Consolidated Phase 6 and M1-M6 gap report — 2026-12-08
 
+## Follow-up: bounded cleanup and ingress investigation
+
+Phase 6 remains **NO-GO**. `purgeExpiredSessionRecords` now runs every five
+minutes instead of daily, with at most 200 deletions per collection per
+invocation. The retention cutoffs are unchanged: challenges must have expired
+at least one hour ago, attempt and consumed-token records must be at least
+24 hours old, and sessions must have expired at least seven days ago.
+Deletes include Firestore `lastUpdateTime` preconditions. If a selected
+document changes, its batch fails rather than deleting the changed document;
+the error is propagated, and a later scheduled run can retry. Earlier
+collection batches can already have committed. Missing update-time metadata
+also fails the cleanup rather than issuing an unconditional delete.
+
+The theoretical maximum is 57,600 deletions per collection per day if every
+run succeeds and is full. This is a throughput limit, **not** a bound on total
+stored documents or protection against a sustained higher creation rate.
+Challenge admission and backlog monitoring remain open; the change also
+increases scheduled invocation and potential deletion costs. No Firestore TTL
+policy has been deployed or assumed.
+
+The local Functions dependency is `firebase-functions` 7.4.0; its callable
+implementation forwards the Express request as `rawRequest`. The Functions
+Framework is not pinned in the Functions lockfile. Its published
+[server source](https://github.com/GoogleCloudPlatform/functions-framework-nodejs/blob/main/src/server.ts)
+enables Express `trust proxy` globally; the corresponding
+[open issue](https://github.com/GoogleCloudPlatform/functions-framework-nodejs/issues/807)
+documents how a client-controlled leftmost forwarding entry can affect
+`req.ip`. This confirms that `rawRequest.ip` is not a safe assumption, but
+does not identify the version or complete ingress topology of a deployed
+service. No deployment or production configuration was inspected. Cloud Run
+can have different direct, proxy or load-balancer paths. Selecting a
+proxy-appended address requires a verified, enforced ingress topology and a
+non-production spoofing test. Until then no header, socket peer, or `req.ip`
+is asserted to be the original source.
+
+The source-HMAC throttle and its secret, rotation, rolling-window, cooldown
+and shared-network tests are still **not implemented**. The previously
+approved requirement to avoid blocking valid credentials conflicts with an
+effective pre-verification cooldown. The precise decision remains whether
+valid sign-ins may be delayed or rejected during a shared-source cooldown,
+or whether provider-side protection is accepted without an application
+upstream throttle. General authorization for code changes does not choose
+between these outcomes. A trusted ingress and secret provisioning/rotation
+design are additional prerequisites.
+
+### Verification in this follow-up
+
+Each test ran separately with an explicit 30-second test timeout (60
+seconds for the two larger tests), `JAVA_TOOL_OPTIONS=-Xmx320m`, a clean
+environment, and the same loopback-only `demo-openstay` launcher and endpoint
+assertions described below. Each completed with the test runner's pass count,
+`TEST_COMPLETED`, and normal emulator shutdown. The complete test command
+after the endpoint assertion was `node --test --test-timeout=<30000|60000>
+--test-name-pattern="<selector>" <test-file>`; the selectors and files are:
+
+| Test file and selector | Result |
+| --- | --- |
+| `functions/test/sessions.test.mjs`: `session cleanup is bounded` | 1/1 passed; cap, retry, live records and replay-retention boundary. |
+| Same: `concurrent cleanup cannot delete` | 1/1 passed; changed challenge, replay and attempt records survive stale selection; partial commits and retry exercised. |
+| Same: `session checks and issuance reject inconsistent` | 1/1 passed. |
+| Same: `missing or malformed security state fails closed` | 1/1 passed. |
+| Same: `Firestore Rules and Cloud Functions enforce per-device` | 1/1 passed across both enforcement layers. |
+| Same: `concurrent suspension and revoke-all` | 1/1 passed. |
+| Same: `revoke-all cutoff survives partial batches` | 1/1 passed, including more than 500 sessions. |
+| Same: `Google session establishment binds provider nonce` | 1/1 passed, including replay checks after cleanup; provider verifier injected. |
+| Same: `concurrent Google challenge consumption` | 1/1 passed. |
+| Same: `expired Google challenges fail closed` | 1/1 passed. |
+| `firebase/firestore.rules.test.mjs`: `Firestore Rules reject missing` | 1/1 passed. |
+| Same: `account-wide cutoff denies` | 1/1 passed. |
+| Same: `listing writes enforce owner` | 17/17 passed, including the parent and 16 subtests. |
+
+Expected denial tests produced permission-denied logs, including Rules
+expression-budget warnings in some denied listing paths; valid listing
+creation passed in the selected test. The warnings and broader unrun Rules
+suite warrant further investigation rather than a blanket budget claim.
+Earlier multi-test runs terminated with SIGTERM/exit 143; their cause remains
+unknown and cgroup OOM counters did not report OOM kills. Separately invoked
+tests completed on this follow-up; this does not establish why earlier runs
+were interrupted. Cooldown, missing-secret, source normalization and
+shared-network limiter tests cannot run without an implementation.
+
+## Follow-up: canonical cutoff consistency
+
+The remainder of this report is the earlier evidence snapshot. In this
+follow-up, SEC-09 has a local implementation, but remains **partially
+verified** until the interrupted broader regression suites complete.
+`assertValidSession` now reads the profile alongside the session and
+canonical security state, including in transactions. If a profile exists,
+its timestamp cutoff must exactly equal the canonical cutoff; an absent
+profile remains permitted for first-time bootstrap. Session issuance and
+Google reauthentication transactions enforce the same invariant. Missing,
+malformed or inconsistent existing profile cutoffs fail closed and need
+administrative reconciliation; no real-account reconciliation or migration
+was performed. Both Firestore Rules copies apply the same check on
+`validSession()` paths.
+
+Verification used only local Auth and Firestore emulators for
+`demo-openstay`, on loopback ports 18670 and 18667, respectively. Before
+each test the project, both hosts and absence of application credentials were
+asserted. The launcher was `firebase emulators:exec --config
+/home/codespace/.copilot/session-state/9803e44c-3ea1-43f6-9924-32f75506aaae/files/sec09-emulator.json
+--project demo-openstay --only auth,firestore` with a clean environment and
+`JAVA_TOOL_OPTIONS=-Xmx320m`.
+
+| Command or selected test | Result |
+| --- | --- |
+| `NODE_OPTIONS=--max-old-space-size=640 npm --prefix functions run build -- --outDir /home/codespace/.copilot/session-state/9803e44c-3ea1-43f6-9924-32f75506aaae/files/sec09-build` | Passed; tracked generated JavaScript matched this isolated build. |
+| `node --test --test-timeout=30000 --test-name-pattern="session checks and issuance reject inconsistent" /workspaces/openstay/functions/test/sessions.test.mjs` | Passed 1/1, including transactional checks, sub-millisecond mismatch, sign-in denial and absent-profile bootstrap. |
+| `node --test --test-timeout=30000 --test-name-pattern="independent Google reauth events" /workspaces/openstay/functions/test/sessions.test.mjs` | Passed 1/1; inconsistent state is denied without consuming the challenge, and a valid retry succeeds. The Google verifier remains injected. |
+| `node --test --test-timeout=30000 --test-name-pattern="Firestore Rules reject missing" /workspaces/openstay/firebase/firestore.rules.test.mjs` | Passed 1/1, including sub-millisecond mismatch, missing or malformed profile cutoff, and absent-profile bootstrap. Expected permission-denied logs occurred for negative tests. |
+| Full `node --test --test-concurrency=1 --test-timeout=60000 /workspaces/openstay/functions/test/sessions.test.mjs` and subsequent Rules suite | Interrupted by emulator SIGTERM; one attempt printed three passing tests but no suite completion. The chained Rules suite did not run. |
+| Selected Rules tests for hosting requests, conversations and cutoff | One hosting-request test passed, then the Firestore emulator exited 143 before the selected run completed. |
+
+Other attempted emulator runs were also interrupted; a zero exit from the
+Firebase CLI without the test completion marker was not treated as success.
+The signal source was not established and cgroup OOM counters did not report
+an OOM kill. The emulators were stopped. SEC-03, SEC-08 and the other open
+findings below are not resolved by this follow-up. In particular, general
+approval for fixes does not select between conflicting shared-network
+cooldown behaviors or establish a trusted deployed ingress source.
+
 ## Decision
 
 **NO-GO for production and for a blanket M1-M6 sign-off.** This is a local,

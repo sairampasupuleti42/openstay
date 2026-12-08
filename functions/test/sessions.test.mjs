@@ -241,10 +241,19 @@ test('independent Google reauth events in the same second remain distinct and fi
     tokenId: 'google-reauth-second-token',
     bindingSecret: secondChallenge.bindingSecret,
   });
-  const secondResult = await reauthenticateGoogleSessionHandler({
+  const secondRequest = {
     ...second.request,
     data: { ...second.request.data, sessionId: issued.sessionId },
-  }, db, second.verify);
+  };
+  await db.doc(`users/${uid}`).set({
+    uid, accountStatus: 'active', sessionRevokedBefore: Timestamp.fromMillis(1),
+  });
+  await assert.rejects(
+    reauthenticateGoogleSessionHandler(secondRequest, db, second.verify),
+    (error) => error.code === 'failed-precondition',
+  );
+  await db.doc(`users/${uid}`).update({ sessionRevokedBefore: Timestamp.fromMillis(0) });
+  const secondResult = await reauthenticateGoogleSessionHandler(secondRequest, db, second.verify);
   assert.equal(secondResult.sessionId, issued.sessionId);
   assert.equal(secondResult.expiresAtMs, issued.expiresAtMs);
   assert.equal((await db.collection('consumedNativeAuth')
@@ -290,6 +299,7 @@ test('Google session establishment binds provider nonce and session mode to the 
   const first = await establishGoogleSessionHandler(googleAttempt.request, db, googleAttempt.verify);
   assert.equal(first.mode, 'browser-session');
 
+  await purgeSessionRecords(db);
   const idempotent = await establishGoogleSessionHandler(googleAttempt.request, db, googleAttempt.verify);
   assert.equal(idempotent.sessionId, first.sessionId);
   assert.equal(idempotent.expiresAtMs, first.expiresAtMs);
@@ -339,6 +349,7 @@ test('Firestore Rules and Cloud Functions enforce per-device expiry, revocation,
     roles: ['traveller'],
     accountStatus: 'active',
     verificationStatus: 'unverified',
+    sessionRevokedBefore: Timestamp.fromMillis(0),
     createdAt: Timestamp.now(),
     updatedAt: Timestamp.now(),
   });
@@ -535,6 +546,113 @@ test('missing or malformed security state fails closed and preserves the mirrore
   ), (error) => error.code === 'failed-precondition');
 });
 
+test('session checks and issuance reject inconsistent profile cutoffs while allowing bootstrap', async () => {
+  const email = 'security-mirror@example.invalid';
+  const password = 'synthetic-password-123';
+  const issued = await registerPasswordSessionHandler(
+    { data: { email, password, attemptId: 'security-mirror-initial-0001' } }, db,
+  );
+  const uid = (await adminAuth.getUserByEmail(email)).uid;
+  const request = { auth: { uid, token: { email_verified: true, sid: issued.sessionId } }, data: {} };
+  await assertValidSession(request, db);
+  const profile = db.doc(`users/${uid}`);
+  for (const cutoff of [Timestamp.fromMillis(1), new Timestamp(0, 1000), 'invalid', null]) {
+    await profile.set({ uid, accountStatus: 'active', sessionRevokedBefore: cutoff });
+    await assert.rejects(assertValidSession(request, db), (error) => error.code === 'failed-precondition');
+    await assert.rejects(
+      db.runTransaction((transaction) => assertValidSession(request, db, { transaction })),
+      (error) => error.code === 'failed-precondition',
+    );
+    await assert.rejects(signInPasswordSessionHandler(
+      { data: { email, password, attemptId: 'security-mirror-signin-0001' } }, db,
+    ), (error) => error.code === 'failed-precondition');
+  }
+  await profile.set({ uid, accountStatus: 'active' });
+  await assert.rejects(assertValidSession(request, db), (error) => error.code === 'failed-precondition');
+  await profile.update({ sessionRevokedBefore: Timestamp.fromMillis(0) });
+  await assertValidSession(request, db);
+  await db.runTransaction((transaction) => assertValidSession(request, db, { transaction }));
+  await profile.delete();
+  await assertValidSession(request, db);
+});
+
+test('session cleanup is bounded and preserves live challenges, replay records, and sessions', async () => {
+  const nowMs = Date.now();
+  const old = Timestamp.fromMillis(nowMs - 48 * 60 * 60 * 1000);
+  const current = Timestamp.fromMillis(nowMs);
+  const batch = db.batch();
+  for (let i = 0; i < 201; i++) {
+    batch.create(db.doc(`authChallenges/cleanup-bounded-${i}`), { expiresAt: old });
+  }
+  batch.create(db.doc('authChallenges/cleanup-live'), { expiresAt: Timestamp.fromMillis(nowMs + 60_000) });
+  batch.create(db.doc('consumedNativeAuth/cleanup-live'), { createdAt: current });
+  batch.create(db.doc('consumedNativeAuth/cleanup-old'), { createdAt: old });
+  batch.create(db.doc('consumedNativeAuth/cleanup-boundary-live'), {
+    createdAt: Timestamp.fromMillis(nowMs - 24 * 60 * 60 * 1000 + 1),
+  });
+  batch.create(db.doc('consumedNativeAuth/cleanup-boundary-expired'), {
+    createdAt: Timestamp.fromMillis(nowMs - 24 * 60 * 60 * 1000),
+  });
+  batch.create(db.doc('sessionAttempts/cleanup-live'), { createdAt: current });
+  batch.create(db.doc('sessionAttempts/cleanup-old'), { createdAt: old });
+  batch.create(db.doc('userSessions/cleanup-live'), { expiresAt: Timestamp.fromMillis(nowMs + 60_000) });
+  await batch.commit();
+
+  const result = await purgeSessionRecords(db, nowMs);
+  assert.equal(result.deleted, 203);
+  assert.equal((await db.collection('authChallenges').where('expiresAt', '<=', old).get()).size, 1);
+  for (const path of [
+    'authChallenges/cleanup-live', 'consumedNativeAuth/cleanup-live', 'consumedNativeAuth/cleanup-boundary-live',
+    'sessionAttempts/cleanup-live', 'userSessions/cleanup-live',
+  ]) {
+    assert.equal((await db.doc(path).get()).exists, true, path);
+  }
+  assert.equal((await db.doc('consumedNativeAuth/cleanup-old').get()).exists, false);
+  assert.equal((await db.doc('consumedNativeAuth/cleanup-boundary-expired').get()).exists, false);
+  assert.equal((await db.doc('sessionAttempts/cleanup-old').get()).exists, false);
+  await purgeSessionRecords(db, nowMs);
+  assert.equal((await db.collection('authChallenges').where('expiresAt', '<=', old).get()).size, 0);
+});
+
+test('concurrent cleanup cannot delete a record changed after selection and exposes partial failure', async () => {
+  const nowMs = Date.now();
+  for (const [path, field, oldMs, renewedMs] of [
+    ['authChallenges/cleanup-race', 'expiresAt', nowMs - 2 * 60 * 60 * 1000, nowMs + 60_000],
+    ['consumedNativeAuth/cleanup-race', 'createdAt', nowMs - 48 * 60 * 60 * 1000, nowMs],
+    ['sessionAttempts/cleanup-race', 'createdAt', nowMs - 48 * 60 * 60 * 1000, nowMs],
+  ]) {
+    const ref = db.doc(path);
+    await ref.set({ [field]: Timestamp.fromMillis(oldMs) });
+    const earlier = db.doc('authChallenges/cleanup-partial');
+    if (path !== 'authChallenges/cleanup-race') {
+      await earlier.set({ expiresAt: Timestamp.fromMillis(nowMs - 2 * 60 * 60 * 1000) });
+    }
+    const racingDb = {
+      collection: db.collection.bind(db),
+      batch() {
+        const batch = db.batch();
+        let selected = false;
+        return {
+          delete(target, precondition) {
+            selected ||= target.path === ref.path;
+            batch.delete(target, precondition);
+            return this;
+          },
+          async commit() {
+            if (selected) await ref.update({ [field]: Timestamp.fromMillis(renewedMs) });
+            return batch.commit();
+          },
+        };
+      },
+    };
+    await assert.rejects(purgeSessionRecords(racingDb, nowMs));
+    assert.equal((await ref.get()).data()[field].toMillis(), renewedMs);
+    if (path !== 'authChallenges/cleanup-race') assert.equal((await earlier.get()).exists, false);
+    await purgeSessionRecords(db, nowMs);
+    assert.equal((await ref.get()).exists, true);
+  }
+});
+
 test('adversarial audit: wrong-password attemptId replay, revoked-attempt replay, concurrent devices, suspension, and retention cleanup', async () => {
   const email = 'adversarial-session@example.invalid';
   const password = 'synthetic-password-123';
@@ -546,7 +664,9 @@ test('adversarial audit: wrong-password attemptId replay, revoked-attempt replay
   );
   const uid = (await adminAuth.getUserByEmail(email)).uid;
   await adminAuth.updateUser(uid, { emailVerified: true });
-  await db.doc(`users/${uid}`).set({ uid, accountStatus: 'active' });
+  await db.doc(`users/${uid}`).set({
+    uid, accountStatus: 'active', sessionRevokedBefore: Timestamp.fromMillis(0),
+  });
 
   // 1. Wrong password cannot replay attemptId to hijack registration.
   await assert.rejects(
@@ -661,7 +781,9 @@ test('revoke-all cutoff survives partial batches and a fresh authenticated retry
     { data: { email, password, attemptId: 'batch-register-attempt-01' } }, db,
   );
   const uid = (await adminAuth.getUserByEmail(email)).uid;
-  await db.doc(`users/${uid}`).set({ uid, accountStatus: 'active' });
+  await db.doc(`users/${uid}`).set({
+    uid, accountStatus: 'active', sessionRevokedBefore: Timestamp.fromMillis(0),
+  });
   const createdAt = Timestamp.fromMillis(Date.now() - 10_000);
   for (let start = 0; start < 501; start += 250) {
     const batch = db.batch();
@@ -721,7 +843,9 @@ test('concurrent suspension and revoke-all never clear suspension or regress the
       { data: { email, password: 'synthetic-password-123', attemptId: `suspension-race-${startWith}-01` } }, db,
     );
     const uid = (await adminAuth.getUserByEmail(email)).uid;
-    await db.doc(`users/${uid}`).set({ uid, accountStatus: 'active' });
+    await db.doc(`users/${uid}`).set({
+      uid, accountStatus: 'active', sessionRevokedBefore: Timestamp.fromMillis(0),
+    });
     const request = { auth: { uid, token: { sid: issued.sessionId } }, data: {} };
     const operations = startWith === 'suspension'
       ? [suspendAccount(db, uid, null), revokeAllUserSessionsHandler(request, db)]

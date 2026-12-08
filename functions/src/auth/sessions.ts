@@ -84,10 +84,13 @@ export async function assertValidSession(
   const sessionId = assertValidSessionId(request.auth?.token['sid']);
   const sessionRef = db.doc(`userSessions/${sessionId}`);
   const secRef = db.doc(`userSecurityState/${uid}`);
+  const userRef = db.doc(`users/${uid}`);
 
-  const [sessionSnap, secSnap] = options?.transaction
-    ? await Promise.all([options.transaction.get(sessionRef), options.transaction.get(secRef)])
-    : await Promise.all([sessionRef.get(), secRef.get()]);
+  const [sessionSnap, secSnap, userSnap] = options?.transaction
+    ? await Promise.all([
+      options.transaction.get(sessionRef), options.transaction.get(secRef), options.transaction.get(userRef),
+    ])
+    : await Promise.all([sessionRef.get(), secRef.get(), userRef.get()]);
 
   if (!sessionSnap.exists) {
     throw new HttpsError('unauthenticated', 'Your session could not be verified. Sign in again.');
@@ -131,6 +134,7 @@ export async function assertValidSession(
   if (sec['disabled'] === true) {
     throw new HttpsError('permission-denied', 'This account has been disabled.');
   }
+  assertProfileCutoffMatchesSecurity(userSnap, sec['revokedBefore']);
   if (createdAt.toMillis() < sec['revokedBefore'].toMillis()) {
     throw new HttpsError('unauthenticated', 'Your session has been revoked. Sign in again.');
   }
@@ -171,7 +175,7 @@ export const revokeAllUserSessions = onCall(callableOptions, (request) =>
 );
 
 export const purgeExpiredSessionRecords = onSchedule(
-  { region: FUNCTIONS_REGION, schedule: 'every 24 hours', timeoutSeconds: 540 },
+  { region: FUNCTIONS_REGION, schedule: 'every 5 minutes', timeoutSeconds: 540 },
   async () => {
     await purgeSessionRecords(getTargetFirestore());
   },
@@ -539,13 +543,15 @@ export async function reauthenticateGoogleSessionHandler(
   const challengeRef = db.doc(`authChallenges/${challengeId}`);
   const sessionRef = db.doc(`userSessions/${sessionId}`);
   const secRef = db.doc(`userSecurityState/${uid}`);
+  const userRef = db.doc(`users/${uid}`);
 
   const sessionRecord = await db.runTransaction(async (transaction) => {
-    const [nativeSnap, challengeSnap, sessionSnap, secSnap] = await Promise.all([
+    const [nativeSnap, challengeSnap, sessionSnap, secSnap, userSnap] = await Promise.all([
       transaction.get(nativeRef),
       transaction.get(challengeRef),
       transaction.get(sessionRef),
       transaction.get(secRef),
+      transaction.get(userRef),
     ]);
     if (nativeSnap.exists) {
       throw new HttpsError('already-exists', 'This reauthentication token has already been used.');
@@ -574,6 +580,7 @@ export async function reauthenticateGoogleSessionHandler(
     if (sec['disabled'] === true) {
       throw new HttpsError('permission-denied', 'This account has been disabled.');
     }
+    assertProfileCutoffMatchesSecurity(userSnap, sec['revokedBefore']);
     if (session['createdAt'].toMillis() < sec['revokedBefore'].toMillis()) {
       throw new HttpsError('unauthenticated', 'Your session has been revoked.');
     }
@@ -738,7 +745,10 @@ export async function purgeSessionRecords(
     if (!snapshot.empty) {
       const batch = db.batch();
       for (const docSnap of snapshot.docs) {
-        batch.delete(docSnap.ref);
+        if (!docSnap.updateTime) {
+          throw new Error('Cannot safely clean up a session record without its update time.');
+        }
+        batch.delete(docSnap.ref, { lastUpdateTime: docSnap.updateTime });
       }
       await batch.commit();
       deleted += snapshot.size;
@@ -853,12 +863,24 @@ function assertAccountEligibleInTransaction(
     if (sec['disabled'] === true) {
       throw new HttpsError('permission-denied', 'This account has been disabled.');
     }
+    assertProfileCutoffMatchesSecurity(userSnap, sec['revokedBefore']);
   }
   if (userSnap.exists) {
     const status = userSnap.data()?.['accountStatus'];
     if (status === 'suspended' || status === 'deleted') {
       throw new HttpsError('permission-denied', 'This account is unavailable.');
     }
+  }
+}
+
+function assertProfileCutoffMatchesSecurity(
+  userSnap: FirebaseFirestore.DocumentSnapshot,
+  cutoff: Timestamp,
+): void {
+  if (!userSnap.exists) return;
+  const profileCutoff = userSnap.data()?.['sessionRevokedBefore'];
+  if (!(profileCutoff instanceof Timestamp) || !profileCutoff.isEqual(cutoff)) {
+    throw new HttpsError('failed-precondition', 'Account security state requires administrative reconciliation.');
   }
 }
 

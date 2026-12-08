@@ -6,7 +6,11 @@
 historical NO-GO status is unchanged. The
 [consolidated verification and gap report](./phase-6-consolidated-go-gap-report-2026-12-08.md)
 records the current review, including the unresolved source-cooldown policy
-conflict and canonical security-state Rules correction. The entries below this
+conflict and the locally implemented cutoff consistency check across session
+validation, issuance, Google reauthentication, and Rules. Session-record
+cleanup uses bounded five-minute batches with conditional deletes, but
+challenge admission remains unbounded. Focused tests passed, but broader
+regressions were interrupted and remain unverified. The entries below this
 status section record earlier investigation snapshots; where they conflict
 with the consolidated report, that report describes the current worktree.
 

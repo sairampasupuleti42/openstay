@@ -31,11 +31,15 @@ service cloud.firestore {
         ? get(/databases/$(database)/documents/userSessions/$(sid))
         : null;
       let session = sessionDoc != null ? sessionDoc.data : null;
+      let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      let user = request.auth != null && exists(userPath) ? get(userPath).data : null;
       return session != null
         && sec != null
         && sec.uid == request.auth.uid
         && sec.disabled == false
         && sec.revokedBefore is timestamp
+        && (user == null || (user.sessionRevokedBefore is timestamp
+          && user.sessionRevokedBefore == sec.revokedBefore))
         && session.uid == request.auth.uid
         && session.mode in ['browser-session', 'remembered']
         && session.revokedAt == null
