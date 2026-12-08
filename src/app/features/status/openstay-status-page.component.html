@@ -1,0 +1,144 @@
+<div class="status-page">
+  <div class="status-container">
+    <div class="status-header">
+      <div class="status-title-group">
+        <span class="status-badge" [class.offline]="!isOnline()">
+          <span class="status-dot"></span>
+          {{ isOnline() ? 'All Systems Operational' : 'Network Offline' }}
+        </span>
+        <h1>Openstay System Status & Diagnostics</h1>
+        <p>Unauthenticated real-time telemetry, failure metrics, and debugging dashboard for Openstay platform operations.</p>
+      </div>
+      <div class="status-actions">
+        <button mat-flat-button class="action-btn" type="button" (click)="refreshMetrics()">
+          <mat-icon aria-hidden="true">refresh</mat-icon>
+          <span>Refresh Metrics</span>
+        </button>
+        <button mat-stroked-button class="action-btn" type="button" (click)="runDiagnostics()">
+          <mat-icon aria-hidden="true">fact_check</mat-icon>
+          <span>Run Health Checks</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Quick Metrics Grid -->
+    <div class="metrics-grid">
+      <div class="metric-card">
+        <div class="metric-label">Connection Status</div>
+        <div class="metric-value" [class.text-danger]="!isOnline()">
+          {{ isOnline() ? 'Online' : 'Offline' }}
+        </div>
+        <div class="metric-sub">Event listener active</div>
+      </div>
+
+      <div class="metric-card">
+        <div class="metric-label">Viewport / Screen</div>
+        <div class="metric-value">{{ viewport() }}</div>
+        <div class="metric-sub">Client resolution</div>
+      </div>
+
+      <div class="metric-card">
+        <div class="metric-label">LocalStorage Keys</div>
+        <div class="metric-value">{{ storageStatus().localCount }}</div>
+        <div class="metric-sub">Cached application records</div>
+      </div>
+
+      <div class="metric-card">
+        <div class="metric-label">SessionStorage Keys</div>
+        <div class="metric-value">{{ storageStatus().sessionCount }}</div>
+        <div class="metric-sub">Active session metadata</div>
+      </div>
+    </div>
+
+    @if (diagnosticsRun()) {
+      <section class="status-section">
+        <h2>Health Check & Diagnostic Report</h2>
+        <div class="diagnostic-list">
+          @for (check of diagnosticResults(); track check.name) {
+            <div class="diagnostic-item" [class.pass]="check.status === 'pass'" [class.fail]="check.status === 'fail'" [class.warn]="check.status === 'warn'">
+              <div class="diagnostic-info">
+                <span class="material-symbols-outlined diagnostic-icon" aria-hidden="true">
+                  {{ check.status === 'pass' ? 'check_circle' : check.status === 'fail' ? 'error' : 'warning' }}
+                </span>
+                <div>
+                  <strong>{{ check.name }}</strong>
+                  <p>{{ check.detail }}</p>
+                </div>
+              </div>
+              <span class="diagnostic-badge {{ check.status }}">{{ check.status | uppercase }}</span>
+            </div>
+          }
+        </div>
+      </section>
+    }
+
+    <!-- Failure / Error & Analytics Telemetry Section -->
+    <section class="status-section">
+      <div class="section-header-row">
+        <div>
+          <h2>Telemetry & Event Stream (window.dataLayer)</h2>
+          <p>Captured analytics events, signup/signin attempts, PWA install outcomes, and error dispatches.</p>
+        </div>
+        @if (dataLayerEvents().length > 0) {
+          <button mat-button color="warn" type="button" (click)="clearDataLayer()">Clear Stream</button>
+        }
+      </div>
+
+      @if (dataLayerEvents().length === 0) {
+        <div class="empty-telemetry">
+          <mat-icon aria-hidden="true">analytics</mat-icon>
+          <p>No telemetry events recorded in window.dataLayer yet. Interact with the app or trigger sign-in/install actions to populate this stream.</p>
+        </div>
+      } @else {
+        <div class="telemetry-table-wrapper">
+          <table class="telemetry-table">
+            <thead>
+              <tr>
+                <th>Timestamp</th>
+                <th>Category</th>
+                <th>Event Name</th>
+                <th>Payload (Sanitized)</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (entry of dataLayerEvents(); track $index) {
+                <tr>
+                  <td class="col-time">{{ entry.timestamp }}</td>
+                  <td class="col-type"><span class="badge-type">{{ entry.type }}</span></td>
+                  <td class="col-name"><strong>{{ entry.name }}</strong></td>
+                  <td class="col-payload"><code>{{ entry.payload | json }}</code></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+
+    <!-- Runtime Environment & User Agent -->
+    <section class="status-section">
+      <h2>Runtime & Environment Diagnostics</h2>
+      <div class="env-card">
+        <div class="env-row">
+          <span class="env-key">User Agent</span>
+          <span class="env-val">{{ userAgent() }}</span>
+        </div>
+        <div class="env-row">
+          <span class="env-key">Protocol / Host</span>
+          <span class="env-val">{{ windowLocationHost }}</span>
+        </div>
+        <div class="env-row">
+          <span class="env-key">Cookies Enabled</span>
+          <span class="env-val">{{ navigatorCookieEnabled ? 'Yes' : 'No' }}</span>
+        </div>
+      </div>
+    </section>
+
+    <div class="status-footer-nav">
+      <a mat-flat-button routerLink="/" class="return-home-btn">
+        <mat-icon aria-hidden="true">arrow_back</mat-icon>
+        <span>Return to Openstay Home</span>
+      </a>
+    </div>
+  </div>
+</div>

@@ -246,5 +246,12 @@ export const routes: Routes = [
         (module) => module.TermsOfServicePageComponent,
       ),
   },
+  {
+    path: 'openstay-status',
+    loadComponent: () =>
+      import('./features/status/openstay-status-page.component').then(
+        (module) => module.OpenstayStatusPageComponent,
+      ),
+  },
   { path: '**', redirectTo: '' },
 ];
