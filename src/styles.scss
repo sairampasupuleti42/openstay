@@ -6,7 +6,7 @@ html {
   @include mat.theme(
     (
       color: (
-        primary: mat.$green-palette,
+        primary: mat.$chartreuse-palette,
         tertiary: mat.$green-palette,
       ),
       typography: (
@@ -20,28 +20,33 @@ html {
 
   &.dark {
     color-scheme: dark;
-    --openstay-forest: #338060;
-    --openstay-forest-dark: #245c45;
-    --openstay-leaf: #4fa078;
-    --openstay-lime: #c9e87d;
-    --openstay-coral: #ff8568;
-    --openstay-coral-hover: #ff7757;
-    --openstay-sage: #1e3328;
-    --openstay-cream: #14221a;
-    --openstay-warm-white: #0f1712;
-    --openstay-charcoal: #f0f4f1;
-    --openstay-muted: #9aa8a0;
+    --openstay-logo-green: #a5d618;
+    --openstay-logo-green-hover: #91c10b;
+    --openstay-logo-olive: #94b33b;
+    --openstay-logo-ink: #172103;
+    --openstay-forest: #4d6f12;
+    --openstay-forest-dark: #3d580d;
+    --openstay-leaf: #86ad2c;
+    --openstay-lime: #c4e672;
+    --openstay-accent: #a5d618;
+    --openstay-accent-hover: #91c10b;
+    --openstay-ink-on-accent: #172103;
+    --openstay-sage: #25330c;
+    --openstay-cream: #151d08;
+    --openstay-warm-white: #0e1405;
+    --openstay-charcoal: #eff4e4;
+    --openstay-muted: #a9b88c;
     --openstay-member-error: #ff999e;
-    --openstay-text-accent: #75cba0;
-    --openstay-link-visited: #a6caa7;
-    --openstay-link-hover: #b4e8cc;
-    --openstay-link-active: #f0f4f1;
-    --openstay-disabled-background: #263a2e;
-    --openstay-disabled-text: #a9beb0;
-    --openstay-surface: #17241d;
-    --openstay-border: rgba(240, 244, 241, 0.14);
-    --openstay-card-shadow: 0 16px 48px rgba(0, 0, 0, 0.4);
-    --openstay-soft-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+    --openstay-text-accent: #b7d97a;
+    --openstay-link-visited: #b7d97a;
+    --openstay-link-hover: #d4ec9f;
+    --openstay-link-active: #eff4e4;
+    --openstay-disabled-background: #273411;
+    --openstay-disabled-text: #a9b88c;
+    --openstay-surface: #18210a;
+    --openstay-border: rgba(239, 244, 228, 0.14);
+    --openstay-card-shadow: 0 16px 48px rgba(0, 0, 0, 0.44);
+    --openstay-soft-shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
   }
 }
 
@@ -103,15 +108,16 @@ a {
   -webkit-tap-highlight-color: transparent;
 }
 :focus-visible {
-  outline: 3px solid var(--openstay-forest);
+  outline: 3px solid var(--openstay-text-accent);
   outline-offset: 3px;
 }
 ::selection {
   background: var(--openstay-lime);
-  color: var(--openstay-charcoal);
+  color: var(--openstay-ink-on-accent);
 }
 html.dark ::selection {
-  color: var(--openstay-warm-white);
+  background: var(--openstay-accent);
+  color: var(--openstay-ink-on-accent);
 }
 
 @media (prefers-reduced-motion: reduce) {

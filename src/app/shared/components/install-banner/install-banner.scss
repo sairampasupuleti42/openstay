@@ -1,0 +1,118 @@
+.install-banner {
+  background: linear-gradient(90deg, var(--openstay-cream), var(--openstay-sage));
+  color: var(--openstay-charcoal);
+  border-bottom: 1px solid var(--openstay-border);
+  animation: install-banner-enter 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.install-banner__inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px clamp(20px, 5vw, 72px);
+}
+
+.install-banner__content {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.install-banner__app-icon {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid var(--openstay-border);
+  background: var(--openstay-surface);
+  object-fit: cover;
+}
+
+.install-banner__copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+}
+
+.install-banner__title {
+  color: var(--openstay-charcoal);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.install-banner__detail {
+  color: var(--openstay-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.install-banner__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.install-banner__cta {
+  height: 40px;
+  padding-inline: 18px;
+  border-radius: var(--openstay-radius-pill);
+  background: var(--openstay-forest);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-shadow: 0 4px 14px rgba(35, 48, 4, 0.16);
+}
+
+.install-banner__cta-icon {
+  font-size: 18px;
+  line-height: 1;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.install-banner__dismiss {
+  height: 40px;
+  padding-inline: 12px;
+  border-radius: var(--openstay-radius-pill);
+  color: var(--openstay-muted);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.install-banner__dismiss:hover {
+  color: var(--openstay-charcoal);
+}
+
+@keyframes install-banner-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 1024px) {
+  .install-banner {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .install-banner {
+    animation: none;
+  }
+}

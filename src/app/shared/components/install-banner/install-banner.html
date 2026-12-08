@@ -1,0 +1,50 @@
+@if (pwaInstall.showDesktopBanner()) {
+  <section
+    class="install-banner"
+    role="region"
+    aria-label="Install Openstay desktop app"
+  >
+    <div class="install-banner__inner">
+      <div class="install-banner__content">
+        <img
+          class="install-banner__app-icon"
+          src="/icons/icon-72x72.png"
+          alt=""
+          width="36"
+          height="36"
+        />
+        <div class="install-banner__copy">
+          <strong class="install-banner__title">Install Openstay for desktop</strong>
+          <span class="install-banner__detail">
+            Launch Openstay from your desktop or dock with offline access to saved stays.
+          </span>
+        </div>
+      </div>
+
+      <div class="install-banner__actions">
+        <button
+          mat-flat-button
+          type="button"
+          class="install-banner__cta"
+          [disabled]="pwaInstall.isPrompting()"
+          [attr.aria-label]="'NAV.INSTALL_APP_ARIA' | translate"
+          (click)="installApp()"
+        >
+          <span class="material-symbols-outlined install-banner__cta-icon" aria-hidden="true">
+            install_desktop
+          </span>
+          <span>{{ pwaInstall.isPrompting() ? 'Opening…' : ('NAV.INSTALL_APP' | translate) }}</span>
+        </button>
+        <button
+          mat-button
+          type="button"
+          class="install-banner__dismiss"
+          aria-label="Dismiss desktop install banner"
+          (click)="dismiss()"
+        >
+          Not now
+        </button>
+      </div>
+    </div>
+  </section>
+}

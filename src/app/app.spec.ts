@@ -85,6 +85,7 @@ describe('App', () => {
   let logOut: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
+    sessionStorage.clear();
     user$ = new ReplaySubject<User | null>(1);
     logOut = vi.fn().mockImplementation(async () => user$.next(null));
     await TestBed.configureTestingModule({
@@ -308,5 +309,61 @@ describe('App', () => {
     const reconnectedIndicator = fixture.nativeElement.querySelector('app-offline-indicator .status-banner--reconnected') as HTMLElement | null;
     expect(reconnectedIndicator).toBeTruthy();
     expect(reconnectedIndicator?.textContent).toContain('Back online');
+  });
+
+  it('renders the dedicated InstallBanner on desktop when eligible for PWA install', async () => {
+    const originalDescriptor = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      configurable: true,
+      value: vi.fn((query: string) => ({
+        matches: query.includes('min-width'),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+
+    try {
+      const fixture = TestBed.createComponent(App);
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('app-install-banner')).toBeTruthy();
+      expect(fixture.nativeElement.querySelector('app-install-banner .install-banner')).toBeNull();
+
+      const prompt = vi.fn().mockResolvedValue(undefined);
+      window.dispatchEvent(
+        Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+          prompt,
+          userChoice: Promise.resolve({ outcome: 'accepted' as const, platform: 'web' }),
+        }),
+      );
+      fixture.detectChanges();
+
+      const banner = fixture.nativeElement.querySelector(
+        'app-install-banner .install-banner',
+      ) as HTMLElement | null;
+      expect(banner).toBeTruthy();
+      expect(banner?.textContent).toContain('Install Openstay for desktop');
+
+      (banner?.querySelector('.install-banner__cta') as HTMLButtonElement).click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(prompt).toHaveBeenCalledOnce();
+      expect(fixture.nativeElement.querySelector('.install-message')?.textContent)
+        .toContain('being installed');
+      expect(fixture.nativeElement.querySelector('app-install-banner .install-banner')).toBeNull();
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(window, 'matchMedia', originalDescriptor);
+      } else {
+        delete (window as { matchMedia?: unknown }).matchMedia;
+      }
+    }
   });
 });

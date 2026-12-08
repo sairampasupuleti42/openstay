@@ -21,7 +21,7 @@
 }
 
 .eyebrow {
-  color: var(--openstay-forest);
+  color: var(--openstay-text-accent);
   font-size: 12px;
   font-weight: 800;
   letter-spacing: .14em;
@@ -67,7 +67,7 @@ mat-form-field {
 }
 
 .error {
-  color: #a4262c;
+  color: var(--openstay-member-error);
 }
 
 .requests-panel {

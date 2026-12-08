@@ -1,7 +1,7 @@
 :host { display: block; min-height: 80vh; background: var(--openstay-cream); }
 .page { width: min(100%, 980px); margin: auto; padding: clamp(26px, 5vw, 54px) 16px 76px; }
 .panel, .entry, .state { padding: clamp(20px, 4vw, 30px); border: 1px solid var(--openstay-border); border-radius: var(--openstay-card-radius); background: var(--openstay-warm-white); box-shadow: var(--openstay-soft-shadow); }
-.eyebrow { color: var(--openstay-forest); font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+.eyebrow { color: var(--openstay-text-accent); font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
 h1 { margin: 10px 0; font-size: clamp(32px, 6vw, 48px); line-height: 1.05; }
 .intro, .muted { color: var(--openstay-muted); line-height: 1.65; }
 .list { display: grid; gap: 10px; margin: 18px 0; }
@@ -10,5 +10,5 @@ h1 { margin: 10px 0; font-size: clamp(32px, 6vw, 48px); line-height: 1.05; }
 form { display: grid; gap: 12px; margin-top: 20px; }
 mat-form-field { width: 100%; }
 .primary { background: var(--openstay-forest); color: #fff; }
-.error { color: #a4262c; }
+.error { color: var(--openstay-member-error); }
 .role-form-panel { margin-top: 16px; }

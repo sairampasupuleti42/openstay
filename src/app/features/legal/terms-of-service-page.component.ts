@@ -72,7 +72,7 @@ import { MatIconModule } from '@angular/material/icon';
       max-width: 820px;
       margin: 0 auto;
       padding: 32px 24px 64px;
-      color: var(--openstay-charcoal, #2d3731);
+      color: var(--openstay-charcoal, #1d2807);
     }
     .breadcrumb-nav {
       display: flex;
@@ -80,10 +80,10 @@ import { MatIconModule } from '@angular/material/icon';
       gap: 8px;
       margin-bottom: 24px;
       font-size: 14px;
-      color: var(--openstay-muted, #68776f);
+      color: var(--openstay-muted, #4b5a2f);
     }
     .breadcrumb-nav a {
-      color: var(--openstay-forest, #245c45);
+      color: var(--openstay-text-accent, #3d580d);
       text-decoration: none;
       font-weight: 500;
     }
@@ -91,23 +91,23 @@ import { MatIconModule } from '@angular/material/icon';
       text-decoration: underline;
     }
     .breadcrumb-separator {
-      color: var(--openstay-border, #e4ddd0);
+      color: var(--openstay-border, rgba(35, 48, 4, 0.14));
     }
     .legal-header {
       margin-bottom: 32px;
       padding-bottom: 20px;
-      border-bottom: 1px solid var(--openstay-border, #e4ddd0);
+      border-bottom: 1px solid var(--openstay-border, rgba(35, 48, 4, 0.14));
     }
     .legal-title {
       margin: 0 0 8px;
       font-size: 32px;
       font-weight: 800;
-      color: var(--openstay-forest-dark, #173d2d);
+      color: var(--openstay-text-accent, #3d580d);
     }
     .legal-subtitle {
       margin: 0;
       font-size: 15px;
-      color: var(--openstay-muted, #68776f);
+      color: var(--openstay-muted, #4b5a2f);
     }
     .legal-content {
       line-height: 1.7;
@@ -120,11 +120,11 @@ import { MatIconModule } from '@angular/material/icon';
       margin: 0 0 12px;
       font-size: 20px;
       font-weight: 700;
-      color: var(--openstay-forest-dark, #173d2d);
+      color: var(--openstay-text-accent, #3d580d);
     }
     .legal-section p {
       margin: 0 0 12px;
-      color: var(--openstay-charcoal, #2d3731);
+      color: var(--openstay-charcoal, #1d2807);
     }
     .legal-section ul {
       margin: 8px 0 12px;
@@ -136,7 +136,7 @@ import { MatIconModule } from '@angular/material/icon';
     .legal-footer {
       margin-top: 40px;
       padding-top: 24px;
-      border-top: 1px solid var(--openstay-border, #e4ddd0);
+      border-top: 1px solid var(--openstay-border, rgba(35, 48, 4, 0.14));
     }
   `]
 })

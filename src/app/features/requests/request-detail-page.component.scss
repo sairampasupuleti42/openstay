@@ -9,5 +9,5 @@ label { display: block; margin: 16px 0 6px; font-weight: 700; }
 select, textarea { display: block; width: 100%; min-height: 48px; padding: 12px; border: 1px solid var(--openstay-muted); border-radius: var(--openstay-radius-control); background: var(--openstay-surface); color: var(--openstay-charcoal); }
 textarea { min-height: 100px; resize: vertical; }
 .message { white-space: pre-wrap; overflow-wrap: anywhere; }
-.badge-inline { display: inline-block; padding: 3px 10px; border-radius: 999px; background: var(--openstay-sage); color: var(--openstay-forest); font-size: 13px; font-weight: 700; vertical-align: middle; }
-.error { color: #a4262c; }
+.badge-inline { display: inline-block; padding: 3px 10px; border-radius: 999px; background: var(--openstay-sage); color: var(--openstay-text-accent); font-size: 13px; font-weight: 700; vertical-align: middle; }
+.error { color: var(--openstay-member-error); }

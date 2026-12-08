@@ -165,8 +165,8 @@
   ></button>
 }
 
-@if (installMessage) {
-  <p class="install-message" role="status" aria-live="polite">{{ installMessage }}</p>
+@if (pwaInstall.installMessage(); as installStatusMessage) {
+  <p class="install-message" role="status" aria-live="polite">{{ installStatusMessage }}</p>
 }
 
 @if (signOutError()) {
@@ -200,6 +200,8 @@
     </button>
   </div>
 }
+
+<app-install-banner />
 
 <main id="main-content" class="app-main" tabindex="-1">
   <router-outlet />

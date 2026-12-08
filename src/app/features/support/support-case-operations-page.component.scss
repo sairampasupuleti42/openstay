@@ -1,6 +1,6 @@
 :host { display: block; min-height: 80vh; background: var(--openstay-cream); }
 .page { width: min(100%, 1180px); margin: auto; padding: clamp(26px, 5vw, 54px) 16px 76px; }
-.eyebrow { color: var(--openstay-forest); font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+.eyebrow { color: var(--openstay-text-accent); font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
 h1 { margin: 10px 0 12px; font-size: clamp(32px, 6vw, 48px); line-height: 1.05; }
 h2 { font-size: 21px; }
 h3 { margin: 18px 0 10px; font-size: 17px; }
@@ -10,12 +10,12 @@ h3 { margin: 18px 0 10px; font-size: 17px; }
 .metrics { margin: 18px 0; }
 .metric-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .metric { display: grid; gap: 4px; padding: 16px; box-shadow: none; }
-.metric strong { font-size: 25px; color: var(--openstay-forest); }
+.metric strong { font-size: 25px; color: var(--openstay-text-accent); }
 .metric span, .muted { color: var(--openstay-muted); font-size: 13px; }
 .distribution { display: flex; flex-wrap: wrap; gap: 8px 22px; padding-left: 20px; }
 .list, .notes { display: grid; gap: 10px; max-height: 70vh; overflow-y: auto; }
 .case-row { width: 100%; text-align: left; cursor: pointer; box-shadow: none; }
-.case-row[aria-pressed="true"] { border-color: var(--openstay-forest); background: var(--openstay-cream); }
+.case-row[aria-pressed="true"] { border-color: var(--openstay-text-accent); background: var(--openstay-cream); }
 .case-row strong, .case-row span { display: block; overflow-wrap: anywhere; }
 .case-row span { margin-top: 4px; color: var(--openstay-muted); font-size: 13px; }
 .case-message, .note { margin: 12px 0; padding: 16px; border-radius: 16px; background: var(--openstay-cream); }
@@ -25,7 +25,7 @@ button, a[mat-button] { min-height: 44px; border-radius: 999px; }
 form { display: grid; gap: 12px; margin-top: 18px; }
 mat-form-field { width: 100%; }
 .primary { background: var(--openstay-forest); color: #fff; }
-.error { color: #a4262c; }
+.error { color: var(--openstay-member-error); }
 @media (max-width: 760px) {
   .layout { grid-template-columns: 1fr; }
   .list, .notes { max-height: 42vh; }

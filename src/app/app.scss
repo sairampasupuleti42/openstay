@@ -20,7 +20,6 @@
   color: var(--openstay-charcoal);
   border-bottom: 1px solid var(--openstay-border);
   backdrop-filter: blur(16px);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.7);
 }
 .brand {
   display: inline-flex;
@@ -57,7 +56,7 @@
 }
 .main-nav a.active {
   background: var(--openstay-sage);
-  color: var(--openstay-forest-dark);
+  color: var(--openstay-text-accent);
 }
 .nav-unread-badge {
   display: inline-flex;
@@ -81,7 +80,7 @@
   margin-left: 4px;
   background: var(--openstay-forest);
   color: #fff;
-  box-shadow: 0 8px 20px rgba(36, 92, 69, 0.16);
+  box-shadow: 0 8px 20px rgba(35, 48, 4, 0.16);
 }
 .join-label-short {
   display: none;
@@ -92,8 +91,8 @@
   height: 42px;
   gap: 6px;
   margin-left: 4px;
-  border-color: var(--openstay-forest);
-  color: var(--openstay-forest-dark);
+  border-color: var(--openstay-text-accent);
+  color: var(--openstay-text-accent);
   font-weight: 700;
 }
 .install-icon {
@@ -104,14 +103,14 @@
   margin: 0;
   padding: 10px clamp(20px, 5vw, 72px);
   background: var(--openstay-cream);
-  color: var(--openstay-forest-dark);
+  color: var(--openstay-text-accent);
   font-size: 14px;
   text-align: center;
 }
 .auth-error {
   margin: 0;
   padding: 10px clamp(20px, 5vw, 72px);
-  color: #a4262c;
+  color: var(--openstay-member-error);
   text-align: center;
 }
 .status-banner {
@@ -126,7 +125,7 @@
 }
 .status-banner--update {
   background: var(--openstay-cream);
-  color: var(--openstay-forest-dark);
+  color: var(--openstay-text-accent);
 }
 .status-banner__content {
   display: flex;
@@ -175,7 +174,7 @@
     padding: max(18px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom));
     border-right: 1px solid var(--openstay-border);
     background: var(--openstay-warm-white);
-    box-shadow: 8px 0 32px rgba(28, 42, 35, 0.14);
+    box-shadow: 8px 0 32px rgba(35, 48, 4, 0.14);
     transform: translateX(-105%);
     visibility: hidden;
     transition:
@@ -196,7 +195,7 @@
     border-bottom: 1px solid var(--openstay-border);
   }
   .mobile-nav-brand {
-    color: var(--openstay-forest);
+    color: var(--openstay-text-accent);
     font-size: 20px;
     font-weight: 800;
     text-decoration: none;
@@ -210,7 +209,7 @@
     width: 100%;
     height: 100%;
     border: 0;
-    background: rgba(17, 29, 22, 0.42);
+    background: rgba(14, 20, 5, 0.48);
   }
   .main-nav a,
   .main-nav .signout-link,
@@ -247,7 +246,7 @@
     padding: 5px 8px calc(5px + env(safe-area-inset-bottom));
     border-top: 1px solid var(--openstay-border);
     background: var(--openstay-warm-white);
-    box-shadow: 0 -4px 20px rgba(28, 42, 35, 0.06);
+    box-shadow: 0 -4px 20px rgba(35, 48, 4, 0.06);
   }
   .bottom-nav a {
     display: flex;
@@ -264,7 +263,7 @@
     font-weight: 700;
     text-decoration: none;
   }
-  .bottom-nav a.active { background: var(--openstay-sage); color: var(--openstay-forest-dark); }
+  .bottom-nav a.active { background: var(--openstay-sage); color: var(--openstay-text-accent); }
   .bottom-nav .material-symbols-outlined { font-size: 22px; }
 }
 @media (max-width: 560px) {

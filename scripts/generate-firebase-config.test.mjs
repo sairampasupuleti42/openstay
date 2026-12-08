@@ -65,6 +65,21 @@ test('CLI fails explicitly when required Firebase configuration is missing', (t)
   assert.match(result.stderr, /Missing Firebase configuration: APP_CHECK_SITE_KEY/);
 });
 
+test('CLI falls back to firebase.json firestore.database when FIREBASE_FIRESTORE_DATABASE_ID and target are unset', (t) => {
+  const dir = workspace(t);
+  writeFileSync(join(dir, 'firebase.json'), JSON.stringify({ firestore: { database } }));
+  const { FIREBASE_FIRESTORE_DATABASE_ID: _, ...withoutDb } = values;
+  const result = spawnSync(process.execPath, [script], {
+    cwd: dir,
+    env: withoutDb,
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const output = readFileSync(join(dir, 'src/environments/firebase-config.generated.ts'), 'utf8');
+  const config = JSON.parse(output.slice('export default '.length, -2));
+  assert.equal(config.firestoreDatabaseId, database);
+});
+
 test('CLI does not write App Check debug configuration to the client', (t) => {
   const dir = workspace(t);
   const result = spawnSync(process.execPath, [script], {

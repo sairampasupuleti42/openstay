@@ -16,7 +16,7 @@
 
 .status-banner--reconnected {
   background: var(--openstay-sage);
-  color: var(--openstay-forest-dark);
+  color: var(--openstay-charcoal);
 }
 
 .status-banner__content {
@@ -44,8 +44,8 @@
 }
 
 .offline-indicator__dot--online {
-  background: var(--openstay-forest);
-  box-shadow: 0 0 0 3px rgba(36, 92, 69, 0.18);
+  background: var(--openstay-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--openstay-accent) 26%, transparent);
 }
 
 .status-banner__copy {
@@ -60,7 +60,7 @@
   align-items: center;
   padding: 2px 8px;
   border-radius: var(--openstay-radius-control);
-  background: rgba(28, 42, 35, 0.08);
+  background: color-mix(in srgb, var(--openstay-forest) 12%, transparent);
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.01em;

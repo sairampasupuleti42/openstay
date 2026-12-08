@@ -11,18 +11,15 @@ import { filter, map } from 'rxjs';
 import { AuthService } from './core/auth/auth.service';
 import { BrowserNotificationService } from './core/services/browser-notification.service';
 import { NotificationService } from './core/services/notification.service';
+import { PwaInstallService } from './core/services/pwa-install.service';
 import { PwaStatusService } from './core/services/pwa-status.service';
 import { LanguageService } from './services/language.service';
 import { TranslatePipe } from '@ngx-translate/core';
 import { LanguageSwitcher } from './shared/components/language-switcher/language-switcher';
+import { InstallBanner } from './shared/components/install-banner/install-banner';
 import { OfflineIndicator } from './shared/components/offline-indicator/offline-indicator';
 import { ThemeToggle } from './shared/components/theme-toggle/theme-toggle';
 import { AppFooter } from './shared/components/app-footer/app-footer.component';
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt(): Promise<void>;
-  readonly userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
-}
 
 @Component({
   imports: [
@@ -35,6 +32,7 @@ interface BeforeInstallPromptEvent extends Event {
     MatToolbarModule,
     TranslatePipe,
     LanguageSwitcher,
+    InstallBanner,
     OfflineIndicator,
     ThemeToggle,
     AppFooter,
@@ -46,21 +44,24 @@ interface BeforeInstallPromptEvent extends Event {
 export class App {
   readonly auth = inject(AuthService);
   readonly pwa = inject(PwaStatusService);
+  readonly pwaInstall = inject(PwaInstallService);
   private readonly router = inject(Router);
   private readonly injector = inject(Injector);
   private readonly destroyRef = inject(DestroyRef);
   readonly languageService = inject(LanguageService);
   readonly session$ = this.auth.user$.pipe(map((user) => ({ user })));
-  readonly isInstalled = signal(this.isRunningStandalone());
+  readonly isInstalled = this.pwaInstall.isInstalled;
   readonly isMobileNavOpen = signal(false);
   readonly isChatOpen = signal(false);
   readonly isAssistantPage = signal(this.router.url.startsWith('/assistant'));
   readonly isSigningOut = signal(false);
   readonly signOutError = signal('');
   readonly unreadNotificationCount = signal(0);
-  installMessage = '';
-  private installPrompt: BeforeInstallPromptEvent | null = null;
   private stopWatchingUnread?: () => void;
+
+  get installMessage(): string {
+    return this.pwaInstall.installMessage();
+  }
 
   constructor() {
     inject(MatIconRegistry).setDefaultFontSetClass('material-symbols-outlined');
@@ -146,51 +147,8 @@ export class App {
     }
   }
 
-  @HostListener('window:beforeinstallprompt', ['$event'])
-  captureInstallPrompt(event: Event): void {
-    if (this.isInstalled()) return;
-    event.preventDefault();
-    this.installPrompt = event as BeforeInstallPromptEvent;
-  }
-
-  @HostListener('window:appinstalled')
-  markAsInstalled(): void {
-    this.installPrompt = null;
-    this.isInstalled.set(true);
-    this.installMessage = 'Openstay is installed.';
-  }
-
   async installApp(): Promise<void> {
     this.closeMobileNav();
-    this.installMessage = '';
-    const prompt = this.installPrompt;
-
-    if (!prompt) {
-      this.installMessage =
-        'Openstay is a Progressive Web App. Save it directly to your device home screen or app shelf from your browser menu (e.g. “Add to Home Screen” or “Install app”) for instant offline access—no app store download required!';
-      return;
-    }
-
-    this.installPrompt = null;
-    try {
-      await prompt.prompt();
-      const { outcome } = await prompt.userChoice;
-      if (outcome === 'accepted') this.installMessage = 'Openstay is being installed and added to your device home screen.';
-      else this.installMessage = 'Installation was canceled.';
-    } catch (error) {
-      console.error('Could not open the Openstay installation prompt.', error);
-      this.installMessage =
-        'Openstay could not be installed automatically. Use your browser menu to select “Add to Home Screen” or “Install app”.';
-    }
-  }
-
-  private isRunningStandalone(): boolean {
-    const displayMode = typeof window !== 'undefined'
-      && typeof window.matchMedia === 'function'
-      && window.matchMedia('(display-mode: standalone)').matches;
-    const safariStandalone = typeof navigator !== 'undefined'
-      && 'standalone' in navigator
-      && (navigator as Navigator & { standalone?: boolean }).standalone === true;
-    return displayMode || safariStandalone;
+    await this.pwaInstall.promptInstall();
   }
 }

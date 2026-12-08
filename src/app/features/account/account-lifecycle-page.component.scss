@@ -1,7 +1,7 @@
 :host { display: block; min-height: 80vh; background: var(--openstay-cream); }
 .page { width: min(100%, 820px); margin: auto; padding: clamp(28px, 6vw, 56px) 16px 72px; }
 .panel { display: grid; gap: 18px; }
-.eyebrow { color: var(--openstay-forest); font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+.eyebrow { color: var(--openstay-text-accent); font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
 .card, .state { padding: clamp(18px, 4vw, 26px); border: 1px solid var(--openstay-border); border-radius: var(--openstay-card-radius, 22px); background: var(--openstay-warm-white); }
 .card h2 { margin-top: 0; }
 .card ul { padding-left: 20px; display: grid; gap: 6px; }
@@ -12,6 +12,6 @@
 .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
 .danger-action { background: #a4262c; color: #fff; }
 .muted { color: var(--openstay-muted); }
-.error { color: #a4262c; }
-.success { color: var(--openstay-forest); }
+.error { color: var(--openstay-member-error); }
+.success { color: var(--openstay-text-accent); }
 .links { display: flex; flex-wrap: wrap; gap: 18px; }

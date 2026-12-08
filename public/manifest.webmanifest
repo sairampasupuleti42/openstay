@@ -4,7 +4,7 @@
   "short_name": "Openstay",
   "description": "Discover local hosts and meaningful cultural exchange with Openstay.",
   "background_color": "#fcfdf8",
-  "theme_color": "#245c45",
+  "theme_color": "#3d580d",
   "display": "standalone",
   "orientation": "any",
   "scope": "/",

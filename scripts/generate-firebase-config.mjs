@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -78,7 +78,19 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     if (error.code !== 'ENOENT') throw error;
   }
 
-  const config = makeFirebaseConfig(process.env);
+  const env = { ...process.env };
+  if (!env.FIREBASE_FIRESTORE_DATABASE_ID?.trim() && !env.FIREBASE_CONFIG_TARGET?.trim() && existsSync('firebase.json')) {
+    try {
+      const firebaseJson = JSON.parse(readFileSync('firebase.json', 'utf8'));
+      if (typeof firebaseJson?.firestore?.database === 'string' && firebaseJson.firestore.database.trim()) {
+        env.FIREBASE_FIRESTORE_DATABASE_ID = firebaseJson.firestore.database.trim();
+      }
+    } catch {
+      // Leave unset so makeFirebaseConfig reports the missing variable explicitly.
+    }
+  }
+
+  const config = makeFirebaseConfig(env);
   const output = resolve('src/environments/firebase-config.generated.ts');
   mkdirSync(dirname(output), { recursive: true });
   writeFileSync(output, `export default ${JSON.stringify(config, null, 2)};\n`, { mode: 0o600 });

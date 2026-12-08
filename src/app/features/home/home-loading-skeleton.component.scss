@@ -11,7 +11,7 @@
 .search-control, .suggestions { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
 .suggestions { flex-wrap: wrap; }
 .skeleton-suggestions { margin-top: 16px; }
-.skeleton { border-radius: 10px; background: linear-gradient(90deg, rgba(36, 92, 69, .08) 25%, rgba(36, 92, 69, .16) 37%, rgba(36, 92, 69, .08) 63%); background-size: 400% 100%; animation: shimmer 1.4s ease infinite; }
+.skeleton { border-radius: 10px; background: linear-gradient(90deg, color-mix(in srgb, var(--openstay-forest) 10%, transparent) 25%, color-mix(in srgb, var(--openstay-forest) 20%, transparent) 37%, color-mix(in srgb, var(--openstay-forest) 10%, transparent) 63%); background-size: 400% 100%; animation: shimmer 1.4s ease infinite; }
 .skeleton-pill { width: 140px; height: 28px; border-radius: 999px; }
 .skeleton-title { width: 100%; height: 56px; margin: 16px 0 12px; }
 .skeleton-title.short { width: 60%; margin-top: 0; }
