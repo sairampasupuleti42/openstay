@@ -78,6 +78,13 @@ type AuthSessionFailureReason =
 
 type SessionCleanupOutcome = 'revoked' | 'revoke-failed' | 'not-attempted';
 
+class SessionEstablishmentRejectedError extends Error {
+  constructor() {
+    super('SESSION_ESTABLISHMENT_REJECTED');
+    this.name = 'SessionEstablishmentRejectedError';
+  }
+}
+
 class PasswordSignInRejectedError extends Error {
   constructor() {
     super('PASSWORD_SIGN_IN_REJECTED');
@@ -834,7 +841,7 @@ export class AuthService {
     data: TRequest,
   ): Promise<TResponse> {
     const { sdk, functions } = await this.getFunctions();
-    if (name === 'signInWithPasswordSession' && !environment.useEmulators && this.app) {
+    if (name !== 'revokeCurrentSession' && !environment.useEmulators && this.app) {
       try {
         const appCheck = await import('firebase/app-check');
         await appCheck.getToken(initializeConfiguredAppCheck(this.app));
@@ -868,15 +875,18 @@ export class AuthService {
           correlationId: attemptId ? await sessionCorrelationId(attemptId) : 'none',
         });
       }
-      if (name === 'signInWithPasswordSession'
-          && ['functions/unauthenticated', 'unauthenticated'].includes(safeCallableCode(error))) {
-        throw new PasswordSignInRejectedError();
+      if (['functions/unauthenticated', 'unauthenticated'].includes(safeCallableCode(error))) {
+        if (name === 'signInWithPasswordSession') throw new PasswordSignInRejectedError();
+        if (name !== 'revokeCurrentSession') throw new SessionEstablishmentRejectedError();
       }
       throw error;
     }
   }
 
   getErrorMessage(error: unknown): string {
+    if (error instanceof SessionEstablishmentRejectedError) {
+      return 'We could not verify this request. Refresh the page and try again. If the problem persists, contact support.';
+    }
     if (error instanceof PasswordSignInRejectedError) {
       return 'Sign-in could not be verified. Check your email and password and try again. If the problem persists, contact support.';
     }

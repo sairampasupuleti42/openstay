@@ -897,6 +897,36 @@ describe('AuthService', () => {
       }
     });
 
+    it('requires App Check for registration and does not call the callable or report an expired session', async () => {
+      const { service, auth } = await setup();
+      authMocks.getAppCheckToken.mockRejectedValue({ code: 'appCheck/fetch-status-error' });
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        const failure = await service
+          .register('new@example.com', 'password', { displayName: 'New', username: 'new_user' })
+          .catch((error) => error);
+        expect(service.getErrorMessage(failure)).toContain('App verification failed');
+        expect(authMocks.httpsCallable).not.toHaveBeenCalled();
+        expect(auth.currentUser).toBeNull();
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it('does not describe an unauthenticated registration response as an expired session', async () => {
+      const { service } = await setup();
+      authMocks.httpsCallable.mockReturnValue(vi.fn().mockRejectedValue({ code: 'functions/unauthenticated' }));
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        const failure = await service
+          .register('new@example.com', 'password', { displayName: 'New', username: 'new_user' })
+          .catch((error) => error);
+        expect(service.getErrorMessage(failure)).toContain('could not verify this request');
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
     it('stores browser-session metadata only in sessionStorage when Remember is unchecked', async () => {
       const { service, user } = await setup();
       await service.signIn('member@example.com', 'password', false);
