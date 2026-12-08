@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { after, test } from 'node:test';
 import { deleteApp as deleteAdminApp, initializeApp as initializeAdminApp } from 'firebase-admin/app';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { HttpsError } from 'firebase-functions/v2/https';
 import { deleteApp, initializeApp } from 'firebase/app';
 import {
   connectAuthEmulator,
@@ -22,13 +23,16 @@ import {
 import {
   assertValidSession,
   BROWSER_SESSION_MAX_AGE_MS,
+  CHALLENGE_ADMISSION_WINDOW_MS,
   createChallengeHandler,
   establishGoogleSessionHandler,
+  MAX_CHALLENGES_PER_ADMISSION_WINDOW,
   purgeSessionRecords,
   reauthenticateGoogleSessionHandler,
   reauthenticatePasswordSessionHandler,
   registerPasswordSessionHandler,
   REMEMBERED_SESSION_MAX_AGE_MS,
+  MAX_PASSWORD_FAILURES_PER_SOURCE,
   revokeAllUserSessionsHandler,
   revokeCurrentSessionHandler,
   signInPasswordSessionHandler,
@@ -36,6 +40,8 @@ import {
 import { suspendAccount, reactivateAccount } from '../lib/hosting/account-suspension.js';
 import { readDataExportPage } from '../lib/account/data-export.js';
 import { readLifecycle } from '../lib/account/account-lifecycle.js';
+
+const TEST_GOOGLE_AUDIENCE = 'synthetic-google-client-id-for-claim-tests';
 
 if (!process.env.FIRESTORE_EMULATOR_HOST
     || !process.env.FIREBASE_AUTH_EMULATOR_HOST
@@ -67,6 +73,11 @@ function createGoogleAttempt(uid, challengeId, attemptId, {
   nonce = challengeId,
   sub = `google-subject-${uid}`,
   identitySub = sub,
+  issuer = 'https://accounts.google.com',
+  audience = TEST_GOOGLE_AUDIENCE,
+  authorizedParty,
+  expiresAtSeconds = Math.floor(Date.now() / 1000) + 3600,
+  issuedAtSeconds = Math.floor(Date.now() / 1000) - 1,
   bindingSecret = googleBindingSecret(attemptId),
 }) {
   const request = {
@@ -85,8 +96,11 @@ function createGoogleAttempt(uid, challengeId, attemptId, {
   };
   const verify = async (idToken) => {
     if (idToken !== tokenId) throw new Error('Unexpected Google test token.');
-    return { sub, nonce };
+    return {
+      sub, nonce, issuer, audience, authorizedParty, expiresAtSeconds, issuedAtSeconds,
+    };
   };
+  verify.expectedAudience = TEST_GOOGLE_AUDIENCE;
   return { request, verify };
 }
 
@@ -584,6 +598,8 @@ test('session cleanup is bounded and preserves live challenges, replay records, 
   for (let i = 0; i < 201; i++) {
     batch.create(db.doc(`authChallenges/cleanup-bounded-${i}`), { expiresAt: old });
   }
+  batch.create(db.doc('authChallenges/cleanup-malformed-null'), { expiresAt: null });
+  batch.create(db.doc('authChallenges/cleanup-malformed-string'), { expiresAt: 'expired' });
   batch.create(db.doc('authChallenges/cleanup-live'), { expiresAt: Timestamp.fromMillis(nowMs + 60_000) });
   batch.create(db.doc('consumedNativeAuth/cleanup-live'), { createdAt: current });
   batch.create(db.doc('consumedNativeAuth/cleanup-old'), { createdAt: old });
@@ -600,6 +616,12 @@ test('session cleanup is bounded and preserves live challenges, replay records, 
 
   const result = await purgeSessionRecords(db, nowMs);
   assert.equal(result.deleted, 203);
+  const challengeMetrics = result.collections.find(({ collection }) => collection === 'authChallenges');
+  assert.equal(challengeMetrics.eligibleRecordsObserved, 201);
+  assert.equal(challengeMetrics.deletedRecords, 200);
+  assert.equal(challengeMetrics.failedDeletions, 0);
+  assert.equal(challengeMetrics.oldestEligibleAgeMs, nowMs - old.toMillis());
+  assert.equal(challengeMetrics.backlogTruncated, true);
   assert.equal((await db.collection('authChallenges').where('expiresAt', '<=', old).get()).size, 1);
   for (const path of [
     'authChallenges/cleanup-live', 'consumedNativeAuth/cleanup-live', 'consumedNativeAuth/cleanup-boundary-live',
@@ -610,8 +632,57 @@ test('session cleanup is bounded and preserves live challenges, replay records, 
   assert.equal((await db.doc('consumedNativeAuth/cleanup-old').get()).exists, false);
   assert.equal((await db.doc('consumedNativeAuth/cleanup-boundary-expired').get()).exists, false);
   assert.equal((await db.doc('sessionAttempts/cleanup-old').get()).exists, false);
-  await purgeSessionRecords(db, nowMs);
+  const secondRun = await purgeSessionRecords(db, nowMs);
+  assert.equal(secondRun.collections.find(({ collection }) => collection === 'authChallenges').backlogTruncated, false);
   assert.equal((await db.collection('authChallenges').where('expiresAt', '<=', old).get()).size, 0);
+  assert.equal((await db.doc('authChallenges/cleanup-malformed-null').get()).exists, true);
+  assert.equal((await db.doc('authChallenges/cleanup-malformed-string').get()).exists, true);
+});
+
+test('challenge admission is bounded, transactionally enforced, and reclaimed by cleanup', async () => {
+  const cleanupNowMs = Date.now();
+  const nextWindowStartMs = Math.floor(cleanupNowMs / CHALLENGE_ADMISSION_WINDOW_MS)
+    * CHALLENGE_ADMISSION_WINDOW_MS;
+  const windowStartMs = nextWindowStartMs - CHALLENGE_ADMISSION_WINDOW_MS;
+  const requestNowMs = windowStartMs + 1_000;
+  const request = (index) => ({
+    data: {
+      attemptId: `admission-attempt-${String(index).padStart(4, '0')}`,
+      bindingSecretHash: 'a'.repeat(64),
+    },
+  });
+
+  let firstChallenge;
+  for (let index = 0; index < MAX_CHALLENGES_PER_ADMISSION_WINDOW; index++) {
+    const challenge = await createChallengeHandler(
+      request(index),
+      db,
+      { nowMs: requestNowMs },
+    );
+    firstChallenge ??= challenge;
+  }
+  await assert.rejects(
+    createChallengeHandler(request(MAX_CHALLENGES_PER_ADMISSION_WINDOW), db, {
+      nowMs: requestNowMs,
+    }),
+    (error) => error.code === 'resource-exhausted',
+  );
+  const admissionRef = db.doc(`authChallengeAdmission/${windowStartMs}`);
+  const admission = (await admissionRef.get()).data();
+  assert.equal(admission.count, MAX_CHALLENGES_PER_ADMISSION_WINDOW);
+
+  const cleanup = await purgeSessionRecords(db, cleanupNowMs);
+  assert.equal(
+    cleanup.collections.find(({ collection }) => collection === 'authChallengeAdmission').deletedRecords,
+    1,
+  );
+  assert.equal((await db.doc(`authChallenges/${firstChallenge.challengeId}`).get()).exists, true);
+
+  await createChallengeHandler(
+    request(MAX_CHALLENGES_PER_ADMISSION_WINDOW + 1),
+    db,
+    { nowMs: nextWindowStartMs + 1_000 },
+  );
 });
 
 test('concurrent cleanup cannot delete a record changed after selection and exposes partial failure', async () => {
@@ -890,34 +961,50 @@ test('reactivation rejects an inconsistent profile and canonical security cutoff
   assert.equal(security.disabled, false);
 });
 
-test('failed sign-ins cannot lock out another member or amplify per-email Firestore writes', async () => {
+test('source password cooldown is HMAC-only and does not block valid authentication', async () => {
   const email = 'targeted-lockout@example.invalid';
   const password = 'synthetic-password-123';
+  const sharedNetwork = { sourceIp: '192.0.2.77', hmacSecret: 'test-source-hmac-secret-'.padEnd(64, 'x') };
   await registerPasswordSessionHandler(
     { data: { email, password, attemptId: 'targeted-register-attempt-01' } }, db,
   );
-  const failedAttempts = await Promise.allSettled(Array.from({ length: 25 }, (_, i) =>
-    signInPasswordSessionHandler({
+  const verifyWrongPassword = async () => {
+    throw new HttpsError('unauthenticated', 'Invalid email or password.');
+  };
+  const failAttempt = (i, sourceIp = sharedNetwork.sourceIp) => signInPasswordSessionHandler({
       data: {
         email: `  ${email.toUpperCase()} `,
         password: 'wrong-password',
         attemptId: `targeted-invalid-${String(i).padStart(4, '0')}`,
       },
-    }, db)));
+    }, db, verifyWrongPassword, { ...sharedNetwork, sourceIp });
+  const failedAttempts = await Promise.allSettled(
+    Array.from({ length: 8 }, (_, i) => failAttempt(i)),
+  );
+  for (let i = 8; i < 25; i++) {
+    failedAttempts.push(await failAttempt(i).then(
+      (value) => ({ status: 'fulfilled', value }),
+      (reason) => ({ status: 'rejected', reason }),
+    ));
+  }
   assert.equal(failedAttempts.filter((result) => result.status === 'rejected').length, 25);
   const invalidPasswordError = failedAttempts.find((result) => result.status === 'rejected').reason;
-  for (const result of failedAttempts) {
-    assert.equal(result.status, 'rejected');
-    assert.equal(result.reason.code, 'unauthenticated');
-    assert.equal(result.reason.message, 'Invalid email or password.');
-  }
+  assert.equal(invalidPasswordError.code, 'unauthenticated');
+  assert.equal(failedAttempts.filter((result) => result.reason?.code === 'unauthenticated').length,
+    MAX_PASSWORD_FAILURES_PER_SOURCE - 1);
+  assert.equal(failedAttempts.filter((result) => result.reason?.code === 'resource-exhausted').length,
+    25 - MAX_PASSWORD_FAILURES_PER_SOURCE + 1);
+
   const unknownAccount = await signInPasswordSessionHandler({
     data: {
       email: 'not-registered@example.invalid',
       password: 'wrong-password',
       attemptId: 'nonexistent-account-attempt',
     },
-  }, db).then(
+  }, db, verifyWrongPassword, {
+    sourceIp: '203.0.113.8',
+    hmacSecret: sharedNetwork.hmacSecret,
+  }).then(
     () => null,
     (error) => error,
   );
@@ -926,7 +1013,7 @@ test('failed sign-ins cannot lock out another member or amplify per-email Firest
 
   const legitimate = await signInPasswordSessionHandler({
     data: { email, password, attemptId: 'targeted-legitimate-attempt' },
-  }, db);
+  }, db, undefined, sharedNetwork);
   assert.equal(legitimate.mode, 'browser-session');
 
   await assert.rejects(registerPasswordSessionHandler({
@@ -940,9 +1027,130 @@ test('failed sign-ins cannot lock out another member or amplify per-email Firest
         password: 'wrong-password',
         attemptId: `distinct-invalid-${String(i).padStart(4, '0')}`,
       },
-    }, db)));
+    }, db, verifyWrongPassword, {
+      sourceIp: `198.51.100.${i + 1}`,
+      hmacSecret: sharedNetwork.hmacSecret,
+    })));
   assert.equal(distinctFailures.filter((result) => result.status === 'rejected').length, 25);
-  assert.equal((await db.collection('authRateLimits').get()).size, 0);
+  const rateLimits = await db.collection('authRateLimits').get();
+  assert.equal(rateLimits.size, 27);
+  assert.equal(rateLimits.docs.some(({ id }) => id.includes('192.0.2.77')), false);
+  assert.equal(rateLimits.docs.some(({ id }) => id.includes('not-registered')), false);
+  for (const document of rateLimits.docs) {
+    assert.deepEqual(Object.keys(document.data()).sort(),
+      ['cooldownUntil', 'failureTimes', 'updatedAt', 'windowStart']);
+  }
+});
+
+test('password throttling ignores spoofable forwarding headers and fails closed without controls', async () => {
+  const verifyWrongPassword = async () => {
+    throw new HttpsError('unauthenticated', 'Invalid email or password.');
+  };
+  const data = {
+    email: 'throttle-fail-closed@example.invalid',
+    password: 'wrong-password',
+    attemptId: 'throttle-fail-closed-attempt',
+  };
+  const rateLimitCountBefore = (await db.collection('authRateLimits').get()).size;
+
+  await assert.rejects(signInPasswordSessionHandler({
+    data,
+    rawRequest: { headers: { 'x-forwarded-for': '203.0.113.44' } },
+  }, db, verifyWrongPassword, {
+    hmacSecret: 'test-source-hmac-secret-'.padEnd(64, 'x'),
+  }), (error) => error.code === 'failed-precondition');
+
+  await assert.rejects(signInPasswordSessionHandler({
+    data,
+    rawRequest: { headers: { 'x-openstay-verified-client-ip': '192.0.2.44' } },
+  }, db, verifyWrongPassword, {
+    hmacSecret: 'invalid',
+  }), (error) => error.code === 'failed-precondition');
+  assert.equal((await db.collection('authRateLimits').get()).size, rateLimitCountBefore);
+});
+
+test('trusted ingress source attestation is fresh and cryptographically verified', async () => {
+  const verifyWrongPassword = async () => {
+    throw new HttpsError('unauthenticated', 'Invalid email or password.');
+  };
+  const hmacSecret = 'test-source-hmac-secret-'.padEnd(64, 'x');
+  const nowMs = Date.now();
+  const sourceIp = '192.0.2.55';
+  const timestamp = String(nowMs);
+  const signature = createHmac('sha256', hmacSecret)
+    .update(`openstay-trusted-ingress-v1:${timestamp}:${sourceIp}`)
+    .digest('hex');
+  const request = (attemptId, ingressSignature = signature, ingressTimestamp = timestamp) => ({
+    data: {
+      email: 'trusted-ingress@example.invalid',
+      password: 'wrong-password',
+      attemptId,
+    },
+    rawRequest: {
+      headers: {
+        'x-openstay-verified-client-ip': sourceIp,
+        'x-openstay-ingress-timestamp-ms': ingressTimestamp,
+        'x-openstay-ingress-signature': ingressSignature,
+        'x-forwarded-for': '198.51.100.10',
+      },
+    },
+  });
+  const countBefore = (await db.collection('authRateLimits').get()).size;
+  await assert.rejects(
+    signInPasswordSessionHandler(
+      request('trusted-ingress-attempt-01'),
+      db,
+      verifyWrongPassword,
+      { hmacSecret, nowMs },
+    ),
+    { code: 'unauthenticated' },
+  );
+  await assert.rejects(
+    signInPasswordSessionHandler(
+      request('trusted-ingress-attempt-02', 'f'.repeat(64)),
+      db,
+      verifyWrongPassword,
+      { hmacSecret, nowMs },
+    ),
+    (error) => error.code === 'failed-precondition',
+  );
+  await assert.rejects(
+    signInPasswordSessionHandler(
+      request('trusted-ingress-attempt-03', signature, String(nowMs - 61_000)),
+      db,
+      verifyWrongPassword,
+      { hmacSecret, nowMs },
+    ),
+    (error) => error.code === 'failed-precondition',
+  );
+  assert.equal((await db.collection('authRateLimits').get()).size, countBefore + 1);
+});
+
+test('password source HMAC normalizes IPv4-mapped IPv6 without storing source addresses', async () => {
+  const verifyWrongPassword = async () => {
+    throw new HttpsError('unauthenticated', 'Invalid email or password.');
+  };
+  const hmacSecret = 'test-source-hmac-secret-'.padEnd(64, 'x');
+  const before = await db.collection('authRateLimits').get();
+  const previousIds = new Set(before.docs.map(({ id }) => id));
+  for (const [sourceIp, attemptId] of [
+    ['::ffff:c000:201', 'mapped-ipv4-attempt-01'],
+    ['192.0.2.1', 'mapped-ipv4-attempt-02'],
+  ]) {
+    await assert.rejects(signInPasswordSessionHandler({
+      data: {
+        email: 'mapped-ipv4@example.invalid',
+        password: 'wrong-password',
+        attemptId,
+      },
+    }, db, verifyWrongPassword, { sourceIp, hmacSecret }), { code: 'unauthenticated' });
+  }
+  const rateLimits = await db.collection('authRateLimits').get();
+  const newRecords = rateLimits.docs.filter(({ id }) => !previousIds.has(id));
+  assert.equal(newRecords.length, 1);
+  assert.equal(newRecords[0].id.includes('192.0.2.1'), false);
+  assert.equal(newRecords[0].id.includes('c000:201'), false);
+  assert.equal(newRecords[0].data().failureTimes.length, 2);
 });
 
 test('Google provider proof cannot claim another attempt or accept a different Firebase UID', async () => {
@@ -976,6 +1184,32 @@ test('Google provider proof cannot claim another attempt or accept a different F
     legitimateAttempt.request, db, legitimateAttempt.verify,
   );
   assert.equal(issued.mode, 'remembered');
+});
+
+test('Google provider proof rejects wrong issuer, audience, expiry, and missing nonce claims', async () => {
+  const user = await adminAuth.createUser({ email: 'google-invalid-claims@example.invalid' });
+  const cases = [
+    { issuer: 'https://attacker.invalid' },
+    { audience: 'another-google-client-id' },
+    { audience: [TEST_GOOGLE_AUDIENCE, 'another-google-client-id'] },
+    { audience: [TEST_GOOGLE_AUDIENCE, 'another-google-client-id'], authorizedParty: 'another-google-client-id' },
+    { audience: [TEST_GOOGLE_AUDIENCE, 'another-google-client-id'], authorizedParty: undefined },
+    { audience: [TEST_GOOGLE_AUDIENCE, 5] },
+    { expiresAtSeconds: Math.floor(Date.now() / 1000) - 1 },
+    { nonce: '' },
+  ];
+  for (const [index, claims] of cases.entries()) {
+    const challenge = await createGoogleChallenge(false, `google-invalid-claims-${index}-01`);
+    const attempt = createGoogleAttempt(user.uid, challenge.challengeId, challenge.attemptId, {
+      tokenId: `google-invalid-claims-token-${index}`,
+      bindingSecret: challenge.bindingSecret,
+      ...claims,
+    });
+    await assert.rejects(establishGoogleSessionHandler(
+      attempt.request, db, attempt.verify,
+    ));
+    assert.equal((await db.doc(`authChallenges/${challenge.challengeId}`).get()).data().usedAt, null);
+  }
 });
 
 test('expired Google challenges fail closed and valid nonce-bound attempts remain one-time', async () => {

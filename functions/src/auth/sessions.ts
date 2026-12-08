@@ -1,6 +1,9 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { isIP } from 'node:net';
 import { getAuth } from 'firebase-admin/auth';
 import { Timestamp } from 'firebase-admin/firestore';
+import { logger } from 'firebase-functions/logger';
+import { defineSecret } from 'firebase-functions/params';
 import { OAuth2Client } from 'google-auth-library';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
@@ -10,6 +13,12 @@ import { getTargetFirestore } from '../firestore-db.js';
 export const BROWSER_SESSION_MAX_AGE_MS = 8 * 60 * 60 * 1000;
 export const REMEMBERED_SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 export const CHALLENGE_TTL_MS = 5 * 60 * 1000;
+export const CHALLENGE_ADMISSION_WINDOW_MS = 5 * 60 * 1000;
+export const MAX_CHALLENGES_PER_ADMISSION_WINDOW = 100;
+export const PASSWORD_FAILURE_WINDOW_MS = 15 * 60 * 1000;
+export const PASSWORD_FAILURE_COOLDOWN_MS = 15 * 60 * 1000;
+export const MAX_PASSWORD_FAILURES_PER_SOURCE = 20;
+export const TRUSTED_INGRESS_ATTESTATION_MAX_AGE_MS = 60 * 1000;
 export const RECENT_NATIVE_AUTH_WINDOW_SECONDS = 120;
 export const SESSION_RETRY_WINDOW_MS = 120 * 1000;
 
@@ -35,15 +44,28 @@ export interface SessionIssueResult {
 export interface VerifiedGoogleCredential {
   sub: string;
   nonce: string;
+  issuer: string;
+  audience: string | string[];
+  authorizedParty?: string;
+  expiresAtSeconds: number;
+  issuedAtSeconds: number;
 }
 
-export type GoogleCredentialVerifier = (idToken: string) => Promise<VerifiedGoogleCredential>;
+export interface GoogleCredentialVerifier {
+  (idToken: string): Promise<VerifiedGoogleCredential>;
+  expectedAudience?: string;
+}
 
 const FUNCTIONS_REGION = 'us-central1';
 const callableOptions = { region: FUNCTIONS_REGION, enforceAppCheck };
 const HEX_64 = /^[a-f0-9]{64}$/;
 const ATTEMPT_ID = /^[A-Za-z0-9_-]{16,128}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const SOURCE_HMAC_SECRET = defineSecret('OPENSTAY_SOURCE_HMAC_SECRET');
+const PASSWORD_AUTH_CALLABLE_OPTIONS = {
+  ...callableOptions,
+  secrets: [SOURCE_HMAC_SECRET],
+};
 
 export function sessionMaxAgeMs(mode: SessionMode): number {
   return mode === 'remembered' ? REMEMBERED_SESSION_MAX_AGE_MS : BROWSER_SESSION_MAX_AGE_MS;
@@ -150,7 +172,7 @@ export const registerWithPasswordSession = onCall(callableOptions, (request) =>
   registerPasswordSessionHandler(request, getTargetFirestore()),
 );
 
-export const signInWithPasswordSession = onCall(callableOptions, (request) =>
+export const signInWithPasswordSession = onCall(PASSWORD_AUTH_CALLABLE_OPTIONS, (request) =>
   signInPasswordSessionHandler(request, getTargetFirestore()),
 );
 
@@ -158,7 +180,7 @@ export const establishGoogleSession = onCall(callableOptions, (request) =>
   establishGoogleSessionHandler(request, getTargetFirestore()),
 );
 
-export const reauthenticatePasswordSession = onCall(callableOptions, (request) =>
+export const reauthenticatePasswordSession = onCall(PASSWORD_AUTH_CALLABLE_OPTIONS, (request) =>
   reauthenticatePasswordSessionHandler(request, getTargetFirestore()),
 );
 
@@ -184,6 +206,7 @@ export const purgeExpiredSessionRecords = onSchedule(
 export async function createChallengeHandler(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
+  options?: { nowMs?: number },
 ): Promise<{ challengeId: string; expiresAtMs: number }> {
   const input = parseFields(request.data ?? {}, ['rememberDevice', 'attemptId', 'bindingSecretHash', 'sessionId']);
   const attemptId = normalizeAttemptId(input['attemptId']);
@@ -207,20 +230,61 @@ export async function createChallengeHandler(
     mode = normalizeSessionMode(input['rememberDevice']);
   }
   const challengeId = randomBytes(32).toString('hex');
-  const nowMs = Date.now();
+  const nowMs = options?.nowMs ?? Date.now();
   const createdAt = Timestamp.fromMillis(nowMs);
   const expiresAt = Timestamp.fromMillis(nowMs + CHALLENGE_TTL_MS);
-  await db.doc(`authChallenges/${challengeId}`).create({
-    challengeId,
-    purpose: sessionId ? 'reauthentication' : 'sign-in',
-    mode,
-    attemptIdHash: sha256(attemptId),
-    bindingSecretHash,
-    ...(sessionId ? { uid, sessionIdHash: sha256(sessionId) } : {}),
-    createdAt,
-    expiresAt,
-    usedAt: null,
-    usedByUid: null,
+  const admissionWindowStartMs = Math.floor(nowMs / CHALLENGE_ADMISSION_WINDOW_MS)
+    * CHALLENGE_ADMISSION_WINDOW_MS;
+  const admissionRef = db.doc(`authChallengeAdmission/${admissionWindowStartMs}`);
+  const challengeRef = db.doc(`authChallenges/${challengeId}`);
+  await db.runTransaction(async (transaction) => {
+    const admissionSnapshot = await transaction.get(admissionRef);
+    const admission = admissionSnapshot.data();
+    const count = admission?.['count'];
+    const windowStart = admission?.['windowStart'];
+    const admissionExpiresAt = admission?.['expiresAt'];
+    if (admissionSnapshot.exists
+        && (typeof count !== 'number'
+          || !Number.isSafeInteger(count)
+          || count < 0
+          || !(windowStart instanceof Timestamp)
+          || windowStart.toMillis() !== admissionWindowStartMs
+          || !(admissionExpiresAt instanceof Timestamp)
+          || admissionExpiresAt.toMillis() !== admissionWindowStartMs + CHALLENGE_ADMISSION_WINDOW_MS)) {
+      throw new HttpsError(
+        'failed-precondition',
+        'Authentication challenge admission state requires administrative reconciliation.',
+      );
+    }
+    if (count >= MAX_CHALLENGES_PER_ADMISSION_WINDOW) {
+      throw new HttpsError('resource-exhausted', 'Too many authentication attempts. Try again shortly.');
+    }
+
+    if (admissionSnapshot.exists) {
+      transaction.update(admissionRef, {
+        count: count + 1,
+        updatedAt: createdAt,
+      });
+    } else {
+      transaction.create(admissionRef, {
+        count: 1,
+        windowStart: Timestamp.fromMillis(admissionWindowStartMs),
+        expiresAt: Timestamp.fromMillis(admissionWindowStartMs + CHALLENGE_ADMISSION_WINDOW_MS),
+        updatedAt: createdAt,
+      });
+    }
+    transaction.create(challengeRef, {
+      challengeId,
+      purpose: sessionId ? 'reauthentication' : 'sign-in',
+      mode,
+      attemptIdHash: sha256(attemptId),
+      bindingSecretHash,
+      ...(sessionId ? { uid, sessionIdHash: sha256(sessionId) } : {}),
+      createdAt,
+      expiresAt,
+      usedAt: null,
+      usedByUid: null,
+    });
   });
   return { challengeId, expiresAtMs: expiresAt.toMillis() };
 }
@@ -274,6 +338,7 @@ export async function signInPasswordSessionHandler(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
   verifyWithIdentityToolkit: IdentityToolkitClient = defaultIdentityToolkitClient,
+  failureControl?: { sourceIp?: string; hmacSecret?: string; nowMs?: number },
 ): Promise<SessionIssueResult> {
   const input = parseFields(request.data, ['email', 'password', 'rememberDevice', 'attemptId']);
   const email = normalizeEmail(input['email']);
@@ -282,7 +347,9 @@ export async function signInPasswordSessionHandler(
   const attemptId = normalizeAttemptId(input['attemptId']);
   const attemptHash = sha256(`signin:${email}:${attemptId}`);
 
-  const { uid } = await verifyWithIdentityToolkit('signInWithPassword', email, password);
+  const { uid } = await verifyPasswordAttempt(
+    request, db, verifyWithIdentityToolkit, email, password, failureControl,
+  );
   await assertUserNotDisabled(uid, db);
   return createOrReplaySessionForAttempt(db, {
     uid,
@@ -326,6 +393,7 @@ export async function establishGoogleSessionHandler(
   const bindingSecretHash = sha256(bindingSecret);
   const googleCredential = await verifyGoogleCredentialBinding(
     request, googleIdToken, challengeId, verifyCredential,
+    verifyCredential.expectedAudience ?? process.env['GOOGLE_OAUTH_CLIENT_ID']?.trim(),
   );
 
   const authTime = request.auth?.token['auth_time'];
@@ -453,6 +521,7 @@ export async function reauthenticatePasswordSessionHandler(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
   verifyWithIdentityToolkit: IdentityToolkitClient = defaultIdentityToolkitClient,
+  failureControl?: { sourceIp?: string; hmacSecret?: string; nowMs?: number },
 ): Promise<SessionIssueResult> {
   const session = await assertValidSession(request, db, { requireEmailVerified: false });
   const input = parseFields(request.data, ['password']);
@@ -463,7 +532,9 @@ export async function reauthenticatePasswordSessionHandler(
     throw new HttpsError('permission-denied', 'This account cannot reauthenticate with password.');
   }
 
-  const verified = await verifyWithIdentityToolkit('signInWithPassword', userRecord.email, password);
+  const verified = await verifyPasswordAttempt(
+    request, db, verifyWithIdentityToolkit, userRecord.email, password, failureControl,
+  );
   if (verified.uid !== session.uid) {
     throw new HttpsError('permission-denied', 'Credentials do not match the signed-in account.');
   }
@@ -527,6 +598,7 @@ export async function reauthenticateGoogleSessionHandler(
   const bindingSecretHash = sha256(bindingSecret);
   const googleCredential = await verifyGoogleCredentialBinding(
     request, googleIdToken, challengeId, verifyCredential,
+    verifyCredential.expectedAudience ?? process.env['GOOGLE_OAUTH_CLIENT_ID']?.trim(),
   );
   const authTime = request.auth?.token['auth_time'];
   const nowSeconds = Math.floor(Date.now() / 1000);
@@ -726,35 +798,93 @@ export async function revokeAllUserSessionsHandler(
 export async function purgeSessionRecords(
   db: FirebaseFirestore.Firestore,
   nowMs: number = Date.now(),
-): Promise<{ deleted: number }> {
+): Promise<{
+  deleted: number;
+  collections: Array<{
+    collection: string;
+    eligibleRecordsObserved: number;
+    deletedRecords: number;
+    failedDeletions: number;
+    oldestEligibleAgeMs: number | null;
+    backlogTruncated: boolean;
+  }>;
+}> {
   const batchLimit = 200;
+  const observationLimit = batchLimit + 1;
+  const minimumTimestamp = Timestamp.fromMillis(-62135596800000);
   const targets: Array<{ collection: string; field: string; cutoff: Timestamp }> = [
     { collection: 'authChallenges', field: 'expiresAt', cutoff: Timestamp.fromMillis(nowMs - 60 * 60 * 1000) },
+    { collection: 'authChallengeAdmission', field: 'expiresAt', cutoff: Timestamp.fromMillis(nowMs) },
     { collection: 'sessionAttempts', field: 'createdAt', cutoff: Timestamp.fromMillis(nowMs - 24 * 60 * 60 * 1000) },
     { collection: 'consumedNativeAuth', field: 'createdAt', cutoff: Timestamp.fromMillis(nowMs - 24 * 60 * 60 * 1000) },
     { collection: 'authRateLimits', field: 'windowStart', cutoff: Timestamp.fromMillis(nowMs - 24 * 60 * 60 * 1000) },
     { collection: 'userSessions', field: 'expiresAt', cutoff: Timestamp.fromMillis(nowMs - 7 * 24 * 60 * 60 * 1000) },
   ];
   let deleted = 0;
+  const collections = [];
   for (const target of targets) {
-    const snapshot = await db
-      .collection(target.collection)
-      .where(target.field, '<=', target.cutoff)
-      .limit(batchLimit)
-      .get();
-    if (!snapshot.empty) {
+    let snapshot: FirebaseFirestore.QuerySnapshot;
+    try {
+      snapshot = await db
+        .collection(target.collection)
+        .where(target.field, '>=', minimumTimestamp)
+        .where(target.field, '<=', target.cutoff)
+        .orderBy(target.field, 'asc')
+        .limit(observationLimit)
+        .get();
+    } catch (error) {
+      logger.error('Session security record cleanup query failed.', {
+        collection: target.collection,
+        errorCode: getCleanupErrorCode(error),
+      });
+      throw new Error('Session security record cleanup could not query eligible records.');
+    }
+
+    const candidates = snapshot.docs.slice(0, batchLimit);
+    const oldestValue = snapshot.docs[0]?.get(target.field);
+    const oldestEligibleAgeMs = oldestValue instanceof Timestamp
+      ? Math.max(0, nowMs - oldestValue.toMillis())
+      : null;
+    let deletedRecords = 0;
+    let failedDeletions = 0;
+    if (candidates.length > 0) {
       const batch = db.batch();
-      for (const docSnap of snapshot.docs) {
+      for (const docSnap of candidates) {
         if (!docSnap.updateTime) {
-          throw new Error('Cannot safely clean up a session record without its update time.');
+          logger.error('Session security record cleanup selection lacked an update time.', {
+            collection: target.collection,
+            errorCode: 'missing-update-time',
+          });
+          throw new Error('Session security record cleanup requires update-time preconditions.');
         }
         batch.delete(docSnap.ref, { lastUpdateTime: docSnap.updateTime });
       }
-      await batch.commit();
-      deleted += snapshot.size;
+      try {
+        await batch.commit();
+        deletedRecords = candidates.length;
+        deleted += deletedRecords;
+      } catch (error) {
+        failedDeletions = candidates.length;
+        logger.error('Session security record cleanup batch failed.', {
+          collection: target.collection,
+          failedDeletions,
+          errorCode: getCleanupErrorCode(error),
+        });
+        throw new Error('Session security record cleanup batch failed.');
+      }
     }
+    const collectionResult = {
+      collection: target.collection,
+      eligibleRecordsObserved: snapshot.size,
+      deletedRecords,
+      failedDeletions,
+      oldestEligibleAgeMs,
+      backlogTruncated: snapshot.size > batchLimit,
+    };
+    collections.push(collectionResult);
+    logger.info('Session security record cleanup collection completed.', collectionResult);
   }
-  return { deleted };
+  return { deleted, collections };
 }
 
 async function createOrReplaySessionForAttempt(
@@ -929,6 +1059,159 @@ export type IdentityToolkitClient = (
   password: string,
 ) => Promise<{ uid: string }>;
 
+async function verifyPasswordAttempt(
+  request: CallableRequest<unknown>,
+  db: FirebaseFirestore.Firestore,
+  verifyWithIdentityToolkit: IdentityToolkitClient,
+  email: string,
+  password: string,
+  failureControl?: { sourceIp?: string; hmacSecret?: string; nowMs?: number },
+): Promise<{ uid: string }> {
+  try {
+    return await verifyWithIdentityToolkit('signInWithPassword', email, password);
+  } catch (error) {
+    if (!isRecord(error) || error['code'] !== 'unauthenticated') throw error;
+    const hmacSecret = failureControl?.hmacSecret ?? SOURCE_HMAC_SECRET.value();
+    assertSourceHmacSecret(hmacSecret);
+    const nowMs = failureControl?.nowMs ?? Date.now();
+    const sourceIp = failureControl?.sourceIp
+      ?? readTrustedSourceIp(request, hmacSecret, nowMs);
+    const cooldownActive = await recordPasswordFailure(
+      db,
+      sourceIp,
+      hmacSecret,
+      nowMs,
+    );
+    if (cooldownActive) {
+      throw new HttpsError(
+        'resource-exhausted',
+        'Too many failed sign-in attempts from this network. Try again in 15 minutes.',
+      );
+    }
+    throw error;
+  }
+}
+
+function readTrustedSourceIp(
+  request: CallableRequest<unknown>,
+  hmacSecret: string,
+  nowMs: number,
+): string {
+  const headers = request.rawRequest?.headers;
+  const sourceValue = headers?.['x-openstay-verified-client-ip'];
+  const timestampValue = headers?.['x-openstay-ingress-timestamp-ms'];
+  const signatureValue = headers?.['x-openstay-ingress-signature'];
+  if (typeof sourceValue !== 'string'
+      || typeof timestampValue !== 'string'
+      || !/^\d{1,16}$/.test(timestampValue)
+      || typeof signatureValue !== 'string'
+      || !/^[a-f0-9]{64}$/.test(signatureValue)) {
+    throw new HttpsError('failed-precondition', 'Password abuse-control source is unavailable.');
+  }
+  const signedAtMs = Number(timestampValue);
+  if (!Number.isSafeInteger(signedAtMs)
+      || Math.abs(nowMs - signedAtMs) > TRUSTED_INGRESS_ATTESTATION_MAX_AGE_MS) {
+    throw new HttpsError('failed-precondition', 'Password abuse-control source is stale.');
+  }
+  const sourceIp = normalizeTrustedSourceIp(sourceValue);
+  const expectedSignature = createHmac('sha256', hmacSecret)
+    .update(`openstay-trusted-ingress-v1:${signedAtMs}:${sourceIp}`)
+    .digest();
+  if (!timingSafeEqual(Buffer.from(signatureValue, 'hex'), expectedSignature)) {
+    throw new HttpsError('failed-precondition', 'Password abuse-control source is untrusted.');
+  }
+  return sourceIp;
+}
+
+function normalizeTrustedSourceIp(value: string): string {
+  if (value !== value.trim() || value.includes(',') || isIP(value) === 0) {
+    throw new HttpsError('failed-precondition', 'Password abuse-control source is invalid.');
+  }
+  if (isIP(value) === 4) return value;
+  if (value.includes('%')) {
+    throw new HttpsError('failed-precondition', 'Password abuse-control source is invalid.');
+  }
+  const normalized = new URL(`http://[${value}]/`).hostname.slice(1, -1).toLowerCase();
+  const mappedIpv4 = /^::ffff:([a-f0-9]{1,4}):([a-f0-9]{1,4})$/.exec(normalized);
+  if (!mappedIpv4) return normalized;
+  const high = Number.parseInt(mappedIpv4[1], 16);
+  const low = Number.parseInt(mappedIpv4[2], 16);
+  return [
+    high >>> 8,
+    high & 0xff,
+    low >>> 8,
+    low & 0xff,
+  ].join('.');
+}
+
+async function recordPasswordFailure(
+  db: FirebaseFirestore.Firestore,
+  sourceIp: string,
+  hmacSecret: string,
+  nowMs: number,
+): Promise<boolean> {
+  assertSourceHmacSecret(hmacSecret);
+  const canonicalSourceIp = normalizeTrustedSourceIp(sourceIp);
+  const sourceKey = createHmac('sha256', hmacSecret)
+    .update('openstay-password-source-v1:')
+    .update(canonicalSourceIp)
+    .digest('hex');
+  const ref = db.doc(`authRateLimits/${sourceKey}`);
+  const now = Timestamp.fromMillis(nowMs);
+  const cutoffMs = nowMs - PASSWORD_FAILURE_WINDOW_MS;
+
+  return db.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists) {
+      transaction.create(ref, {
+        windowStart: now,
+        failureTimes: [now],
+        cooldownUntil: null,
+        updatedAt: now,
+      });
+      return false;
+    }
+
+    const record = snapshot.data();
+    const failureTimes = record?.['failureTimes'];
+    const cooldownUntil = record?.['cooldownUntil'];
+    const windowStart = record?.['windowStart'];
+    if (!Array.isArray(failureTimes)
+        || failureTimes.length > MAX_PASSWORD_FAILURES_PER_SOURCE
+        || !failureTimes.every((time) => time instanceof Timestamp)
+        || (cooldownUntil !== null && !(cooldownUntil instanceof Timestamp))
+        || !(windowStart instanceof Timestamp)
+        || (failureTimes.length > 0
+          && windowStart.toMillis() !== failureTimes[failureTimes.length - 1].toMillis())) {
+      throw new HttpsError(
+        'failed-precondition',
+        'Password abuse-control state requires administrative reconciliation.',
+      );
+    }
+
+    if (cooldownUntil instanceof Timestamp && cooldownUntil.toMillis() > nowMs) return true;
+
+    const recentFailures = failureTimes.filter((time) => time.toMillis() > cutoffMs);
+    recentFailures.push(now);
+    const reachedLimit = recentFailures.length >= MAX_PASSWORD_FAILURES_PER_SOURCE;
+    transaction.set(ref, {
+      windowStart: now,
+      failureTimes: recentFailures,
+      cooldownUntil: reachedLimit
+        ? Timestamp.fromMillis(nowMs + PASSWORD_FAILURE_COOLDOWN_MS)
+        : null,
+      updatedAt: now,
+    });
+    return reachedLimit;
+  });
+}
+
+function assertSourceHmacSecret(value: string): void {
+  if (typeof value !== 'string' || Buffer.byteLength(value, 'utf8') < 32) {
+    throw new HttpsError('failed-precondition', 'Password abuse-control is not configured.');
+  }
+}
+
 async function verifyGoogleCredential(idToken: string): Promise<VerifiedGoogleCredential> {
   const audience = process.env['GOOGLE_OAUTH_CLIENT_ID']?.trim();
   if (!audience) {
@@ -937,10 +1220,25 @@ async function verifyGoogleCredential(idToken: string): Promise<VerifiedGoogleCr
   try {
     const ticket = await new OAuth2Client(audience).verifyIdToken({ idToken, audience });
     const payload = ticket.getPayload();
-    if (typeof payload?.sub !== 'string' || typeof payload.nonce !== 'string') {
-      throw new Error('Google ID token is missing its subject or nonce.');
+    if (typeof payload?.sub !== 'string'
+        || typeof payload.nonce !== 'string'
+        || typeof payload.iss !== 'string'
+        || (typeof payload.aud !== 'string' && !Array.isArray(payload.aud))
+        || (Array.isArray(payload.aud) && payload.aud.some((audience) => typeof audience !== 'string'))
+        || (payload.azp !== undefined && typeof payload.azp !== 'string')
+        || typeof payload.exp !== 'number'
+        || typeof payload.iat !== 'number') {
+      throw new Error('Google ID token is missing required claims.');
     }
-    return { sub: payload.sub, nonce: payload.nonce };
+    return {
+      sub: payload.sub,
+      nonce: payload.nonce,
+      issuer: payload.iss,
+      audience: payload.aud,
+      ...(typeof payload.azp === 'string' ? { authorizedParty: payload.azp } : {}),
+      expiresAtSeconds: payload.exp,
+      issuedAtSeconds: payload.iat,
+    };
   } catch {
     throw new HttpsError('unauthenticated', 'Google sign-in proof is invalid. Sign in again.');
   }
@@ -951,10 +1249,27 @@ async function verifyGoogleCredentialBinding(
   idToken: string,
   challengeId: string,
   verifyCredential: GoogleCredentialVerifier,
+  expectedAudience: string | undefined,
 ): Promise<VerifiedGoogleCredential> {
   const firebaseMeta = request.auth?.token['firebase'] as Record<string, unknown> | undefined;
   const credential = await verifyCredential(idToken);
-  if (credential.nonce !== challengeId) {
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const audiences = Array.isArray(credential.audience) ? credential.audience : [credential.audience];
+  const audienceIsValid = audiences.length > 0
+    && audiences.every((audience) => typeof audience === 'string' && audience.length > 0)
+    && audiences.includes(expectedAudience ?? '');
+  if (!expectedAudience
+      || (credential.issuer !== 'https://accounts.google.com' && credential.issuer !== 'accounts.google.com')
+      || !audienceIsValid
+      || (credential.authorizedParty !== undefined && credential.authorizedParty !== expectedAudience)
+      || (audiences.length > 1 && credential.authorizedParty !== expectedAudience)
+      || !Number.isSafeInteger(credential.expiresAtSeconds)
+      || credential.expiresAtSeconds <= nowSeconds
+      || !Number.isSafeInteger(credential.issuedAtSeconds)
+      || credential.issuedAtSeconds > nowSeconds + 60) {
+    throw new HttpsError('unauthenticated', 'Google sign-in proof is invalid. Sign in again.');
+  }
+  if (typeof credential.nonce !== 'string' || credential.nonce !== challengeId) {
     throw new HttpsError('permission-denied', 'The Google sign-in proof does not match this attempt.');
   }
   const firebaseIdentities = firebaseMeta?.['identities'];
@@ -1051,6 +1366,12 @@ function normalizeAttemptId(value: unknown): string {
 
 function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
+}
+
+function getCleanupErrorCode(error: unknown): string {
+  return isRecord(error) && (typeof error['code'] === 'string' || typeof error['code'] === 'number')
+    ? String(error['code'])
+    : 'unknown';
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -101,6 +101,16 @@ test('both callable wrappers enforce App Check and declare the same region', asy
       expiresAt: Timestamp.fromMillis(now.toMillis() + 8 * 60 * 60 * 1000),
       revokedAt: null,
     });
+    const cutoff = Timestamp.fromMillis(0);
+    await getFirestore(firebaseApp).doc('users/app-check-test-user').set({
+      accountStatus: 'active',
+      sessionRevokedBefore: cutoff,
+    });
+    await getFirestore(firebaseApp).doc('userSecurityState/app-check-test-user').set({
+      uid: 'app-check-test-user',
+      disabled: false,
+      revokedBefore: cutoff,
+    });
     getAuth(firebaseApp).verifyIdToken = async (token) => {
       if (token !== 'valid-auth') throw new Error('Invalid auth token');
       return { uid: 'app-check-test-user', email_verified: true, sid };

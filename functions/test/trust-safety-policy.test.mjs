@@ -35,7 +35,11 @@ const call = async (uid, data, emailVerified = true) => {
 };
 
 async function seedUser(uid, accountStatus = 'active') {
-  await db.doc(`users/${uid}`).set({ uid, accountStatus });
+  const cutoff = Timestamp.fromMillis(0);
+  await Promise.all([
+    db.doc(`users/${uid}`).set({ uid, accountStatus, sessionRevokedBefore: cutoff }),
+    db.doc(`userSecurityState/${uid}`).set({ uid, disabled: false, revokedBefore: cutoff }),
+  ]);
 }
 
 async function seedStaff(uid, role) {

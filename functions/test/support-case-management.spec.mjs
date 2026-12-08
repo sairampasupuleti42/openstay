@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { after, test } from 'node:test';
 import { deleteApp, initializeApp } from 'firebase-admin/app';
 import { Timestamp } from 'firebase-admin/firestore';
@@ -240,13 +241,33 @@ function fakeDb(seed = {}, options = {}) {
   return db;
 }
 
+const sessionId = (uid) => createHash('sha256').update(uid).digest('hex');
+
+function sessionUser(uid) {
+  const sid = sessionId(uid);
+  const createdAt = now;
+  const cutoff = Timestamp.fromMillis(0);
+  return {
+    [`users/${uid}`]: { accountStatus: 'active', sessionRevokedBefore: cutoff },
+    [`userSecurityState/${uid}`]: { uid, disabled: false, revokedBefore: cutoff },
+    [`userSessions/${sid}`]: {
+      sessionId: sid,
+      uid,
+      mode: 'browser-session',
+      createdAt,
+      expiresAt: Timestamp.fromMillis(createdAt.toMillis() + 8 * 60 * 60 * 1000),
+      revokedAt: null,
+    },
+  };
+}
+
 function request(uid, data = {}) {
-  return { auth: { uid, token: { email_verified: true } }, data };
+  return { auth: { uid, token: { email_verified: true, sid: sessionId(uid) } }, data };
 }
 
 function supportUser(uid, overrides = {}) {
   return {
-    [`users/${uid}`]: { accountStatus: 'active' },
+    ...sessionUser(uid),
     [`staffRoles/${uid}`]: { role: 'SUPPORT', status: 'active' },
     [`userRestrictions/${uid}`]: { uid, activeScopes: {}, ...overrides },
   };
@@ -572,7 +593,8 @@ test('only active, unrestricted SUPPORT staff can read support cases', async () 
 
   for (const role of ['MODERATOR', 'APPEALS_REVIEWER', 'SUPER_ADMIN']) {
     const deniedDb = fakeDb({
-      'users/staff-1': { accountStatus: 'active' },
+      ...sessionUser('staff-1'),
+      'users/staff-1': { ...sessionUser('staff-1')['users/staff-1'], accountStatus: 'active' },
       'staffRoles/staff-1': { role, status: 'active' },
       'userRestrictions/staff-1': { uid: 'staff-1', activeScopes: {} },
       [`memberSupportRequests/${CASE_ID}`]: staffCase(),
@@ -594,7 +616,8 @@ test('only active, unrestricted SUPPORT staff can read support cases', async () 
   );
 
   const restrictedDb = fakeDb({
-    'users/restricted': { accountStatus: 'active' },
+    ...sessionUser('restricted'),
+    'users/restricted': { ...sessionUser('restricted')['users/restricted'], accountStatus: 'active' },
     'staffRoles/restricted': { role: 'SUPPORT', status: 'active' },
     'userRestrictions/restricted': {
       uid: 'restricted',
@@ -804,6 +827,7 @@ test('a retried conflict denial does not commit when actor eligibility is revoke
 test('member history remains owner-scoped and excludes assignment and staff notes', async () => {
   const memberCase = staffCase();
   const db = fakeDb({
+    ...sessionUser('member-1'),
     [`memberSupportRequests/${CASE_ID}`]: memberCase,
     [`memberSupportRequests/${'b'.repeat(64)}`]: {
       ...staffCase(),
@@ -820,6 +844,7 @@ test('member history remains owner-scoped and excludes assignment and staff note
 
   memberCase.memberUid = 'member-1';
   const ownDb = fakeDb({
+    ...sessionUser('member-1'),
     [`memberSupportRequests/${CASE_ID}`]: {
       ...memberCase,
       assignedTo: 'support-1',
@@ -841,7 +866,8 @@ test('assignment is limited to eligible SUPPORT staff and status changes follow 
   const db = fakeDb({
     ...supportUser('support-1'),
     ...supportUser('support-2'),
-    'users/member-1': { accountStatus: 'active' },
+    ...sessionUser('member-1'),
+    'users/member-1': { ...sessionUser('member-1')['users/member-1'], accountStatus: 'active' },
     'userRestrictions/member-1': { uid: 'member-1', activeScopes: {} },
     [`memberSupportRequests/${CASE_ID}`]: staffCase(),
   });
@@ -917,6 +943,7 @@ test('notes are staff-only, assigned-handler controlled, and audit entries omit 
   const db = fakeDb({
     ...supportUser('support-1'),
     ...supportUser('support-2'),
+    ...sessionUser('member-1'),
     [`memberSupportRequests/${CASE_ID}`]: staffCase({ assignedTo: 'support-1' }),
   });
   await assert.rejects(addStaffCaseNote(request('support-2', {

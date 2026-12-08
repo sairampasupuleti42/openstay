@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { after, test } from 'node:test';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { Timestamp } from 'firebase-admin/firestore';
@@ -11,8 +12,9 @@ import {
 const app = initializeApp({ projectId: 'member-support-unit-tests' });
 after(async () => deleteApp(app));
 
+const sessionId = (uid) => createHash('sha256').update(uid).digest('hex');
 const call = (uid, data, emailVerified = true) => ({
-  auth: uid ? { uid, token: { email_verified: emailVerified } } : undefined,
+  auth: uid ? { uid, token: { email_verified: emailVerified, sid: sessionId(uid) } } : undefined,
   data,
 });
 
@@ -26,6 +28,26 @@ function snapshot(path, data) {
 
 function fakeDb(seed = {}) {
   const documents = new Map(Object.entries(seed));
+  for (const uid of ['member-1', 'member-2']) {
+    const sid = sessionId(uid);
+    const createdAt = Timestamp.now();
+    const cutoff = Timestamp.fromMillis(0);
+    documents.set(`userSessions/${sid}`, {
+      sessionId: sid,
+      uid,
+      mode: 'browser-session',
+      createdAt,
+      expiresAt: Timestamp.fromMillis(createdAt.toMillis() + 8 * 60 * 60 * 1000),
+      revokedAt: null,
+    });
+    documents.set(`userSecurityState/${uid}`, { uid, disabled: false, revokedBefore: cutoff });
+    const profilePath = `users/${uid}`;
+    documents.set(profilePath, {
+      ...(documents.get(profilePath) ?? {}),
+      accountStatus: 'active',
+      sessionRevokedBefore: cutoff,
+    });
+  }
   const reference = (path) => ({
     path,
     id: path.split('/').at(-1),
@@ -116,7 +138,10 @@ test('idempotent submissions do not duplicate records and reject key reuse with 
     submitRequest(call('member-1', { message: 'Different issue', idempotencyKey: key }), db),
     { code: 'already-exists' },
   );
-  assert.equal(db.documents.size, 1);
+  assert.equal(
+    [...db.documents.keys()].filter((path) => path.startsWith('memberSupportRequests/')).length,
+    1,
+  );
 });
 
 test('history queries scope results to the caller and reject another member’s cursor', async () => {

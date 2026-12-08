@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { deleteApp, initializeApp } from 'firebase-admin/app';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { ensureTestSession, testSessionId } from './helpers/session-fixture.mjs';
 import { readSupportCaseMetrics } from '../lib/support/member-support.js';
 import { purgeExpiredSupportConflictDenials } from '../lib/trust-safety/retention.js';
 
@@ -13,13 +14,20 @@ if (process.env.GCLOUD_PROJECT !== 'demo-openstay'
 const app = initializeApp({ projectId: 'demo-openstay' });
 const db = getFirestore(app);
 after(async () => deleteApp(app));
-const call = (uid) => ({ auth: { uid, token: { email_verified: true } }, data: {} });
+const call = (uid) => ({
+  auth: { uid, token: { email_verified: true, sid: testSessionId(uid) } },
+  data: {},
+});
 
 test('concurrent case ownership changes cannot produce mixed support metric buckets', async () => {
   const uid = 'contention-support';
   const now = Timestamp.now();
+  await ensureTestSession(db, uid);
   const batch = db.batch();
-  batch.set(db.doc(`users/${uid}`), { accountStatus: 'active' });
+  batch.set(db.doc(`users/${uid}`), {
+    accountStatus: 'active',
+    sessionRevokedBefore: Timestamp.fromMillis(0),
+  });
   batch.set(db.doc(`staffRoles/${uid}`), { role: 'SUPPORT', status: 'active' });
   const refs = [];
   for (const [statusIndex, status] of ['submitted', 'in_progress', 'resolved', 'closed'].entries()) {

@@ -71,9 +71,17 @@ function listing(uid, listingId, overrides = {}) {
   };
 }
 
+async function seedActiveUser(uid) {
+  const cutoff = Timestamp.fromMillis(0);
+  await Promise.all([
+    db.doc(`users/${uid}`).set({ accountStatus: 'active', sessionRevokedBefore: cutoff }),
+    db.doc(`userSecurityState/${uid}`).set({ uid, disabled: false, revokedBefore: cutoff }),
+  ]);
+}
+
 async function seedHost(uid, consent = {}) {
   const now = Timestamp.now();
-  await db.doc(`users/${uid}`).set({ accountStatus: 'active' });
+  await seedActiveUser(uid);
   await db.doc(`hostProfiles/${uid}`).set({
     uid,
     displayName: 'Host',
@@ -355,7 +363,7 @@ test('validates authentication, strict input, ownership, account and consent pre
 
   const missingConsentUid = 'lifecycle-missing-consent';
   const now = Timestamp.now();
-  await db.doc(`users/${missingConsentUid}`).set({ accountStatus: 'active' });
+  await seedActiveUser(missingConsentUid);
   await db.doc(`hostProfiles/${missingConsentUid}`).set({
     uid: missingConsentUid,
     displayName: 'Host',
@@ -375,7 +383,7 @@ test('validates authentication, strict input, ownership, account and consent pre
   );
 
   const noProfileUid = 'lifecycle-no-profile';
-  await db.doc(`users/${noProfileUid}`).set({ accountStatus: 'active' });
+  await seedActiveUser(noProfileUid);
   await db.doc(`hostPrivate/${noProfileUid}`).set({
     uid: noProfileUid,
     termsVersion,
@@ -735,8 +743,10 @@ test('suspension serializes with simultaneous publication and resumption', async
     ]);
     assert.equal(suspension.status, 'fulfilled');
     if (transition.status === 'rejected') {
-      assert.equal(transition.reason.code, 'failed-precondition');
-      assert.equal(transition.reason.details.reason, 'account-not-active');
+      assert.ok(['failed-precondition', 'permission-denied'].includes(transition.reason.code));
+      if (transition.reason.code === 'failed-precondition') {
+        assert.equal(transition.reason.details.reason, 'account-not-active');
+      }
     }
     await pauseListingsForSuspendedAccount(db, uid);
     const current = (await db.doc(`listings/${listingId}`).get()).data();
@@ -1013,6 +1023,11 @@ test('lifecycle callable wrappers enforce App Check and use the hosting Function
       createdAt: now,
       expiresAt: Timestamp.fromMillis(now.toMillis() + 8 * 60 * 60 * 1000),
       revokedAt: null,
+    });
+    await getFirestore(firebaseApp).doc('userSecurityState/app-check-test-user').set({
+      uid: 'app-check-test-user',
+      disabled: false,
+      revokedBefore: Timestamp.fromMillis(0),
     });
     getAuth(firebaseApp).verifyIdToken = async (token) => {
       if (token !== 'valid-auth') throw new Error('Invalid auth token');

@@ -404,7 +404,7 @@ service cloud.firestore {
       }
 
       function validListingFields(listing) {
-        return listing.keys().hasOnly([
+        let allowedKeys = listing.keys().hasOnly([
             'listingId',
             'hostUid',
             'title',
@@ -426,8 +426,8 @@ service cloud.firestore {
             'publishedAt',
             'pausedAt',
             'archivedAt'
-          ])
-          && listing.keys().hasAll([
+          ]);
+        let requiredKeys = listing.keys().hasAll([
             'listingId',
             'hostUid',
             'title',
@@ -444,12 +444,14 @@ service cloud.firestore {
             'status',
             'createdAt',
             'updatedAt'
-          ])
-          && listing.listingId == listingId
+          ]);
+        return allowedKeys && requiredKeys
+          ? listing.listingId == listingId
           && listing.listingId is string
           && listing.hostUid is string
           && listing.hostUid.size() >= 1
-          && listing.hostUid.size() <= 128;
+          && listing.hostUid.size() <= 128
+          : false;
       }
 
       function validListingDescription(listing) {
@@ -531,13 +533,16 @@ service cloud.firestore {
           && validOptionalTimestamp(listing, 'archivedAt');
       }
 
-      function validListing(listing) {
-        return validListingFields(listing)
-          && validListingDescription(listing)
-          && validListingCapacity(listing)
-          && validListingAmenities(listing)
-          && validListingHouseRules(listing)
-          && validListingTimestamps(listing);
+      function validListingContent(listing) {
+        return validListingDescription(listing)
+          ? (validListingCapacity(listing)
+            ? (validListingAmenities(listing)
+              ? (validListingHouseRules(listing)
+                ? validListingTimestamps(listing)
+                : false)
+              : false)
+            : false)
+          : false;
       }
 
       function hasCurrentHostConsent(hostUid) {
@@ -559,20 +564,27 @@ service cloud.firestore {
 
       function validNewDraft() {
         let listing = request.resource.data;
-        return listing.hostUid == request.auth.uid
-          && listing.status == 'draft'
-          && listing.createdAt == request.time
-          && listing.updatedAt == request.time
-          && (!('publishedAt' in listing) || listing.publishedAt == null)
-          && (!('pausedAt' in listing) || listing.pausedAt == null)
-          && (!('archivedAt' in listing) || listing.archivedAt == null)
-          && validListing(listing);
+        return validListingFields(listing)
+          ? (listing.hostUid == request.auth.uid
+            ? (listing.status == 'draft'
+              ? (listing.createdAt == request.time
+                ? (listing.updatedAt == request.time
+                  ? ((!('publishedAt' in listing) || listing.publishedAt == null)
+                    && (!('pausedAt' in listing) || listing.pausedAt == null)
+                    && (!('archivedAt' in listing) || listing.archivedAt == null)
+                    && validListingContent(listing))
+                  : false)
+                : false)
+              : false)
+            : false)
+          : false;
       }
 
       function validDraftUpdate() {
         let listing = request.resource.data;
-        return listing.updatedAt == request.time
-          && listing.diff(resource.data).affectedKeys().hasOnly([
+        return validListingFields(listing)
+          ? (listing.updatedAt == request.time
+            ? (listing.diff(resource.data).affectedKeys().hasOnly([
             'title',
             'description',
             'accommodationType',
@@ -587,22 +599,33 @@ service cloud.firestore {
             'amenities',
             'houseRules',
             'updatedAt'
-          ])
-          && validListing(listing);
+              ])
+              ? validListingContent(listing)
+              : false)
+            : false)
+          : false;
       }
 
       allow get: if request.auth != null && isOwner() && validSession();
       allow list: if isOwner() && validSession();
       allow create: if request.auth != null
-        && eligibleHostAccount(request.auth.uid)
-        && hasCurrentHostConsent(request.auth.uid)
-        && exists(/databases/$(database)/documents/hostProfiles/$(request.auth.uid))
-        && validNewDraft();
+        ? (eligibleHostAccount(request.auth.uid)
+          ? (hasCurrentHostConsent(request.auth.uid)
+            ? (exists(/databases/$(database)/documents/hostProfiles/$(request.auth.uid))
+              ? validNewDraft()
+              : false)
+            : false)
+          : false)
+        : false;
       allow update: if request.auth != null
-        && isOwner()
-        && eligibleHostAccount(request.auth.uid)
-        && resource.data.status == 'draft'
-        && validDraftUpdate();
+        ? (isOwner()
+          ? (eligibleHostAccount(request.auth.uid)
+            ? (resource.data.status == 'draft'
+              ? validDraftUpdate()
+              : false)
+            : false)
+          : false)
+        : false;
       allow delete: if false;
     }
 

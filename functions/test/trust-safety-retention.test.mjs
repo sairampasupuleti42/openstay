@@ -31,7 +31,7 @@ const call = async (userId, data) => {
 };
 };
 
-test('case legal holds are independent, audited, and pause linked retention cleanup', async () => {
+test('case legal holds are independent, audited, and pause linked retention cleanup', async (t) => {
   const adminUid = uid('retention-admin');
   const reporterUid = uid('retention-reporter');
   const targetUid = uid('retention-target');
@@ -65,7 +65,7 @@ test('case legal holds are independent, audited, and pause linked retention clea
     bindingVersion: 1,
   });
 
-  test('review retention purges content after 180 days and preserves only pending/held metadata', async () => {
+  await t.test('review retention purges content after 180 days and preserves only pending/held metadata', async () => {
     const now = Timestamp.now();
     const closedAt = Timestamp.fromMillis(now.toMillis() - 181 * 86_400_000);
     const expiredAt = Timestamp.fromMillis(closedAt.toMillis() + 180 * 86_400_000);

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { deleteApp, initializeApp } from 'firebase-admin/app';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { ensureTestSession, testSessionId } from './helpers/session-fixture.mjs';
 import {
   addStaffCaseNote, getStaffCase, listMyRequests, listStaffCaseNotes, listStaffCases,
   readSupportCaseMetrics, setCaseAssignment, transitionCaseStatus,
@@ -17,7 +18,7 @@ const app = initializeApp({ projectId: 'demo-openstay' });
 const db = getFirestore(app);
 after(async () => deleteApp(app));
 const call = (uid, data = {}) => ({
-  auth: uid ? { uid, token: { email_verified: true } } : undefined,
+  auth: uid ? { uid, token: { email_verified: true, sid: testSessionId(uid) } } : undefined,
   data,
 });
 const id = (number) => number.toString(16).padStart(64, '0');
@@ -26,14 +27,19 @@ const supportCase = (memberUid, status = 'submitted', assignedTo = null) => ({
   memberUid, status, assignedTo, message: 'private message', createdAt: now, updatedAt: now,
 });
 async function seedStaff(uid, role = 'SUPPORT') {
+  await ensureTestSession(db, uid);
   await Promise.all([
-    db.doc(`users/${uid}`).set({ accountStatus: 'active' }),
+    db.doc(`users/${uid}`).set({
+      accountStatus: 'active',
+      sessionRevokedBefore: Timestamp.fromMillis(0),
+    }),
     db.doc(`staffRoles/${uid}`).set({ role, status: 'active' }),
   ]);
 }
 
 test('support metrics exclude self cases and suppress a four-case eligible bucket', async () => {
   await seedStaff('runtime-support');
+  await ensureTestSession(db, 'runtime-member');
   const refs = [];
   let number = 1;
   for (const status of ['submitted', 'in_progress', 'resolved', 'closed']) {
@@ -57,6 +63,7 @@ test('support metrics exclude self cases and suppress a four-case eligible bucke
 });
 
 test('support access enforces stored ownership, staff authorization and assignment in Firestore transactions', async () => {
+  await ensureTestSession(db, 'runtime-member');
   await Promise.all([seedStaff('runtime-support'), seedStaff('runtime-handler'), seedStaff('runtime-moderator', 'MODERATOR')]);
   const self = id(101);
   const other = id(102);

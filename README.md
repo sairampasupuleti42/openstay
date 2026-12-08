@@ -52,8 +52,12 @@ limitations, and [M5.10 host–traveler experience integration](docs/m5.10-host-
 for host profile editing and visibility controls, listing lifecycle UI integration,
 authoritative dashboard summaries, unread notification indicators, cache bypass
 for request detail reloads, and stale-async concurrency protections. Photo uploads
-and the authorized staff moderation, investigation, appeal, and report-resolution
-workflows remain unimplemented.
+remain unimplemented. Staff trust-and-safety case management, moderation,
+independent appeal review, and support workflows have application routes and
+server-side callable authorization; operational staffing and production
+configuration remain release prerequisites. See the
+[consolidated Phase 6 and M1-M6 release report](docs/phase-6-consolidated-go-gap-report-2026-12-08.md)
+for current implementation evidence and unresolved deployment gates.
 
 ### Prerequisites
 
@@ -408,7 +412,10 @@ does not mark M5.10 release-complete or clear its release gates.
 
 The consolidated M5.1–M5.6 audit, Phase 6 issue register, local verification
 evidence, operator actions, and remaining release gates are recorded in
-[the Phase 6 review and readiness report](docs/phase-6-review-moderation-session-reliability.md).
+[the current Phase 6 consolidated report](docs/phase-6-consolidated-go-gap-report-2026-12-08.md).
+The earlier
+[Phase 6 review and readiness report](docs/phase-6-review-moderation-session-reliability.md)
+remains a historical record.
 The M5.20 historical **NO-GO** remains unchanged; local emulator results do
 not verify production configuration or authorize deployment.
 

@@ -1,6 +1,71 @@
 # Phase 6: Session security architecture
 
-## Current remediation status — 2026-12-08
+## Final verification and current blockers — 2026-12-08
+
+**Decision: NO-GO — Phase 6 implementation and release blockers remain.**
+The complete local hosting, session, Rules and callable-boundary suites pass
+185/185, 24/24, 187/187 and 282/282, respectively. Angular app/spec
+type-checking and seven authentication/session/cache spec files also pass
+(57/57). Separate data-export and support regressions pass 8/8, 36/36, 3/3
+and 2/2 under isolated test processes/emulators. The Functions build and
+generated-output parity pass. Full Angular
+application builds repeatedly receive SIGTERM (exit 143); cgroup OOM counters
+remain zero, but the external signal source is unknown, so no full Angular
+build pass is claimed.
+
+The latest complete session rerun passed 24/24. The first complete Rules run
+cancelled nine tests after a nested listing-consent operation remained pending;
+it had 75 passes and no assertion failures. The isolated listing test passed
+17/17 and a fresh complete Rules rerun passed 187/187. No expression-budget
+warning, emulator port conflict, or OOM was observed. The transient SDK promise
+cause remains unidentified and the cancelled run is not counted as a pass.
+Angular app/spec typechecking passed; an isolated full Angular build again
+exited 143 without a compiler diagnostic.
+
+The current password abuse control uses a trusted-ingress HMAC source
+identifier, a 20-failure rolling 15-minute window and a 15-minute cooldown.
+It does not persist raw IP addresses or key lockout by email/UID, and
+successful authentication bypasses the failure budget. However, the Firebase
+password verification call occurs before recording the failed attempt, so the
+cooldown does not prevent upstream password checks during the cooldown window.
+The ingress attestation and HMAC secret are not provisioned or verified in a
+deployed environment. The approved effective source-throttle requirement is
+therefore **OPEN**.
+
+Google ID-token verification uses `google-auth-library.verifyIdToken` and
+checks issuer, audience, expiry/issue time, nonce, challenge and identity
+binding. The 24-test session suite uses an injected verifier for its claim and
+replay cases; live Google/OAuth configuration remains unverified. Challenge
+admission is capped at 100 per five-minute bucket, and cleanup conditionally
+deletes at most 200 expired records per collection while observing backlog.
+Production convergence under sustained creation is not established.
+
+The unresolved implementation/owner items are registration email
+enumeration, an authorized and auditable recovery path for malformed security
+state, trusted ingress and secret provisioning, and live provider/App Check
+configuration. The consolidated
+[Phase 6 report](./phase-6-consolidated-go-gap-report-2026-12-08.md) contains
+the current phase matrix, endpoint inventory, finding register, test commands,
+and production limitations. M5.20's historical NO-GO is unchanged.
+
+## Historical verification snapshot — superseded
+
+The following status was recorded before the final clean reruns. Its old test
+counts and challenge-admission statements are not current evidence.
+
+**Final verification recovery:** Complete local session and Rules suites
+passed 20/20 and 187/187, respectively, and the callable boundary test passed
+282/282. A no-worker Node test run with bounded Java/Node heaps completed;
+earlier termination-signal causes remain unknown. Runtime boundary tests cover
+anonymous calls for all 94 non-public exports and missing/revoked sessions for
+92; Google reauthentication uses separate transactional session validation,
+and single-session revocation deliberately permits idempotent retries. Staff
+and listing fixtures were corrected and their complete files passed 7/7 and
+22/22. The
+[consolidated report](./phase-6-consolidated-go-gap-report-2026-12-08.md)
+contains the current endpoint matrix, limitations and commands. The decision
+remains **NO-GO** because the credential throttle, registration enumeration,
+challenge admission/capacity and authorized recovery remain open.
 
 **Remediation is incomplete; production release remains NO-GO.** M5.20's
 historical NO-GO status is unchanged. The
@@ -9,10 +74,42 @@ records the current review, including the unresolved source-cooldown policy
 conflict and the locally implemented cutoff consistency check across session
 validation, issuance, Google reauthentication, and Rules. Session-record
 cleanup uses bounded five-minute batches with conditional deletes, but
-challenge admission remains unbounded. Focused tests passed, but broader
-regressions were interrupted and remain unverified. The entries below this
-status section record earlier investigation snapshots; where they conflict
-with the consolidated report, that report describes the current worktree.
+challenge admission remains unbounded. The complete final session suite passed
+20/20, and the complete post-refactor Rules suite passed 187/187. Earlier
+attempts were interrupted. The entries below this status section record
+earlier investigation snapshots; where they conflict with the consolidated
+report, that report describes the current worktree.
+
+### Earlier local follow-up — 2026-12-08
+
+Google ID-token processing now explicitly validates issuer, configured
+audience, expiry, issue time, and challenge nonce after signature verification.
+Synthetic injected-verifier tests pass; live Google provider behavior remains
+unverified. Cleanup now orders eligible timestamp records oldest-first,
+conditionally deletes at most 200 per collection, observes a 201-record page
+for backlog indication, skips malformed expiry types, and emits structured
+counts, age, backlog, and sanitized failure logs. This still does not bound
+challenge creation or prove backlog convergence.
+
+Listing Rules use staged conditional validation without removing authorization
+or schema checks. The focused post-refactor Rules selection passed 116/116
+with no expression-budget warnings; an isolated listing test passed 17/17.
+The full final session suite passed 20/20. The full Rules suite was attempted
+twice after the refactor but its test worker terminated mid-listing group
+(68/69 and 70/71 test-runner counts, each with a failed test-file worker and no
+underlying assertion report). The cause remains unestablished; the direct
+retry lost its emulator and timed out, so it is not counted. Phase 6 remains
+NO-GO.
+
+C3 source inventory found 100 callable exports, with all source names present
+in the generated runtime. Ninety protected business callables across 22
+modules and two protected auth/session callables use `assertValidSession`.
+Google reauthentication performs its own transactional state validation;
+single-session revocation permits owner-bound idempotent retries. Four auth
+bootstrap and two public listing callables are the explicit public exceptions.
+The later runtime boundary test is described in the current status above.
+A fresh isolated TypeScript build matched `functions/lib` recursively,
+including the registered five-minute session cleanup schedule.
 
 ### Implemented changes
 
@@ -36,20 +133,16 @@ with the consolidated report, that report describes the current worktree.
   flow, with the challenge additionally bound to the authenticated UID,
   existing session ID, and immutable session mode; it preserves that session
   ID and expiry while rejecting exact provider-token replay.
-- **Password lockout:** Removed the normalized-email Firestore attempt counter.
-  A third party can no longer consume an application-maintained allowance
-  shared by that email, and failed attempts no longer create unbounded
-  per-address counter documents. Local Auth tests cover concurrent wrong
-  passwords, case/whitespace variants, successful login after abuse, and
-  matching wrong-password/nonexistent-account sign-in errors. Firebase Auth's
-  own production abuse controls were not exercised. This removes the
-  victim-targetable application lockout but leaves no application-level
-  credential-stuffing throttle; App Check is not a per-account rate limiter.
-  A privacy-preserving abuse-control policy and verification of deployed
-  Firebase Auth protections remain owner decisions. Registration still
-  returns an `already-exists` error for an existing email; eliminating that
-  registration enumeration difference requires an owner-approved signup and
-  verification flow decision.
+- **Password abuse control (current source; not an effective upstream
+  throttle):** The normalized-email counter remains removed. The current
+  implementation computes a trusted-ingress HMAC source identifier and
+  enforces a 20-failure/15-minute window with a 15-minute cooldown, without
+  storing raw IPs or blocking successful authentication. Since the counter is
+  updated only after Firebase password verification, it does not prevent
+  upstream password checks during cooldown. The trusted-ingress attestation
+  and secret have not been provisioned or verified. Registration still
+  returns `already-exists` for an existing email; an enumeration-resistant
+  registration/recovery flow remains open pending an approved UX and policy.
 - **Account-wide revocation:** Both Rules copies require a present security
   state with matching UID, `disabled == false`, a timestamp `revokedBefore`,
   and a session created at or after the cutoff on `validSession()` paths.
@@ -103,13 +196,13 @@ do not validate a real Google ID token. The emulators shut down after each run.
 - No live Google OAuth client was used. The runtime must be configured with the
   correct `GOOGLE_OAUTH_CLIENT_ID`, then real provider nonce/audience/subject
   behavior must be verified before release.
-- Firebase Auth production rate controls and provider-specific email
-  enumeration behavior are unverified. The callable sign-in error is
-  indistinguishable for a wrong password and an unknown email, but the
-  application has no replacement credential-stuffing throttle after removing
-  the targetable email counter. Owner approval is needed for a
-  privacy-preserving abuse-control policy and an enumeration-resistant
-  registration/verification design; this is a residual medium-severity risk.
+- Firebase Auth production abuse controls, trusted-ingress deployment and
+  HMAC-secret provisioning are unverified. The application source has a
+  source-HMAC cooldown, but it does not stop upstream password verification;
+  that approved requirement remains open. Password sign-in errors are
+  indistinguishable for wrong-password and unknown-email cases, while
+  registration still exposes `already-exists`. An enumeration-resistant
+  registration/recovery flow remains a product/security decision.
 - No migration or backfill was run. Existing accounts with missing or malformed
   security state, or profiles with a missing, invalid, or inconsistent cutoff
   mirror where required, fail closed and need an owner-approved reconciliation
