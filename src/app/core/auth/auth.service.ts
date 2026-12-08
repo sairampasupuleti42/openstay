@@ -70,6 +70,13 @@ type AuthSessionFailureReason =
 
 type SessionCleanupOutcome = 'revoked' | 'revoke-failed' | 'not-attempted';
 
+class PasswordSignInRejectedError extends Error {
+  constructor() {
+    super('PASSWORD_SIGN_IN_REJECTED');
+    this.name = 'PasswordSignInRejectedError';
+  }
+}
+
 /** Internal failure with a stable code for the UI and a non-sensitive reason for diagnostics. */
 export class AuthSessionError extends Error {
   readonly code: 'AUTH_SESSION_METADATA_INVALID' | 'AUTH_SESSION_STORAGE_UNAVAILABLE' | 'AUTH_SERVICE_UNAVAILABLE';
@@ -828,11 +835,18 @@ export class AuthService {
           correlationId: attemptId ? await sessionCorrelationId(attemptId) : 'none',
         });
       }
+      if (name === 'signInWithPasswordSession'
+          && ['functions/unauthenticated', 'unauthenticated'].includes(safeCallableCode(error))) {
+        throw new PasswordSignInRejectedError();
+      }
       throw error;
     }
   }
 
   getErrorMessage(error: unknown): string {
+    if (error instanceof PasswordSignInRejectedError) {
+      return 'Sign-in could not be verified. Check your email and password and try again. If the problem persists, contact support.';
+    }
     if (error instanceof Error && [
       'USERNAME_TAKEN',
       'USERNAME_CONFLICT',

@@ -824,6 +824,28 @@ describe('AuthService', () => {
       expect(window.localStorage.length).toBe(0);
     }
 
+    it('does not describe an unauthenticated password callable response as an expired session', async () => {
+      const { service, auth } = await setup();
+      authMocks.httpsCallable.mockReturnValue(vi.fn().mockRejectedValue({
+        code: 'functions/unauthenticated',
+        message: 'UNAUTHENTICATED',
+      }));
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        const failure = await service.signIn('member@example.com', 'password').catch((error) => error);
+        expect(service.getErrorMessage(failure)).toBe(
+          'Sign-in could not be verified. Check your email and password and try again. If the problem persists, contact support.',
+        );
+        expect(authMocks.signInWithCustomToken).not.toHaveBeenCalled();
+        expect(auth.currentUser).toBeNull();
+        expectNoStoredMetadata();
+        expect(service.getErrorMessage(new Error('AUTH_SESSION_EXPIRED')))
+          .toBe('Your session has expired. Sign in again and retry.');
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
     it('stores browser-session metadata only in sessionStorage when Remember is unchecked', async () => {
       const { service, user } = await setup();
       await service.signIn('member@example.com', 'password', false);
