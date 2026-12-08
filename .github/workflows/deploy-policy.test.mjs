@@ -29,7 +29,12 @@ test('only blocked production job can deploy and validates configuration and cre
     if (file !== 'deploy.yml') assert.doesNotMatch(text, /action-hosting-deploy|firebase\s+deploy|workflow_call/);
   }
   assert.equal((workflow.match(/action-hosting-deploy/g) ?? []).length, 1);
-  assert.doesNotMatch(workflow, /firebase\s+deploy|workflow_call/);
+  assert.doesNotMatch(workflow, /workflow_call/);
+  const rulesDeploys = workflow.match(/firebase-tools@\S+ deploy --only firestore:rules --project open-stay/g) ?? [];
+  assert.equal(rulesDeploys.length, 1);
+  assert.equal((workflow.match(/firebase\s+deploy|firebase-tools@\S+ deploy/g) ?? []).length, 1);
+  assert.ok(deploy.includes('firebase-tools@latest deploy --only firestore:rules'), 'rules deploy must live in the gated job');
+  assert.ok(deploy.indexOf('Deploy Firestore rules') < deploy.indexOf('action-hosting-deploy'));
   assert.match(deploy, /run: npm run config:firebase/);
   assert.match(deploy, /run: node scripts\/validate-firebase-deployment\.mjs/);
   assert.match(deploy, /firebaseServiceAccount:\s*\${{\s*secrets\./);
