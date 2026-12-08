@@ -24,6 +24,7 @@ import { UserProfileService } from '../services/user-profile.service';
 import { UserProfile } from '../models/user.model';
 import { backendErrorMessage } from '../errors/backend-error-message';
 import { BrowserCacheService } from '../cache/browser-cache.service';
+import { AnalyticsService } from '../analytics/analytics.service';
 import {
   AuthPersistenceMode,
   AuthSessionMetadata,
@@ -219,10 +220,17 @@ export class AuthService {
   private readonly auth = inject(Auth);
   private readonly profiles = inject(UserProfileService);
   private readonly cache = inject(BrowserCacheService);
+  private readonly analytics = inject(AnalyticsService, { optional: true });
   private functions?: ReturnType<typeof import('firebase/functions').getFunctions>;
   private lastObservedUid: string | null | undefined;
   private pendingAuthTransition: Promise<void> | null = null;
   private expiryTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingProfileRegistration: {
+    uid: string;
+    normalizedEmail: string;
+    credentialDigest: string;
+    rememberDevice: boolean;
+  } | null = null;
   readonly user$: Observable<User | null> = authState(this.auth).pipe(
     switchMap((user) => {
       this.clearCacheOnIdentityChange(user);
@@ -262,27 +270,73 @@ export class AuthService {
     profile: RegistrationProfile,
     rememberDevice = false,
   ): Promise<void> {
-    const attemptId = newAttemptId();
-    const user = await this.startAuthenticatedSession(
-      'registerWithPasswordSession',
-      attemptId,
-      rememberDevice,
-      async () => {
-        const issued = await this.callSessionFunction<
-          { email: string; password: string; rememberDevice: boolean; attemptId: string },
-          ServerSessionIssueResult
-        >('registerWithPasswordSession', { email, password, rememberDevice, attemptId });
-        return this.exchangeIssuedSession(issued, rememberDevice ? 'remembered' : 'browser-session');
-      },
-    );
+    const normalizedEmail = email.trim().toLowerCase();
+    const credentialDigest = await sha256Hex(`${normalizedEmail}\0${password}`);
+    const pending = this.pendingProfileRegistration;
+    let user: User;
+    if (
+      pending
+      && this.auth.currentUser?.uid === pending.uid
+      && pending.normalizedEmail === normalizedEmail
+      && pending.credentialDigest === credentialDigest
+      && await this.isSessionValid(this.auth.currentUser)
+    ) {
+      if (pending.rememberDevice !== rememberDevice) {
+        const attemptId = newAttemptId();
+        user = await this.startAuthenticatedSession(
+          'signInWithPasswordSession',
+          attemptId,
+          rememberDevice,
+          async () => {
+            const issued = await this.callSessionFunction<
+              { email: string; password: string; rememberDevice: boolean; attemptId: string },
+              ServerSessionIssueResult
+            >('signInWithPasswordSession', { email, password, rememberDevice, attemptId });
+            return this.exchangeIssuedSession(issued, rememberDevice ? 'remembered' : 'browser-session');
+          },
+        );
+        this.pendingProfileRegistration = {
+          uid: user.uid,
+          normalizedEmail,
+          credentialDigest,
+          rememberDevice,
+        };
+      } else {
+        user = this.auth.currentUser;
+      }
+    } else {
+      this.pendingProfileRegistration = null;
+      const attemptId = newAttemptId();
+      user = await this.startAuthenticatedSession(
+        'registerWithPasswordSession',
+        attemptId,
+        rememberDevice,
+        async () => {
+          const issued = await this.callSessionFunction<
+            { email: string; password: string; rememberDevice: boolean; attemptId: string },
+            ServerSessionIssueResult
+          >('registerWithPasswordSession', { email, password, rememberDevice, attemptId });
+          return this.exchangeIssuedSession(issued, rememberDevice ? 'remembered' : 'browser-session');
+        },
+      );
+      this.pendingProfileRegistration = {
+        uid: user.uid,
+        normalizedEmail,
+        credentialDigest,
+        rememberDevice,
+      };
+    }
     await this.profiles.createInitialProfile(user, {
       displayName: profile.displayName,
       username: profile.username,
     });
-    await sendEmailVerification(user);
+    this.pendingProfileRegistration = null;
+    await this.sendVerificationBestEffort(user, 'register');
+    this.analytics?.trackEvent('sign_up_success', { method: 'password' });
   }
 
   async signIn(email: string, password: string, rememberDevice = false): Promise<User> {
+    this.pendingProfileRegistration = null;
     const attemptId = newAttemptId();
     const user = await this.startAuthenticatedSession(
       'signInWithPasswordSession',
@@ -297,14 +351,17 @@ export class AuthService {
       },
     );
     await this.ensureAccountAccess(user);
-    if (!user.emailVerified) await sendEmailVerification(user);
+    if (!user.emailVerified) await this.sendVerificationBestEffort(user, 'signIn');
+    this.analytics?.trackEvent('sign_in_success', { method: 'password' });
     return user;
   }
 
   async signInWithGoogle(rememberDevice = false): Promise<User> {
+    this.pendingProfileRegistration = null;
     const attemptId = newAttemptId();
     const bindingSecret = newGoogleBindingSecret();
     const bindingSecretHash = await sha256Hex(bindingSecret);
+    let isNewGoogleUser = false;
     const user = await this.startAuthenticatedSession(
       'establishGoogleSession',
       attemptId,
@@ -317,6 +374,12 @@ export class AuthService {
         const provider = new GoogleAuthProvider();
         provider.setCustomParameters({ nonce: challengeId });
         const result = await signInWithPopup(this.auth, provider);
+        const tokenResponse = (result as { _tokenResponse?: { isNewUser?: boolean } })._tokenResponse;
+        isNewGoogleUser = Boolean(
+          tokenResponse?.isNewUser
+          || (result.user?.metadata?.creationTime
+            && result.user.metadata.creationTime === result.user.metadata.lastSignInTime),
+        );
         const googleCredential = GoogleAuthProvider.credentialFromResult(result);
         if (!googleCredential?.idToken) {
           throw new Error('Google sign-in proof is missing. Please try again.');
@@ -334,8 +397,30 @@ export class AuthService {
       },
     );
     await this.ensureAccountAccess(user);
-    if (!user.emailVerified) await sendEmailVerification(user);
+    if (!user.emailVerified) await this.sendVerificationBestEffort(user, 'signInWithGoogle');
+    const createdGoogleAccount = isNewGoogleUser || Boolean(
+      user.metadata?.creationTime && user.metadata.creationTime === user.metadata.lastSignInTime,
+    );
+    this.analytics?.trackEvent(
+      createdGoogleAccount ? 'sign_up_success' : 'sign_in_success',
+      { method: 'google' },
+    );
     return user;
+  }
+
+  private async sendVerificationBestEffort(user: User, operation: string): Promise<void> {
+    try {
+      await sendEmailVerification(user);
+    } catch (error) {
+      if (isRecoverableAuthError(error)) {
+        console.warn('[auth] verification email deferred', {
+          operation,
+          code: safeCallableCode(error),
+        });
+        return;
+      }
+      throw error;
+    }
   }
 
   async sendPasswordReset(email: string): Promise<void> {
@@ -646,6 +731,9 @@ export class AuthService {
   }
 
   private clearIdentityData(uid: string): void {
+    if (this.pendingProfileRegistration?.uid === uid) {
+      this.pendingProfileRegistration = null;
+    }
     this.cache.clearForIdentity(uid);
     this.clearSessionMetadata(uid);
   }
@@ -924,6 +1012,18 @@ export class AuthService {
     const code = typeof error === 'object' && error !== null && 'code' in error
       ? String(error.code)
       : '';
+    const message = typeof error === 'object' && error !== null && 'message' in error
+      && typeof error.message === 'string'
+      ? error.message.trim()
+      : '';
+    if (code === 'functions/permission-denied' || code === 'permission-denied') {
+      if (/account has been disabled/i.test(message)) {
+        return 'This account has been disabled. Contact support for assistance.';
+      }
+      if (/account is unavailable/i.test(message)) {
+        return 'This account is no longer available. Contact support for assistance.';
+      }
+    }
     switch (code) {
       case 'auth/email-already-in-use':
         return 'An account already exists for this email. Try signing in instead.';
@@ -935,11 +1035,22 @@ export class AuthService {
         return 'Choose a stronger password with at least 8 characters.';
       case 'auth/invalid-email':
         return 'Enter a valid email address.';
+      case 'auth/user-disabled':
+        return 'This account has been disabled. Contact support for assistance.';
+      case 'auth/operation-not-allowed':
+        return 'This sign-in method is not currently enabled. Try another option or contact support.';
+      case 'auth/unauthorized-domain':
+        return 'Sign-in is not authorized from this domain. Contact support for assistance.';
+      case 'auth/account-exists-with-different-credential':
+        return 'An account already exists with this email using a different sign-in method. Sign in with your original method instead.';
+      case 'auth/requires-recent-login':
+        return 'Please re-authenticate to confirm your identity and try again.';
       case 'USERNAME_TAKEN':
       case 'USERNAME_CONFLICT':
         return 'That username is already in use. Choose another username.';
       case 'USERNAME_INVALID':
         return 'Use 3–20 lowercase letters, numbers, or underscores.';
+      case 'auth/cancelled-popup-request':
       case 'auth/popup-closed-by-user':
         return 'Google sign-in was cancelled.';
       case 'auth/popup-blocked':

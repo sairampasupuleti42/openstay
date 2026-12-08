@@ -110,13 +110,23 @@ describe('InstallBanner', () => {
     );
     fixture.detectChanges();
 
-    (fixture.nativeElement.querySelector('.install-banner__cta') as HTMLButtonElement).click();
-    await fixture.whenStable();
-    fixture.detectChanges();
+    const gtagSpy = vi.fn();
+    window.gtag = gtagSpy;
+    try {
+      (fixture.nativeElement.querySelector('.install-banner__cta') as HTMLButtonElement).click();
+      await fixture.whenStable();
+      fixture.detectChanges();
 
-    expect(prompt).toHaveBeenCalledOnce();
-    expect(pwaInstall.installMessage()).toContain('being installed');
-    expect(fixture.nativeElement.querySelector('.install-banner')).toBeNull();
+      expect(prompt).toHaveBeenCalledOnce();
+      expect(pwaInstall.installMessage()).toContain('being installed');
+      expect(fixture.nativeElement.querySelector('.install-banner')).toBeNull();
+      expect(gtagSpy).toHaveBeenCalledWith('event', 'pwa_install_click', {
+        surface: 'desktop_banner',
+        eligible: true,
+      });
+    } finally {
+      delete window.gtag;
+    }
   });
 
   it('dismisses cleanly when Not now is clicked', async () => {

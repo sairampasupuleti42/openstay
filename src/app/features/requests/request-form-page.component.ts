@@ -11,6 +11,7 @@ import {
   todayCalendarDate,
 } from '../../core/hosting/host-traveler-workflow-logic';
 import { PublicListingDetails } from '../../core/models/listing.model';
+import { AnalyticsService } from '../../core/analytics/analytics.service';
 import { HostingRequestService } from '../../core/services/hosting-request.service';
 import { ListingService } from '../../core/services/listing.service';
 import {
@@ -31,6 +32,7 @@ export class RequestFormPageComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly listings = inject(ListingService);
   private readonly requests = inject(HostingRequestService);
+  private readonly analytics = inject(AnalyticsService, { optional: true });
   private readonly fb = inject(FormBuilder).nonNullable;
   private readonly loadTracker = createAsyncGenerationTracker();
   readonly minArrivalDate = todayCalendarDate();
@@ -135,6 +137,7 @@ export class RequestFormPageComponent implements OnInit {
     try {
       const result = await this.requests.create({ listingId: this.listingId, ...values });
       this.requestId.set(result.requestId);
+      this.analytics?.trackEvent('stay_request_submitted');
     } catch (error) {
       this.error.set(this.requests.errorMessage(error));
     } finally {

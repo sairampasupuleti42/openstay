@@ -27,6 +27,7 @@ const authMocks = vi.hoisted(() => ({
   connectFunctionsEmulator: vi.fn(),
   initializeAppCheck: vi.fn(),
   getAppCheckToken: vi.fn(),
+  sendEmailVerification: vi.fn(),
 }));
 
 vi.mock('@angular/fire/app', async () => {
@@ -63,7 +64,7 @@ vi.mock('@angular/fire/auth', async () => {
     reauthenticateWithCredential: vi.fn(),
     reauthenticateWithPopup: authMocks.reauthenticateWithPopup,
     reload: vi.fn(),
-    sendEmailVerification: vi.fn(),
+    sendEmailVerification: authMocks.sendEmailVerification,
     sendPasswordResetEmail: vi.fn(),
     setPersistence: authMocks.setPersistence,
     signInWithCustomToken: authMocks.signInWithCustomToken,
@@ -91,6 +92,7 @@ describe('AuthService', () => {
     authMocks.connectFunctionsEmulator.mockReset();
     authMocks.initializeAppCheck.mockReset().mockReturnValue({});
     authMocks.getAppCheckToken.mockReset().mockResolvedValue({ token: 'app-check-token' });
+    authMocks.sendEmailVerification.mockReset().mockResolvedValue(undefined);
     authMocks.getFunctions.mockReturnValue({});
     authMocks.httpsCallable.mockImplementation((_fns: unknown, name: string) => {
       if (name === 'revokeCurrentSession') {
@@ -1164,6 +1166,174 @@ describe('AuthService', () => {
       await vi.waitFor(() => expect(signOutSpy).toHaveBeenCalled());
       expect(accepted).not.toContain(user);
       second.unsubscribe();
+    });
+
+    it('completes interrupted registration profile creation on retry without re-registering email', async () => {
+      const registeredUser = sessionUser('pending-profile-user', Date.now() - 1000);
+      Object.assign(registeredUser, { emailVerified: false });
+      const auth: { currentUser: User | null; signOut: typeof signOutSpy; authStateReady: () => Promise<void> } = {
+        currentUser: null,
+        signOut: signOutSpy,
+        authStateReady: vi.fn().mockResolvedValue(undefined),
+      };
+      activeAuth = auth;
+      const registerCallable = vi.fn().mockImplementation(async () => ({
+        data: validResponse('browser-session'),
+      }));
+      authMocks.httpsCallable.mockImplementation((_fns: unknown, name: string) => {
+        if (name === 'registerWithPasswordSession') return registerCallable;
+        return vi.fn().mockResolvedValue({ data: { revoked: true } });
+      });
+      authMocks.signInWithCustomToken.mockImplementation(async () => {
+        auth.currentUser = registeredUser;
+        return { user: registeredUser };
+      });
+      const createInitialProfile = vi.fn()
+        .mockRejectedValueOnce(Object.assign(new Error('The username is already in use.'), { code: 'functions/already-exists' }))
+        .mockResolvedValueOnce(undefined);
+      const { FirebaseApp } = await import('@angular/fire/app');
+      TestBed.configureTestingModule({
+        providers: [
+          AuthService,
+          BrowserCacheService,
+          { provide: FirebaseApp, useValue: {} },
+          { provide: Auth, useValue: auth },
+          { provide: UserProfileService, useValue: { createInitialProfile } },
+        ],
+      });
+      const service = TestBed.inject(AuthService);
+
+      await expect(service.register('new@example.com', 'OpenstayRoad!2026', {
+        displayName: 'New Member',
+        username: 'taken_name',
+      })).rejects.toThrow('The username is already in use.');
+
+      await expect(service.register('new@example.com', 'OpenstayRoad!2026', {
+        displayName: 'New Member',
+        username: 'fresh_name',
+      })).resolves.toBeUndefined();
+
+      expect(registerCallable).toHaveBeenCalledOnce();
+      expect(createInitialProfile).toHaveBeenCalledTimes(2);
+      expect(authMocks.sendEmailVerification).toHaveBeenCalledOnce();
+    });
+
+    it('completes sign-in and registration when verification email sending hits a recoverable limit', async () => {
+      const unverifiedUser = Object.assign(sessionUser('unverified-member', Date.now() - 1000), {
+        emailVerified: false,
+      });
+      const auth: { currentUser: User | null; signOut: typeof signOutSpy } = {
+        currentUser: null,
+        signOut: signOutSpy,
+      };
+      activeAuth = auth;
+      authMocks.httpsCallable.mockReturnValue(vi.fn().mockImplementation(async () => ({
+        data: validResponse('browser-session'),
+      })));
+      authMocks.signInWithCustomToken.mockImplementation(async () => {
+        auth.currentUser = unverifiedUser;
+        return { user: unverifiedUser };
+      });
+      authMocks.sendEmailVerification.mockRejectedValueOnce({ code: 'auth/too-many-requests' });
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const { FirebaseApp } = await import('@angular/fire/app');
+      TestBed.configureTestingModule({
+        providers: [
+          AuthService,
+          BrowserCacheService,
+          { provide: FirebaseApp, useValue: {} },
+          { provide: Auth, useValue: auth },
+          {
+            provide: UserProfileService,
+            useValue: { ensureProfile: vi.fn().mockResolvedValue({ uid: unverifiedUser.uid, accountStatus: 'active' }) },
+          },
+        ],
+      });
+      const service = TestBed.inject(AuthService);
+
+      await expect(service.signIn('unverified@example.com', 'OpenstayRoad!2026')).resolves.toBe(unverifiedUser);
+      expect(warn).toHaveBeenCalledWith('[auth] verification email deferred', {
+        operation: 'signIn',
+        code: 'auth/too-many-requests',
+      });
+      warn.mockRestore();
+    });
+
+    it('maps disabled account, provider configuration, and popup authorization errors cleanly', async () => {
+      const { service } = await setup();
+      expect(service.getErrorMessage({
+        code: 'functions/permission-denied',
+        message: 'This account has been disabled.',
+      })).toContain('disabled');
+      expect(service.getErrorMessage({
+        code: 'functions/permission-denied',
+        message: 'This account is unavailable.',
+      })).toContain('no longer available');
+      expect(service.getErrorMessage({ code: 'auth/operation-not-allowed' }))
+        .toContain('not currently enabled');
+      expect(service.getErrorMessage({ code: 'auth/unauthorized-domain' }))
+        .toContain('not authorized from this domain');
+      expect(service.getErrorMessage({ code: 'auth/account-exists-with-different-credential' }))
+        .toContain('different sign-in method');
+      expect(service.getErrorMessage({ code: 'auth/cancelled-popup-request' }))
+        .toBe('Google sign-in was cancelled.');
+    });
+
+    it('tracks sign_up_success and sign_in_success events via GA gtag without exposing PII', async () => {
+      const gtagSpy = vi.fn();
+      window.gtag = gtagSpy;
+      try {
+        const registeredUser = sessionUser('tracked-user', Date.now() - 1000);
+        Object.assign(registeredUser, { emailVerified: false });
+        const auth: { currentUser: User | null; signOut: typeof signOutSpy; authStateReady: () => Promise<void> } = {
+          currentUser: null,
+          signOut: signOutSpy,
+          authStateReady: vi.fn().mockResolvedValue(undefined),
+        };
+        activeAuth = auth;
+        authMocks.httpsCallable.mockReturnValue(vi.fn().mockImplementation(async () => ({
+          data: validResponse('browser-session'),
+        })));
+        authMocks.signInWithCustomToken.mockImplementation(async () => {
+          auth.currentUser = registeredUser;
+          return { user: registeredUser };
+        });
+        const createInitialProfile = vi.fn()
+          .mockRejectedValueOnce(new Error('profile write failed'))
+          .mockResolvedValueOnce(undefined);
+        const ensureProfile = vi.fn().mockResolvedValue({ uid: registeredUser.uid, accountStatus: 'active' });
+        const { FirebaseApp } = await import('@angular/fire/app');
+        TestBed.configureTestingModule({
+          providers: [
+            AuthService,
+            BrowserCacheService,
+            { provide: FirebaseApp, useValue: {} },
+            { provide: Auth, useValue: auth },
+            { provide: UserProfileService, useValue: { createInitialProfile, ensureProfile } },
+          ],
+        });
+        const service = TestBed.inject(AuthService);
+
+        await expect(service.register('traveler@example.com', 'OpenstayRoad!2026', {
+          displayName: 'Traveler One',
+          username: 'traveler_one',
+        })).rejects.toThrow('profile write failed');
+        expect(gtagSpy).not.toHaveBeenCalled();
+
+        await expect(service.register('traveler@example.com', 'OpenstayRoad!2026', {
+          displayName: 'Traveler One',
+          username: 'traveler_one',
+        })).resolves.toBeUndefined();
+        expect(gtagSpy).toHaveBeenCalledWith('event', 'sign_up_success', { method: 'password' });
+
+        gtagSpy.mockClear();
+        await expect(service.signIn('traveler@example.com', 'OpenstayRoad!2026')).resolves.toBe(registeredUser);
+        expect(gtagSpy).toHaveBeenCalledWith('event', 'sign_in_success', { method: 'password' });
+        expect(JSON.stringify(gtagSpy.mock.calls)).not.toContain('traveler@example.com');
+        expect(JSON.stringify(gtagSpy.mock.calls)).not.toContain('tracked-user');
+      } finally {
+        delete window.gtag;
+      }
     });
   });
 });

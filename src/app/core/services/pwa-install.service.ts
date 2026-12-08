@@ -18,12 +18,16 @@ import {
   shouldShowDesktopInstallBanner,
 } from './pwa-install-logic';
 
+import { AnalyticsService } from '../analytics/analytics.service';
+import { PwaInstallSurface } from '../analytics/analytics-events';
+
 export type InstallPromptResult = 'accepted' | 'dismissed' | 'unavailable' | 'error';
 
 @Injectable({ providedIn: 'root' })
 export class PwaInstallService {
   private readonly platformId = inject(PLATFORM_ID);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly analytics = inject(AnalyticsService, { optional: true });
   private readonly isBrowser = isPlatformBrowser(this.platformId);
 
   readonly isInstalled = signal(this.readInitialInstalledState());
@@ -64,6 +68,7 @@ export class PwaInstallService {
       this.deferredPrompt.set(null);
       this.isInstalled.set(true);
       this.installMessage.set('Openstay is installed.');
+      this.analytics?.trackEvent('pwa_installed');
     };
 
     const handleViewportUpdate = () => {
@@ -104,15 +109,20 @@ export class PwaInstallService {
     });
   }
 
-  async promptInstall(): Promise<InstallPromptResult> {
+  async promptInstall(surface: PwaInstallSurface = 'unknown'): Promise<InstallPromptResult> {
+    const prompt = this.deferredPrompt();
+    const eligible = Boolean(prompt) && !this.isPrompting();
+    this.analytics?.trackEvent('pwa_install_click', { surface, eligible });
+
     if (this.isPrompting()) {
+      this.analytics?.trackEvent('pwa_install_outcome', { surface, outcome: 'unavailable' });
       return 'unavailable';
     }
 
     this.installMessage.set('');
-    const prompt = this.deferredPrompt();
     if (!prompt) {
       this.installMessage.set(getManualInstallMessage());
+      this.analytics?.trackEvent('pwa_install_outcome', { surface, outcome: 'unavailable' });
       return 'unavailable';
     }
 
@@ -122,12 +132,14 @@ export class PwaInstallService {
       await prompt.prompt();
       const { outcome } = await prompt.userChoice;
       this.installMessage.set(getInstallOutcomeMessage(outcome));
+      this.analytics?.trackEvent('pwa_install_outcome', { surface, outcome });
       return outcome;
     } catch (error) {
       console.error('Could not open the Openstay installation prompt.', error);
       this.installMessage.set(
         'Openstay could not be installed automatically. Use your browser menu to select “Add to Home Screen” or “Install app”.',
       );
+      this.analytics?.trackEvent('pwa_install_outcome', { surface, outcome: 'error' });
       return 'error';
     } finally {
       this.isPrompting.set(false);
@@ -136,6 +148,7 @@ export class PwaInstallService {
 
   dismissBanner(): void {
     this.isDismissed.set(true);
+    this.analytics?.trackEvent('pwa_install_dismiss', { surface: 'desktop_banner' });
     if (!this.isBrowser || typeof sessionStorage === 'undefined') {
       return;
     }

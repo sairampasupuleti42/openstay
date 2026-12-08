@@ -4,6 +4,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { Router } from '@angular/router';
+import { AnalyticsService } from '../../../core/analytics/analytics.service';
 import { AuthService } from '../../../core/auth/auth.service';
 
 @Component({
@@ -14,6 +15,7 @@ import { AuthService } from '../../../core/auth/auth.service';
 })
 export class ProfileOnboardingPageComponent {
   private readonly auth = inject(AuthService);
+  private readonly analytics = inject(AnalyticsService, { optional: true });
   private readonly router = inject(Router);
   private readonly formBuilder = inject(FormBuilder).nonNullable;
   readonly isSubmitting = signal(false);
@@ -44,6 +46,7 @@ export class ProfileOnboardingPageComponent {
         bio: values.bio.trim(),
       };
       await this.auth.saveProfile(user.uid, profile);
+      this.analytics?.trackEvent('onboarding_completed');
       await this.router.navigateByUrl('/dashboard');
     } catch (error) {
       this.errorMessage.set(this.auth.getErrorMessage(error));

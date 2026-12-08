@@ -118,4 +118,48 @@ describe('PwaInstallService', () => {
     expect(service.showDesktopBanner()).toBe(false);
     expect(sessionStorage.getItem(INSTALL_BANNER_DISMISSED_STORAGE_KEY)).toBe('1');
   });
+
+  it('tracks install click, outcome, dismiss, and appinstalled events via window.gtag', async () => {
+    const gtagSpy = vi.fn();
+    window.gtag = gtagSpy;
+    mockMatchMedia(true, false);
+    const service = TestBed.inject(PwaInstallService);
+
+    await service.promptInstall('nav_menu');
+    expect(gtagSpy).toHaveBeenCalledWith('event', 'pwa_install_click', {
+      surface: 'nav_menu',
+      eligible: false,
+    });
+    expect(gtagSpy).toHaveBeenCalledWith('event', 'pwa_install_outcome', {
+      surface: 'nav_menu',
+      outcome: 'unavailable',
+    });
+
+    gtagSpy.mockClear();
+    window.dispatchEvent(
+      Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+        prompt: vi.fn().mockResolvedValue(undefined),
+        userChoice: Promise.resolve({ outcome: 'accepted' as const, platform: 'web' }),
+      }),
+    );
+
+    await service.promptInstall('desktop_banner');
+    expect(gtagSpy).toHaveBeenCalledWith('event', 'pwa_install_click', {
+      surface: 'desktop_banner',
+      eligible: true,
+    });
+    expect(gtagSpy).toHaveBeenCalledWith('event', 'pwa_install_outcome', {
+      surface: 'desktop_banner',
+      outcome: 'accepted',
+    });
+
+    service.dismissBanner();
+    expect(gtagSpy).toHaveBeenCalledWith('event', 'pwa_install_dismiss', {
+      surface: 'desktop_banner',
+    });
+
+    window.dispatchEvent(new Event('appinstalled'));
+    expect(gtagSpy).toHaveBeenCalledWith('event', 'pwa_installed', {});
+    delete window.gtag;
+  });
 });

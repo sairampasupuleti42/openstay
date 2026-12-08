@@ -7,11 +7,15 @@ import { AuthPageComponent } from './auth-page.component';
 
 describe('AuthPageComponent registration', () => {
   const register = vi.fn();
+  const signInWithGoogle = vi.fn();
+  const destinationFor = vi.fn();
   const navigateByUrl = vi.fn();
   const getErrorMessage = vi.fn();
 
   beforeEach(async () => {
     register.mockReset();
+    signInWithGoogle.mockReset();
+    destinationFor.mockReset();
     navigateByUrl.mockReset();
     getErrorMessage.mockReset();
     await TestBed.configureTestingModule({
@@ -27,7 +31,7 @@ describe('AuthPageComponent registration', () => {
         { provide: Router, useValue: { navigateByUrl } },
         {
           provide: AuthService,
-          useValue: { register, getErrorMessage },
+          useValue: { register, signInWithGoogle, destinationFor, getErrorMessage },
         },
       ],
     }).compileComponents();
@@ -156,5 +160,20 @@ describe('AuthPageComponent registration', () => {
 
     component.form.controls.password.setValue('OpenstayRoad!2026');
     expect(component.passwordStrength().label).toBe('Strong');
+  });
+
+  it('offers Continue with Google on the registration view', async () => {
+    signInWithGoogle.mockResolvedValue({ uid: 'google-user', emailVerified: true });
+    destinationFor.mockResolvedValue('/onboarding');
+    const fixture = TestBed.createComponent(AuthPageComponent);
+    fixture.detectChanges();
+
+    const googleButton = fixture.nativeElement.querySelector('.google-button') as HTMLButtonElement | null;
+    expect(googleButton).not.toBeNull();
+    googleButton?.click();
+    await fixture.whenStable();
+
+    expect(signInWithGoogle).toHaveBeenCalledWith(false);
+    expect(navigateByUrl).toHaveBeenCalledWith('/onboarding');
   });
 });

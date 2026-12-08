@@ -334,9 +334,14 @@ export async function registerPasswordSessionHandler(
   const attemptId = normalizeAttemptId(input['attemptId']);
   const attemptHash = sha256(`register:${email}:${attemptId}`);
 
+  const appCheckToken = extractAppCheckHeader(request);
+  const toolkitOptions: [options?: { appCheckToken?: string }] = appCheckToken
+    ? [{ appCheckToken }]
+    : [];
+
   let uid: string;
   try {
-    ({ uid } = await verifyWithIdentityToolkit('signUp', email, password));
+    ({ uid } = await verifyWithIdentityToolkit('signUp', email, password, ...toolkitOptions));
   } catch (error) {
     if (error instanceof HttpsError && error.code === 'already-exists') {
       const attemptSnap = await db.doc(`sessionAttempts/${attemptHash}`).get();
@@ -344,7 +349,12 @@ export async function registerPasswordSessionHandler(
         throw error;
       }
       // Require credential proof before allowing idempotent registration retry.
-      const verified = await verifyWithIdentityToolkit('signInWithPassword', email, password).catch(() => {
+      const verified = await verifyWithIdentityToolkit(
+        'signInWithPassword',
+        email,
+        password,
+        ...toolkitOptions,
+      ).catch(() => {
         throw error;
       });
       uid = verified.uid;
@@ -1090,6 +1100,7 @@ export type IdentityToolkitClient = (
   operation: 'signUp' | 'signInWithPassword',
   email: string,
   password: string,
+  options?: { appCheckToken?: string },
 ) => Promise<{ uid: string }>;
 
 async function verifyPasswordAttempt(
@@ -1100,8 +1111,12 @@ async function verifyPasswordAttempt(
   password: string,
   failureControl?: { sourceIp?: string; hmacSecret?: string; nowMs?: number },
 ): Promise<{ uid: string }> {
+  const appCheckToken = extractAppCheckHeader(request);
+  const toolkitOptions: [options?: { appCheckToken?: string }] = appCheckToken
+    ? [{ appCheckToken }]
+    : [];
   try {
-    return await verifyWithIdentityToolkit('signInWithPassword', email, password);
+    return await verifyWithIdentityToolkit('signInWithPassword', email, password, ...toolkitOptions);
   } catch (error) {
     if (!isRecord(error) || error['code'] !== 'unauthenticated') throw error;
     const hmacSecret = failureControl?.hmacSecret ?? SOURCE_HMAC_SECRET.value();
@@ -1313,10 +1328,18 @@ async function verifyGoogleCredentialBinding(
   return credential;
 }
 
+function extractAppCheckHeader(request: CallableRequest<unknown>): string | undefined {
+  const raw = request.rawRequest?.headers?.['x-firebase-appcheck'];
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 && /^[A-Za-z0-9._-]+$/.test(trimmed) ? trimmed : undefined;
+}
+
 async function defaultIdentityToolkitClient(
   operation: 'signUp' | 'signInWithPassword',
   email: string,
   password: string,
+  options?: { appCheckToken?: string },
 ): Promise<{ uid: string }> {
   const emulatorHost = process.env['FIREBASE_AUTH_EMULATOR_HOST']?.trim();
   const configuredApiKey = process.env['FIREBASE_WEB_API_KEY']?.trim();
@@ -1328,14 +1351,24 @@ async function defaultIdentityToolkitClient(
   const baseUrl = emulatorHost
     ? `http://${emulatorHost}/identitytoolkit.googleapis.com/v1`
     : 'https://identitytoolkit.googleapis.com/v1';
-  const response = await fetch(
-    `${baseUrl}/accounts:${operation}?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email, password, returnSecureToken: true }),
-    },
-  );
+  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  if (!emulatorHost && options?.appCheckToken) {
+    headers['x-firebase-appcheck'] = options.appCheckToken;
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(
+      `${baseUrl}/accounts:${operation}?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ email, password, returnSecureToken: true }),
+      },
+    );
+  } catch {
+    throw new HttpsError('unavailable', 'Authentication service is temporarily unavailable.');
+  }
 
   const payload = await response.json().catch(() => ({})) as {
     localId?: string;
@@ -1355,6 +1388,22 @@ async function defaultIdentityToolkitClient(
     }
     if (code.includes('WEAK_PASSWORD')) {
       throw new HttpsError('invalid-argument', 'Password must be at least 8 characters.');
+    }
+    if (code.includes('INVALID_EMAIL')) {
+      throw new HttpsError('invalid-argument', 'Enter a valid email address.');
+    }
+    if (/app check/i.test(code)) {
+      throw new HttpsError('failed-precondition', 'App verification failed. Refresh the page and try again.');
+    }
+    if (
+      code.includes('OPERATION_NOT_ALLOWED')
+      || code.includes('API_KEY_INVALID')
+      || code.includes('CONFIGURATION_NOT_FOUND')
+    ) {
+      throw new HttpsError('failed-precondition', 'Authentication service configuration is incomplete.');
+    }
+    if (response.status >= 500) {
+      throw new HttpsError('unavailable', 'Authentication service is temporarily unavailable.');
     }
     throw new HttpsError('unauthenticated', 'Invalid email or password.');
   }

@@ -183,3 +183,70 @@ describe('UserProfileService email source of truth', () => {
     });
   });
 });
+
+describe('UserProfileService recovery and restriction handling', () => {
+  it('returns existing active profile when ensureProfile hits an active FULL_ACCOUNT restriction', async () => {
+    const profile = {
+      uid: 'restricted-member',
+      displayName: 'Restricted Member',
+      username: 'restricted_member',
+      languages: [],
+      interests: [],
+      roles: ['traveller'],
+      accountStatus: 'active',
+      verificationStatus: 'verified',
+      createdAt: new Timestamp(1, 0),
+      updatedAt: new Timestamp(1, 0),
+    };
+    const { Auth } = await import('@angular/fire/auth');
+    await TestBed.configureTestingModule({
+      providers: [
+        UserProfileService,
+        { provide: Auth, useValue: { currentUser: { uid: 'restricted-member' } } },
+        { provide: FirebaseApp, useValue: {} },
+        { provide: Firestore, useValue: {} },
+        { provide: BrowserCacheService, useValue: { get: vi.fn(), set: vi.fn(), remove: vi.fn() } },
+      ],
+    }).compileComponents();
+    const service = TestBed.inject(UserProfileService);
+    vi.spyOn(service as unknown as { saveMemberProfile: () => Promise<void> }, 'saveMemberProfile')
+      .mockRejectedValue(Object.assign(new Error('This account is currently restricted.'), {
+        code: 'functions/failed-precondition',
+        details: { reason: 'full-account-restriction' },
+      }));
+    vi.spyOn(service, 'getProfile').mockResolvedValue(profile as never);
+
+    await expect(service.ensureProfile({
+      uid: 'restricted-member',
+      email: 'member@example.com',
+      displayName: 'Restricted Member',
+    } as never)).resolves.toEqual(profile);
+  });
+
+  it('creates an ensured profile and retries updateProfile when onboarding finds no user document', async () => {
+    const { Auth } = await import('@angular/fire/auth');
+    const currentUser = { uid: 'new-member', email: 'new@example.com', displayName: 'New Member' };
+    await TestBed.configureTestingModule({
+      providers: [
+        UserProfileService,
+        { provide: Auth, useValue: { currentUser } },
+        { provide: FirebaseApp, useValue: {} },
+        { provide: Firestore, useValue: {} },
+        { provide: BrowserCacheService, useValue: { get: vi.fn(), set: vi.fn(), remove: vi.fn() } },
+      ],
+    }).compileComponents();
+    const service = TestBed.inject(UserProfileService);
+    const saveSpy = vi.spyOn(service as unknown as { saveMemberProfile: (input: unknown) => Promise<void> }, 'saveMemberProfile')
+      .mockRejectedValueOnce(Object.assign(new Error('The saved profile requires attention.'), {
+        code: 'functions/failed-precondition',
+      }))
+      .mockResolvedValueOnce(undefined);
+    vi.spyOn(service, 'getProfile').mockResolvedValue(null);
+    const ensureSpy = vi.spyOn(service, 'ensureProfile').mockResolvedValue({ uid: 'new-member' } as never);
+
+    await service.updateProfile('new-member', { city: 'Wellington' });
+
+    expect(ensureSpy).toHaveBeenCalledWith(currentUser);
+    expect(saveSpy).toHaveBeenCalledTimes(2);
+  });
+});

@@ -149,6 +149,6 @@ export class App {
 
   async installApp(): Promise<void> {
     this.closeMobileNav();
-    await this.pwaInstall.promptInstall();
+    await this.pwaInstall.promptInstall('nav_menu');
   }
 }

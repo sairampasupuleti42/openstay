@@ -14,6 +14,7 @@ import { OperationType, rethrowFirestoreError } from '../errors/firestore-error'
 import { UserPrivateProfile, UserProfile } from '../models/user.model';
 import { BrowserCacheService } from '../cache/browser-cache.service';
 import { environment } from '../../../environments/environment';
+import { initializeConfiguredAppCheck } from '../../app-check-config';
 import {
   userProfileCacheKey,
   userPrivateProfileCacheKey,
@@ -168,13 +169,20 @@ export class UserProfileService {
   async ensureProfile(user: User): Promise<UserProfile> {
     const emailName = user.email?.split('@')[0] ?? '';
     const displayName = user.displayName?.trim() || 'Openstay member';
-    await this.saveMemberProfile({
-      action: 'ensure',
-      expectedUid: user.uid,
-      displayName,
-      ...(user.photoURL ? { photoURL: user.photoURL } : {}),
-      usernameCandidates: buildAutomaticUsernameCandidates(emailName, user.uid),
-    });
+    try {
+      await this.saveMemberProfile({
+        action: 'ensure',
+        expectedUid: user.uid,
+        displayName,
+        ...(user.photoURL ? { photoURL: user.photoURL } : {}),
+        usernameCandidates: buildAutomaticUsernameCandidates(emailName, user.uid),
+      });
+    } catch (error) {
+      if (!isFullAccountRestrictionError(error)) throw error;
+      const existing = await this.getProfile(user.uid, true);
+      if (!existing || existing.accountStatus !== 'active') throw error;
+      return existing;
+    }
     this.cache.remove(userProfileCacheKey(user.uid));
     this.cache.remove(userPrivateProfileCacheKey(user.uid));
 
@@ -185,11 +193,25 @@ export class UserProfileService {
 
   async updateProfile(uid: string, updates: UserProfileUpdates): Promise<void> {
     this.assertNoProtectedPublicFields(updates);
-    await this.saveMemberProfile({
-      action: 'update',
-      expectedUid: uid,
-      updates: updates as Record<string, unknown>,
-    });
+    try {
+      await this.saveMemberProfile({
+        action: 'update',
+        expectedUid: uid,
+        updates: updates as Record<string, unknown>,
+      });
+    } catch (error) {
+      if (!isMissingSavedProfileError(error) || this.auth?.currentUser?.uid !== uid) {
+        throw error;
+      }
+      const existing = await this.getProfile(uid, true);
+      if (existing) throw error;
+      await this.ensureProfile(this.auth.currentUser);
+      await this.saveMemberProfile({
+        action: 'update',
+        expectedUid: uid,
+        updates: updates as Record<string, unknown>,
+      });
+    }
     this.cache.remove(userProfileCacheKey(uid));
   }
 
@@ -253,6 +275,14 @@ export class UserProfileService {
   private async saveMemberProfile(input: MemberProfileRequest): Promise<void> {
     if (this.auth?.currentUser?.uid !== input.expectedUid) {
       throw new Error('CACHE_CONTEXT_CHANGED');
+    }
+    if (!environment.useEmulators && this.firebaseApp?.options?.apiKey && this.firebaseApp?.options?.appId) {
+      try {
+        const appCheck = await import('firebase/app-check');
+        await appCheck.getToken(initializeConfiguredAppCheck(this.firebaseApp));
+      } catch {
+        throw new Error('App verification failed. Refresh the page and try again. If the problem persists, contact support.');
+      }
     }
     const sdk = await import('firebase/functions');
     if (!this.functions) {
@@ -385,4 +415,25 @@ export function selectAvailableUsername(
   );
   if (availableIndex === -1) throw new Error('USERNAME_TAKEN');
   return candidates[availableIndex];
+}
+
+function isFullAccountRestrictionError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const record = error as { code?: unknown; message?: unknown; details?: unknown };
+  const code = typeof record.code === 'string' ? record.code : '';
+  if (code !== 'functions/failed-precondition' && code !== 'failed-precondition') return false;
+  if (typeof record.details === 'object' && record.details !== null
+      && (record.details as { reason?: unknown }).reason === 'full-account-restriction') {
+    return true;
+  }
+  return typeof record.message === 'string' && record.message.includes('This account is currently restricted.');
+}
+
+function isMissingSavedProfileError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const record = error as { code?: unknown; message?: unknown };
+  const code = typeof record.code === 'string' ? record.code : '';
+  return (code === 'functions/failed-precondition' || code === 'failed-precondition')
+    && typeof record.message === 'string'
+    && record.message.includes('The saved profile requires attention.');
 }

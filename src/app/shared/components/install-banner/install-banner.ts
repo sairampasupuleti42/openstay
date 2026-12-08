@@ -14,7 +14,7 @@ export class InstallBanner {
   readonly pwaInstall = inject(PwaInstallService);
 
   async installApp(): Promise<void> {
-    await this.pwaInstall.promptInstall();
+    await this.pwaInstall.promptInstall('desktop_banner');
   }
 
   dismiss(): void {

@@ -16,6 +16,7 @@ import { User } from '@angular/fire/auth';
 import { map } from 'rxjs';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { AuthService } from '../../../core/auth/auth.service';
+import { AnalyticsService } from '../../../core/analytics/analytics.service';
 
 @Component({
   selector: 'app-auth-page',
@@ -35,6 +36,7 @@ export class AuthPageComponent implements OnInit {
   private readonly formBuilder = inject(FormBuilder).nonNullable;
   private readonly element: ElementRef<HTMLElement> = inject(ElementRef);
   readonly auth = inject(AuthService);
+  private readonly analytics = inject(AnalyticsService, { optional: true });
   private readonly mode = toSignal(
     this.route.data.pipe(
       map((data) => typeof data['mode'] === 'string' ? data['mode'] : 'login'),
@@ -64,6 +66,8 @@ export class AuthPageComponent implements OnInit {
   private readonly resetRememberChoiceOnModeChange = effect(() => {
     this.mode();
     this.form.controls.rememberDevice.setValue(false, { emitEvent: false });
+    this.errorMessage.set('');
+    this.successMessage.set('');
   });
   private readonly passwordValue = toSignal(this.form.controls.password.valueChanges, {
     initialValue: this.form.controls.password.value,
@@ -152,6 +156,7 @@ export class AuthPageComponent implements OnInit {
           if (!this.auth.isUnknownEmailError(error)) throw error;
         }
         this.successMessage.set('If an account exists for that email, a password reset link is on its way.');
+        this.analytics?.trackEvent('password_reset_requested');
       } else {
         const user = await this.auth.signIn(email.trim(), password, rememberDevice);
         await this.router.navigateByUrl(await this.destinationAfterSignIn(user));
@@ -210,7 +215,7 @@ export class AuthPageComponent implements OnInit {
   private async destinationAfterSignIn(user: User): Promise<string> {
     const destination = await this.auth.destinationFor(user);
     const returnUrl = this.safeReturnUrl();
-    if (!returnUrl) return destination;
+    if (!returnUrl || destination === '/account/lifecycle') return destination;
     return destination === '/auth/verify-email'
       ? `${destination}?returnUrl=${encodeURIComponent(returnUrl)}`
       : returnUrl;

@@ -168,10 +168,12 @@
         </button>
       </form>
 
-      @if (!isRegister() && !isForgotPassword()) {
+      @if (!isForgotPassword()) {
         <button mat-stroked-button type="button" class="google-button" (click)="signInWithGoogle()" [disabled]="isSubmitting()">
           Continue with Google
         </button>
+      }
+      @if (!isRegister() && !isForgotPassword()) {
         <p class="forgot-link"><a routerLink="/auth/forgot-password">Forgot your password?</a></p>
       }
 

@@ -226,4 +226,16 @@ describe('AuthPageComponent login', () => {
     expect(toggle.getAttribute('aria-label')).toBe('Hide password');
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
   });
+
+  it('preserves /account/lifecycle destination even when returnUrl is present', async () => {
+    const user = { uid: 'deactivated-member', emailVerified: true } as User;
+    returnUrl = '/dashboard';
+    signIn.mockResolvedValue(user);
+    destinationFor.mockResolvedValue('/account/lifecycle');
+    const component = createComponent();
+
+    await component.submit();
+
+    expect(navigateByUrl).toHaveBeenCalledWith('/account/lifecycle');
+  });
 });

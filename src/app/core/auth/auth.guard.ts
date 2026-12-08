@@ -13,8 +13,14 @@ export const authenticatedGuard: CanActivateFn = async (_route, state) => {
       queryParams: { returnUrl: state.url },
     });
   }
-  if (await accountUnavailable(auth, user)) {
+  const availability = await checkAccountAccess(auth, user);
+  if (availability === 'unavailable') {
     return router.createUrlTree(['/auth/account-unavailable']);
+  }
+  if (availability === 'unauthenticated') {
+    return router.createUrlTree(['/auth/login'], {
+      queryParams: { returnUrl: state.url },
+    });
   }
   if (!user.emailVerified) {
     return router.createUrlTree(['/auth/verify-email'], {
@@ -84,8 +90,12 @@ export const onboardingGuard: CanActivateFn = async () => {
   const router = inject(Router);
   const user = await firstValueFrom(auth.user$);
   if (!user) return router.createUrlTree(['/auth/login']);
-  if (await accountUnavailable(auth, user)) {
+  const availability = await checkAccountAccess(auth, user);
+  if (availability === 'unavailable') {
     return router.createUrlTree(['/auth/account-unavailable']);
+  }
+  if (availability === 'unauthenticated') {
+    return router.createUrlTree(['/auth/login']);
   }
   if (!user.emailVerified) return router.createUrlTree(['/auth/verify-email']);
   const profile = await auth.getAccountProfile(user);
@@ -99,8 +109,12 @@ export const dashboardGuard: CanActivateFn = async () => {
   const router = inject(Router);
   const user = await firstValueFrom(auth.user$);
   if (!user) return router.createUrlTree(['/auth/login']);
-  if (await accountUnavailable(auth, user)) {
+  const availability = await checkAccountAccess(auth, user);
+  if (availability === 'unavailable') {
     return router.createUrlTree(['/auth/account-unavailable']);
+  }
+  if (availability === 'unauthenticated') {
+    return router.createUrlTree(['/auth/login']);
   }
   if (!user.emailVerified) return router.createUrlTree(['/auth/verify-email']);
   const profile = await auth.getAccountProfile(user);
@@ -114,18 +128,37 @@ export const welcomeGuard: CanActivateFn = async () => {
   const router = inject(Router);
   const user = await firstValueFrom(auth.user$);
   if (!user) return true;
-  return router.createUrlTree([await auth.destinationFor(user)]);
+  try {
+    return router.createUrlTree([await auth.destinationFor(user)]);
+  } catch (error) {
+    if (auth.isAccountUnavailableError?.(error)) {
+      return router.createUrlTree(['/auth/account-unavailable']);
+    }
+    if (isSessionInvalidError(error)) {
+      return true;
+    }
+    throw error;
+  }
 };
 
-async function accountUnavailable(
+function isSessionInvalidError(error: unknown): boolean {
+  return error instanceof Error && [
+    'NO_SIGNED_IN_USER',
+    'AUTH_SESSION_EXPIRED',
+    'AUTH_ACCOUNT_CHANGED',
+  ].includes(error.message);
+}
+
+async function checkAccountAccess(
   auth: AuthService,
   user: NonNullable<AuthService['currentUser']>,
-): Promise<boolean> {
+): Promise<'ok' | 'unavailable' | 'unauthenticated'> {
   try {
     await auth.getAccountProfile(user);
-    return false;
+    return 'ok';
   } catch (error) {
-    if (auth.isAccountUnavailableError(error)) return true;
+    if (auth.isAccountUnavailableError(error)) return 'unavailable';
+    if (isSessionInvalidError(error)) return 'unauthenticated';
     throw error;
   }
 }

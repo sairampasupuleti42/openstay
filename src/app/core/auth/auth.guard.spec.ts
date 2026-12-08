@@ -252,4 +252,48 @@ describe('dashboardGuard', () => {
       queryParams: { returnUrl: '/requests/new/listing-1' },
     });
   });
+
+  it('redirects an expired session cleanly back to login from authenticatedGuard and welcomeGuard', async () => {
+    const loginRoute = {} as UrlTree;
+    const unavailableRoute = {} as UrlTree;
+    const createUrlTree = vi.fn((commands: string[]) =>
+      commands[0] === '/auth/account-unavailable' ? unavailableRoute : loginRoute,
+    );
+
+    TestBed.configureTestingModule({
+      providers: [
+        {
+          provide: AuthService,
+          useValue: {
+            user$: of({ uid: 'traveller-1', emailVerified: true } as User),
+            getAccountProfile: vi.fn().mockRejectedValue(new Error('AUTH_SESSION_EXPIRED')),
+            destinationFor: vi.fn().mockRejectedValue(new Error('ACCOUNT_SUSPENDED')),
+            isAccountUnavailableError: (error: unknown) =>
+              error instanceof Error && error.message === 'ACCOUNT_SUSPENDED',
+          },
+        },
+        { provide: Router, useValue: { createUrlTree } },
+      ],
+    });
+
+    const authResult = await TestBed.runInInjectionContext(() =>
+      authenticatedGuard(
+        {} as ActivatedRouteSnapshot,
+        { url: '/dashboard' } as RouterStateSnapshot,
+      ),
+    );
+    expect(authResult).toBe(loginRoute);
+    expect(createUrlTree).toHaveBeenCalledWith(['/auth/login'], {
+      queryParams: { returnUrl: '/dashboard' },
+    });
+
+    const { welcomeGuard } = await import('./auth.guard');
+    const welcomeResult = await TestBed.runInInjectionContext(() =>
+      welcomeGuard(
+        {} as ActivatedRouteSnapshot,
+        { url: '/' } as RouterStateSnapshot,
+      ),
+    );
+    expect(welcomeResult).toBe(unavailableRoute);
+  });
 });

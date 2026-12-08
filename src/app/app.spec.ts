@@ -265,16 +265,26 @@ describe('App', () => {
     );
     window.dispatchEvent(installEvent);
 
-    const installButton = fixture.nativeElement.querySelector(
-      '.install-link',
-    ) as HTMLButtonElement;
-    installButton.click();
-    await fixture.whenStable();
-    fixture.detectChanges();
+    const gtagSpy = vi.fn();
+    window.gtag = gtagSpy;
+    try {
+      const installButton = fixture.nativeElement.querySelector(
+        '.install-link',
+      ) as HTMLButtonElement;
+      installButton.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
 
-    expect(prompt).toHaveBeenCalledOnce();
-    expect(fixture.nativeElement.querySelector('[role="status"]')?.textContent)
-      .toContain('being installed');
+      expect(prompt).toHaveBeenCalledOnce();
+      expect(fixture.nativeElement.querySelector('[role="status"]')?.textContent)
+        .toContain('being installed');
+      expect(gtagSpy).toHaveBeenCalledWith('event', 'pwa_install_click', {
+        surface: 'nav_menu',
+        eligible: true,
+      });
+    } finally {
+      delete window.gtag;
+    }
   });
 
   it('should explain how to install when the browser has no native prompt', () => {

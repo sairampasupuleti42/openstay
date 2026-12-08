@@ -13,6 +13,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { RouterLink } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
+import { AnalyticsService } from '../../../core/analytics/analytics.service';
 import { AuthService } from '../../../core/auth/auth.service';
 import {
   HOST_PARTICIPATION_TERMS_TEXT,
@@ -48,6 +49,7 @@ const LANGUAGE_CODE = /^[a-z]{2,3}(?:-[A-Z]{2})?$/;
 })
 export class HostOnboardingComponent implements OnInit {
   private readonly auth = inject(AuthService);
+  private readonly analytics = inject(AnalyticsService, { optional: true });
   private readonly hostProfiles = inject(HostProfileService);
   private readonly formBuilder = inject(FormBuilder).nonNullable;
   private readonly loadTracker = createAsyncGenerationTracker();
@@ -177,6 +179,7 @@ export class HostOnboardingComponent implements OnInit {
       });
       this.form.markAsPristine();
       this.isComplete.set(true);
+      this.analytics?.trackEvent('host_profile_created');
     } catch (error) {
       if (isStaleConsentRequest(error)) this.consentRequest = null;
       await this.handleConsentError(error);
