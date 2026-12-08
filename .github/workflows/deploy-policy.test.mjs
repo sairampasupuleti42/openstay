@@ -45,7 +45,7 @@ test('only blocked production job can deploy and validates configuration and cre
     'FIREBASE_MESSAGING_SENDER_ID', 'FIREBASE_APP_ID', 'FIREBASE_MEASUREMENT_ID',
     'APP_CHECK_SITE_KEY',
   ]) {
-    assert.ok(deploy.includes(`${name}: \${{ vars.${name} }}`), `Missing Actions variable ${name}`);
+    assert.ok(deploy.includes(`${name}: \${{ vars.${name} || secrets.${name} }}`), `Missing Actions variable ${name}`);
   }
 });
 
