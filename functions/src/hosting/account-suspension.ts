@@ -30,7 +30,18 @@ export async function suspendAccount(
       if (
         (state.data()?.['status'] === 'pending' || state.data()?.['status'] === 'complete')
         && state.data()?.['previousSuspensionId'] === expectedPreviousSuspensionId
-      ) return;
+      ) {
+        const securityData = security.data();
+        const cutoff = securityData?.['revokedBefore'];
+        const profileCutoff = user.data()?.['sessionRevokedBefore'];
+        if (!security.exists || securityData?.['uid'] !== uid
+            || securityData['disabled'] !== true || !(cutoff instanceof Timestamp)
+            || !(profileCutoff instanceof Timestamp)
+            || !cutoff.isEqual(profileCutoff)) {
+          throw new HttpsError('failed-precondition', 'Account security state requires administrative reconciliation.');
+        }
+        return;
+      }
       throw new HttpsError('failed-precondition', 'This suspension requires administrative reconciliation.');
     }
     if (user.data()?.['accountStatus'] !== 'active') {
@@ -50,15 +61,22 @@ export async function suspendAccount(
       status: 'pending',
       updatedAt: FieldValue.serverTimestamp(),
     });
+    const previousCutoff = security.data()?.['revokedBefore'];
+    const previousProfileCutoff = user.data()?.['sessionRevokedBefore'];
+    if ((previousCutoff != null && !(previousCutoff instanceof Timestamp))
+        || (previousProfileCutoff != null && !(previousProfileCutoff instanceof Timestamp))) {
+      throw new HttpsError('failed-precondition', 'Account security state requires administrative reconciliation.');
+    }
+    const cutoff = Timestamp.fromMillis(Math.max(
+      Date.now(),
+      previousCutoff instanceof Timestamp ? previousCutoff.toMillis() : 0,
+      previousProfileCutoff instanceof Timestamp ? previousProfileCutoff.toMillis() : 0,
+    ) + 1);
     transaction.update(userRef, {
       accountStatus: 'suspended',
+      sessionRevokedBefore: cutoff,
       updatedAt: FieldValue.serverTimestamp(),
     });
-    const previousCutoff = security.data()?.['revokedBefore'];
-    const cutoff = Timestamp.fromMillis(Math.max(
-      Date.now() + 1,
-      previousCutoff instanceof Timestamp ? previousCutoff.toMillis() : 0,
-    ));
     transaction.set(securityRef, {
       uid,
       disabled: true,
@@ -74,16 +92,29 @@ export async function reactivateAccount(
   expectedSuspensionId: string,
 ): Promise<void> {
   const { userRef, stateRef } = suspensionRefs(db, uid);
+  const securityRef = db.doc(`userSecurityState/${uid}`);
   await db.runTransaction(async (transaction) => {
-    const [user, state] = await Promise.all([
+    const [user, state, security] = await Promise.all([
       transaction.get(userRef),
       transaction.get(stateRef),
+      transaction.get(securityRef),
     ]);
     if (
       user.data()?.['accountStatus'] === 'active'
       && state.data()?.['status'] === 'reactivated'
       && state.data()?.['suspensionId'] === expectedSuspensionId
-    ) return;
+    ) {
+      const securityData = security.data();
+      const cutoff = securityData?.['revokedBefore'];
+      const profileCutoff = user.data()?.['sessionRevokedBefore'];
+      if (!security.exists || securityData?.['uid'] !== uid
+          || securityData['disabled'] !== false || !(cutoff instanceof Timestamp)
+          || !(profileCutoff instanceof Timestamp)
+          || !cutoff.isEqual(profileCutoff)) {
+        throw new HttpsError('failed-precondition', 'Account security state requires administrative reconciliation.');
+      }
+      return;
+    }
     if (
       user.data()?.['accountStatus'] !== 'suspended'
       || state.data()?.['status'] !== 'complete'
@@ -91,14 +122,28 @@ export async function reactivateAccount(
     ) {
       throw new HttpsError('failed-precondition', 'Suspension processing must complete before reactivation.');
     }
+    const profileCutoff = user.data()?.['sessionRevokedBefore'];
+    const securityData = security.data();
+    const securityCutoff = securityData?.['revokedBefore'];
+    if (!(profileCutoff instanceof Timestamp)
+        || !security.exists || !securityData
+        || securityData['uid'] !== uid
+        || securityData['disabled'] !== true
+        || !(securityCutoff instanceof Timestamp)
+        || !profileCutoff.isEqual(securityCutoff)) {
+      throw new HttpsError('failed-precondition', 'Account security state requires administrative reconciliation.');
+    }
+    const revokedBefore = securityCutoff;
     transaction.update(stateRef, { status: 'reactivated', updatedAt: FieldValue.serverTimestamp() });
     transaction.update(userRef, {
       accountStatus: 'active',
+      sessionRevokedBefore: revokedBefore,
       updatedAt: FieldValue.serverTimestamp(),
     });
-    transaction.set(db.doc(`userSecurityState/${uid}`), {
+    transaction.set(securityRef, {
       uid,
       disabled: false,
+      revokedBefore,
       updatedAt: FieldValue.serverTimestamp(),
     }, { merge: true });
   });

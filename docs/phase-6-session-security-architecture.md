@@ -1,6 +1,120 @@
 # Phase 6: Session security architecture
 
-## Session remediation and adversarial verification — 2026-12-07
+## Current remediation status — 2026-12-08
+
+**Remediation is incomplete; production release remains NO-GO.** M5.20's
+historical NO-GO status is unchanged. The
+[consolidated verification and gap report](./phase-6-consolidated-go-gap-report-2026-12-08.md)
+records the current review, including the unresolved source-cooldown policy
+conflict and canonical security-state Rules correction. The entries below this
+status section record earlier investigation snapshots; where they conflict
+with the consolidated report, that report describes the current worktree.
+
+### Implemented changes
+
+- **Google challenge binding:** `createAuthChallenge` now persists the selected
+  session mode, attempt-ID hash, and a commitment to a client-generated
+  256-bit binding secret with its one-time, five-minute challenge. Angular
+  sends only the secret's SHA-256 commitment at challenge creation, passes the
+  challenge as the Google OIDC nonce, then forwards the provider ID token,
+  attempt ID, and secret at exchange. Functions verifies the ID token against
+  the configured `GOOGLE_OAUTH_CLIENT_ID`, matches its nonce and subject to the
+  challenge and verified Firebase identity claims, validates the attempt ID and
+  secret against their stored commitments, then consumes the exact
+  provider-token hash and challenge in one Firestore transaction. Thus the
+  provider token alone does not reveal the challenge's attempt ID or secret.
+  The created session gets its mode only from the challenge. Exact
+  same-attempt retries return the existing session within the existing retry
+  window; replay with a different attempt, missing proof, nonce, UID, or mode
+  is rejected. Independent Google tokens with identical integer-second
+  `auth_time` values use distinct replay keys. `google-auth-library` is a
+  direct Functions dependency. Google reauthentication uses the same proof
+  flow, with the challenge additionally bound to the authenticated UID,
+  existing session ID, and immutable session mode; it preserves that session
+  ID and expiry while rejecting exact provider-token replay.
+- **Password lockout:** Removed the normalized-email Firestore attempt counter.
+  A third party can no longer consume an application-maintained allowance
+  shared by that email, and failed attempts no longer create unbounded
+  per-address counter documents. Local Auth tests cover concurrent wrong
+  passwords, case/whitespace variants, successful login after abuse, and
+  matching wrong-password/nonexistent-account sign-in errors. Firebase Auth's
+  own production abuse controls were not exercised. This removes the
+  victim-targetable application lockout but leaves no application-level
+  credential-stuffing throttle; App Check is not a per-account rate limiter.
+  A privacy-preserving abuse-control policy and verification of deployed
+  Firebase Auth protections remain owner decisions. Registration still
+  returns an `already-exists` error for an existing email; eliminating that
+  registration enumeration difference requires an owner-approved signup and
+  verification flow decision.
+- **Account-wide revocation:** Both Rules copies require a present security
+  state with matching UID, `disabled == false`, a timestamp `revokedBefore`,
+  and a session created at or after the cutoff on `validSession()` paths.
+  Listing-write and conversation participant paths now additionally check
+  canonical security state and require its cutoff to match the server-managed
+  `users/{uid}.sessionRevokedBefore` projection. Revoke-all and suspension
+  advance both atomically. Missing security state for an existing profile and
+  malformed existing state fail closed instead of being reconstructed from
+  the projection. Public listing discovery and public review projections
+  remain public. Client access to security/session documents remains denied.
+- **Revoke-all and suspension:** Both operations use transactions that read
+  and update the same account/profile security state. Revoke-all never writes
+  `disabled: false`; suspension advances (never regresses) the cutoff and sets
+  disabled. The cutoff is committed before the 500-session batches, so failed
+  or interrupted batches still deny old sessions immediately. A fresh
+  authenticated session is required to retry a partially completed revoke.
+  Reactivation requires matching canonical and profile cutoffs and preserves
+  that cutoff in both records.
+- **Google same-second behavior:** The former `(uid, auth_time)` establishment
+  collision is removed for independent provider tokens. Exact provider-token
+  replay remains denied, except an identical bounded retry returns its already
+  established session. The Angular error mapper preserves the recoverable
+  “Try signing in again” guidance. Real Google OAuth nonce propagation and
+  signature verification still require a separately authorized provider test.
+
+### Verification evidence
+
+The following table records the preceding remediation run, before the
+canonical-state changes in the consolidated report; it is not evidence that
+the current worktree passed those commands.
+
+Emulator commands used a clean environment with only Auth and Firestore
+emulators, `--project demo-openstay`, and local endpoints `127.0.0.1:9099` and
+`127.0.0.1:8080`. A pre-test assertion checked the project and both endpoints.
+No production credentials or environment configuration were inherited; no
+Storage, Hosting, Functions emulator, production resource, or deployment was
+used. The Google verifier was dependency-injected in tests, so these results
+do not validate a real Google ID token. The emulators shut down after each run.
+
+| Focused check | Result |
+| --- | --- |
+| `npm --prefix functions run build` | Passed. |
+| `./node_modules/.bin/tsc -p tsconfig.app.json --noEmit && ./node_modules/.bin/tsc -p tsconfig.spec.json --noEmit` | Passed for Angular app and specs. |
+| `node --test --test-concurrency=1 --test-reporter=dot functions/test/sessions.test.mjs` under local Auth and Firestore emulators | Passed: 15/15. Coverage includes sign-in and reauthentication challenge binding, nonce mismatch, stolen proof without the attempt secret, cross-UID, altered mode, exact replay, expired challenge, concurrent consumption, independent same-second Google tokens, stable reauthentication session/expiry, lockout resistance, 501-session revoke-all, partial batch failure/retry, and suspension races in both operation orders. |
+| `node --test --test-concurrency=1 --test-reporter=dot --test-name-pattern="account-wide cutoff\|listing writes enforce owner\|listing creation validates\|listing updates validate\|Firestore Rules reject missing" firebase/firestore.rules.test.mjs` under local Auth and Firestore emulators | Passed: 117/117 selected cases, including missing/malformed security state, unmarked old-session denial, post-cutoff sessions, and supported listing boundaries. |
+| `./node_modules/.bin/ng test --watch=false --isolate --include=app/core/auth/auth-session-policy.spec.ts --include=app/core/auth/auth.service.spec.ts --include=app/core/errors/backend-error-message.spec.ts` | Passed: 3 files, 26 tests. |
+| `cmp firestore.rules firebase/firestore.rules` and `git diff --check` | Passed after final code and Rules edits. |
+
+### Remaining decisions and release limits
+
+- No live Google OAuth client was used. The runtime must be configured with the
+  correct `GOOGLE_OAUTH_CLIENT_ID`, then real provider nonce/audience/subject
+  behavior must be verified before release.
+- Firebase Auth production rate controls and provider-specific email
+  enumeration behavior are unverified. The callable sign-in error is
+  indistinguishable for a wrong password and an unknown email, but the
+  application has no replacement credential-stuffing throttle after removing
+  the targetable email counter. Owner approval is needed for a
+  privacy-preserving abuse-control policy and an enumeration-resistant
+  registration/verification design; this is a residual medium-severity risk.
+- No migration or backfill was run. Existing accounts with missing or malformed
+  security state, or profiles with a missing, invalid, or inconsistent cutoff
+  mirror where required, fail closed and need an owner-approved reconciliation
+  path.
+- These local results do not verify deployed Rules, indexes, Functions
+  configuration, live OAuth, real Firebase Auth abuse controls, or release
+  readiness. M5.20 remains NO-GO; production release is not approved.
+
+## Previous remediation report — 2026-12-07 (historical snapshot; superseded above)
 
 **Partial remediation; release remains NO-GO.** At the start of this work
 `main` was at `2d5574f0948a85e3c382505e33141c9dfa695af4`. Reflog showed
@@ -36,7 +150,14 @@ none staged or non-ignored untracked. Those changes were preserved.
   breaking legitimate operations or weakening other checks. Existing
   `validSessionRecord()` paths remain vulnerable until their individual
   records are marked. The new Rules regression explicitly reproduces an
-  unmarked session reading a conversation after the account cutoff.
+  unmarked session reading a conversation after the account cutoff. A follow-up
+  attempt mirrored the cutoff into `users/{uid}` so the existing profile read
+  could enforce it without another Rules document lookup. Its targeted demo
+  emulator run passed the new cutoff assertion but failed three existing
+  maximum-house-rule listing cases because Rules evaluation exceeded the
+  1,000-expression limit (114/117 selected cases passed). The mirror changes
+  were reverted to preserve supported listing behavior; account-wide cutoff
+  enforcement on these paths remains unresolved.
 - **Google:** No challenge-binding protocol was introduced. Current Firebase
   native ID tokens do not carry the separate challenge/mode proof, and a
   client-generated nonce alone would not bind it to a Google authentication
@@ -68,6 +189,7 @@ after each command. No Storage or Hosting emulator was started.
 | `npm --prefix functions run build` | Passed after final Functions edits. |
 | `env -i HOME=/home/codespace PATH="$PATH" XDG_CONFIG_HOME=/home/codespace/.copilot/session-state/9803e44c-3ea1-43f6-9924-32f75506aaae/files/remediation-cli CLOUDSDK_CORE_DISABLE_PROMPTS=1 FIREBASE_CLI_DISABLE_UPDATE_CHECK=1 ./node_modules/.bin/firebase emulators:exec --config /home/codespace/.copilot/session-state/9803e44c-3ea1-43f6-9924-32f75506aaae/files/remediation-emulator.json --project demo-openstay --only auth,firestore 'node -e "if (process.env.GCLOUD_PROJECT !== \"demo-openstay\" || process.env.FIRESTORE_EMULATOR_HOST !== \"127.0.0.1:8080\" || process.env.FIREBASE_AUTH_EMULATOR_HOST !== \"127.0.0.1:9099\") process.exit(1)" && node --test --test-concurrency=1 functions/test/sessions.test.mjs'` | Passed: 11 tests. Synthetic Google handler claims do not verify real provider token binding. |
 | Same emulator wrapper, with `node --test --test-concurrency=1 --test-name-pattern="stay review records\|conversation and notification\|conversation reads can fall back\|known limitation: unmarked sessions\|listing writes enforce owner\|listing creation validates\|listing updates validate\|Firestore Rules reject missing" firebase/firestore.rules.test.mjs` as the test command | Passed: 120 tests, including nested cases. This includes a test that deliberately demonstrates the unresolved cutoff bypass; passing does not mean the vulnerability is fixed. |
+| Same emulator wrapper, with `node --test --test-concurrency=1 --test-name-pattern="account-wide cutoff\|listing writes enforce owner\|listing creation validates\|listing updates validate\|Firestore Rules reject missing" firebase/firestore.rules.test.mjs` as the test command after reverting the profile mirror | Passed: 117 selected cases, including maximum listing-boundary checks. The unmarked-session cutoff bypass remains demonstrated. |
 | `./node_modules/.bin/ng test --watch=false --isolate --include=app/core/auth/auth-session-policy.spec.ts --include=app/core/auth/auth.service.spec.ts --include=app/features/authentication/shared/auth-page.component.spec.ts --include=app/features/authentication/shared/auth-page.login.spec.ts` | Passed: 4 files, 38 tests. |
 | `cmp firestore.rules firebase/firestore.rules`, JSON parse of `firebase/firestore.indexes.json`, `git diff --check` | Passed after implementation and documentation updates. |
 
@@ -78,7 +200,7 @@ Google handler claims. One concurrent schedule is not a proof of all possible
 interleavings; externally initiated Firebase Auth state changes, real Google,
 production indexes, and deployed behavior were not tested.
 
-## Final integrity review — current worktree
+## Previous integrity review — historical baseline; superseded by current status
 
 The implementation and verification claims below are historical and are not,
 by themselves, evidence of current runtime or production behavior. The final
@@ -300,7 +422,7 @@ The approved session policy is enforced server-side:
 | Races | Define the authorization linearization point. Stateful writes must include session/account checks in the same transaction as the mutation, or otherwise demonstrate an equivalent guarantee. Analyze reads, long-running operations, listener updates and external side effects separately. |
 | Offline/cache and listeners | A server cannot retract data already delivered. Honest-client rendering and cache clearing must be tested separately from server authorization. Expiry/revocation behavior of already-open Firestore listeners requires explicit emulator and platform verification; do not assume a time-dependent rule immediately closes a stream. |
 
-## Final implemented architecture (2026-12-07)
+## Previous implemented architecture — historical snapshot; superseded by current status
 
 ### 1. Session establishment and replay-resistant binding
 
@@ -400,7 +522,7 @@ The approved session policy is enforced server-side:
     validity because Storage Rules cannot natively validate custom per-device
     `userSessions` state without cross-service Rules support.
 
-## Adversarial Security Audit Findings & Remediation (2026-12-07)
+## Previous adversarial findings — historical snapshot; superseded by current status
 
 | Finding | Severity | Status & Fix Applied |
 | --- | --- | --- |

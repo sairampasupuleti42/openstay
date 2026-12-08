@@ -2,14 +2,21 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    function validSessionRecord() {
-      let d = get(/databases/$(database)/documents/userSessions/$(request.auth.token.sid)).data;
-      return d.uid == request.auth.uid
-        && d.mode in ['browser-session', 'remembered']
-        && d.revokedAt == null
-        && request.time < d.expiresAt
-        && d.expiresAt.toMillis() == d.createdAt.toMillis()
-          + (d.mode == 'remembered' ? 2592000000 : 28800000);
+    function validSessionRecord(uid, user) {
+      let session = get(/databases/$(database)/documents/userSessions/$(request.auth.token.sid)).data;
+      let security = get(/databases/$(database)/documents/userSecurityState/$(uid)).data;
+      return session.uid == uid
+        && security.uid == uid
+        && security.disabled == false
+        && security.revokedBefore is timestamp
+        && user.sessionRevokedBefore is timestamp
+        && user.sessionRevokedBefore == security.revokedBefore
+        && session.createdAt >= user.sessionRevokedBefore
+        && session.mode in ['browser-session', 'remembered']
+        && session.revokedAt == null
+        && request.time < session.expiresAt
+        && session.expiresAt.toMillis() == session.createdAt.toMillis()
+          + (session.mode == 'remembered' ? 2592000000 : 28800000);
     }
 
     function validSession() {
@@ -25,19 +32,17 @@ service cloud.firestore {
         : null;
       let session = sessionDoc != null ? sessionDoc.data : null;
       return session != null
+        && sec != null
+        && sec.uid == request.auth.uid
+        && sec.disabled == false
+        && sec.revokedBefore is timestamp
         && session.uid == request.auth.uid
         && session.mode in ['browser-session', 'remembered']
         && session.revokedAt == null
         && request.time < session.expiresAt
         && session.expiresAt.toMillis() == session.createdAt.toMillis()
           + (session.mode == 'remembered' ? 2592000000 : 28800000)
-        && (sec == null || (
-          sec.uid == request.auth.uid
-          && sec.get('disabled', false) == false
-          && (sec.get('revokedBefore', null) == null
-            || (sec.revokedBefore is timestamp
-              && session != null && session.createdAt >= sec.revokedBefore))
-        ));
+        && session.createdAt >= sec.revokedBefore;
     }
 
     function summaryHasActiveRestriction(summary, uid, scope) {
@@ -73,17 +78,26 @@ service cloud.firestore {
       let restrictions = exists(restrictionPath) ? get(restrictionPath).data : null;
       return user != null
         && user.accountStatus == 'active'
+        && validSessionRecord(uid, user)
         && !summaryHasActiveRestriction(restrictions, uid, 'FULL_ACCOUNT')
         && !summaryHasActiveRestriction(restrictions, uid, 'HOSTING');
     }
 
     function activeConversationAccount(uid) {
-      return eligibleAccount(uid) && !activeRestriction(uid, 'MESSAGING');
+      let userPath = /databases/$(database)/documents/users/$(uid);
+      let user = get(userPath).data;
+      let restrictionPath = /databases/$(database)/documents/userRestrictions/$(uid);
+      let restrictions = exists(restrictionPath) ? get(restrictionPath).data : null;
+      return user != null
+        && user.accountStatus == 'active'
+        && (uid != request.auth.uid || validSessionRecord(uid, user))
+        && !summaryHasActiveRestriction(restrictions, uid, 'FULL_ACCOUNT')
+        && !summaryHasActiveRestriction(restrictions, uid, 'MESSAGING');
     }
 
     function currentConversationHostConsent(hostUid) {
       let consentPath = /databases/$(database)/documents/hostPrivate/$(hostUid);
-      let consent = exists(consentPath) ? get(consentPath).data : null;
+      let consent = get(consentPath).data;
       return consent != null
         && consent.uid == hostUid
         && consent.termsVersion == 'host-participation-v1'
@@ -128,11 +142,9 @@ service cloud.firestore {
         && hostingReq.travellerUid is string
         && hostingReq.hostUid != hostingReq.travellerUid;
       return request.auth != null
-        && validSessionRecord()
         && request.auth.token.email_verified == true
         && (validConversation || validRequestFallback)
         && request.auth.uid in [hostUid, travellerUid]
-        && activeConversationAccount(request.auth.uid)
         && activeConversationAccount(hostUid)
         && activeConversationAccount(travellerUid)
         && currentConversationHostConsent(hostUid)
@@ -159,7 +171,8 @@ service cloud.firestore {
             'accountStatus',
             'verificationStatus',
             'createdAt',
-            'updatedAt'
+            'updatedAt',
+            'sessionRevokedBefore'
           ])
           && profile.keys().hasAll([
             'uid',
@@ -198,7 +211,9 @@ service cloud.firestore {
           && (!('city' in profile) ||
             (profile.city is string && profile.city.size() <= 100))
           && profile.createdAt is timestamp
-          && profile.updatedAt is timestamp;
+          && profile.updatedAt is timestamp
+          && (!('sessionRevokedBefore' in profile)
+            || profile.sessionRevokedBefore is timestamp);
       }
 
       function usernameReservationMatches(profile) {
@@ -220,6 +235,8 @@ service cloud.firestore {
           && request.resource.data.roles == resource.data.roles
           && request.resource.data.accountStatus == resource.data.accountStatus
           && request.resource.data.verificationStatus == resource.data.verificationStatus
+          && request.resource.data.get('sessionRevokedBefore', null)
+            == resource.data.get('sessionRevokedBefore', null)
           && request.resource.data.updatedAt == request.time
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'photoURL',
@@ -376,11 +393,6 @@ service cloud.firestore {
           && request.auth.uid == resource.data.get('hostUid', null);
       }
 
-      function validHouseRuleAt(houseRules, index) {
-        return houseRules.size() <= index
-          || houseRules[index].matches('(?s)^.{5,200}$');
-      }
-
       function validOptionalTimestamp(listing, field) {
         return !(field in listing)
           || listing[field] == null
@@ -486,23 +498,24 @@ service cloud.firestore {
 
       function validListingHouseRules(listing) {
         let houseRules = listing.houseRules;
+        let count = houseRules.size();
         return houseRules is list
-          && houseRules.size() <= 15
-          && validHouseRuleAt(houseRules, 0)
-          && validHouseRuleAt(houseRules, 1)
-          && validHouseRuleAt(houseRules, 2)
-          && validHouseRuleAt(houseRules, 3)
-          && validHouseRuleAt(houseRules, 4)
-          && validHouseRuleAt(houseRules, 5)
-          && validHouseRuleAt(houseRules, 6)
-          && validHouseRuleAt(houseRules, 7)
-          && validHouseRuleAt(houseRules, 8)
-          && validHouseRuleAt(houseRules, 9)
-          && validHouseRuleAt(houseRules, 10)
-          && validHouseRuleAt(houseRules, 11)
-          && validHouseRuleAt(houseRules, 12)
-          && validHouseRuleAt(houseRules, 13)
-          && validHouseRuleAt(houseRules, 14);
+          && count <= 15
+          && (count <= 0 || houseRules[0].matches('(?s)^.{5,200}$'))
+          && (count <= 1 || houseRules[1].matches('(?s)^.{5,200}$'))
+          && (count <= 2 || houseRules[2].matches('(?s)^.{5,200}$'))
+          && (count <= 3 || houseRules[3].matches('(?s)^.{5,200}$'))
+          && (count <= 4 || houseRules[4].matches('(?s)^.{5,200}$'))
+          && (count <= 5 || houseRules[5].matches('(?s)^.{5,200}$'))
+          && (count <= 6 || houseRules[6].matches('(?s)^.{5,200}$'))
+          && (count <= 7 || houseRules[7].matches('(?s)^.{5,200}$'))
+          && (count <= 8 || houseRules[8].matches('(?s)^.{5,200}$'))
+          && (count <= 9 || houseRules[9].matches('(?s)^.{5,200}$'))
+          && (count <= 10 || houseRules[10].matches('(?s)^.{5,200}$'))
+          && (count <= 11 || houseRules[11].matches('(?s)^.{5,200}$'))
+          && (count <= 12 || houseRules[12].matches('(?s)^.{5,200}$'))
+          && (count <= 13 || houseRules[13].matches('(?s)^.{5,200}$'))
+          && (count <= 14 || houseRules[14].matches('(?s)^.{5,200}$'));
       }
 
       function validListingTimestamps(listing) {
@@ -577,13 +590,11 @@ service cloud.firestore {
       allow get: if request.auth != null && isOwner() && validSession();
       allow list: if isOwner() && validSession();
       allow create: if request.auth != null
-        && validSessionRecord()
         && eligibleHostAccount(request.auth.uid)
         && hasCurrentHostConsent(request.auth.uid)
         && exists(/databases/$(database)/documents/hostProfiles/$(request.auth.uid))
         && validNewDraft();
       allow update: if request.auth != null
-        && validSessionRecord()
         && isOwner()
         && eligibleHostAccount(request.auth.uid)
         && resource.data.status == 'draft'

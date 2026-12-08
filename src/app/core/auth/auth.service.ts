@@ -59,6 +59,22 @@ function newAttemptId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 14)}-attempt`;
 }
 
+function newGoogleBindingSecret(): string {
+  if (typeof globalThis.crypto?.getRandomValues !== 'function') {
+    throw new Error('Secure browser APIs are required for Google sign-in. Use a secure connection and try again.');
+  }
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(32));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  if (typeof globalThis.crypto?.subtle?.digest !== 'function') {
+    throw new Error('Secure browser APIs are required for Google sign-in. Use a secure connection and try again.');
+  }
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 function isRecoverableAuthError(error: unknown): boolean {
   if (typeof error !== 'object' || error === null || !('code' in error)) return false;
   return [
@@ -165,18 +181,31 @@ export class AuthService {
 
   async signInWithGoogle(rememberDevice = false): Promise<User> {
     const attemptId = newAttemptId();
+    const bindingSecret = newGoogleBindingSecret();
+    const bindingSecretHash = await sha256Hex(bindingSecret);
     const user = await this.startAuthenticatedSession(
       rememberDevice,
       async () => {
         const { challengeId } = await this.callSessionFunction<
-          Record<string, never>,
+          { rememberDevice: boolean; attemptId: string; bindingSecretHash: string },
           { challengeId: string; expiresAtMs: number }
-        >('createAuthChallenge', {});
-        await signInWithPopup(this.auth, new GoogleAuthProvider());
+        >('createAuthChallenge', { rememberDevice, attemptId, bindingSecretHash });
+        const provider = new GoogleAuthProvider();
+        provider.setCustomParameters({ nonce: challengeId });
+        const result = await signInWithPopup(this.auth, provider);
+        const googleCredential = GoogleAuthProvider.credentialFromResult(result);
+        if (!googleCredential?.idToken) {
+          throw new Error('Google sign-in proof is missing. Please try again.');
+        }
         const issued = await this.callSessionFunction<
-          { challengeId: string; rememberDevice: boolean; attemptId: string },
+          { challengeId: string; googleIdToken: string; attemptId: string; bindingSecret: string },
           ServerSessionIssueResult
-        >('establishGoogleSession', { challengeId, rememberDevice, attemptId });
+        >('establishGoogleSession', {
+          challengeId,
+          googleIdToken: googleCredential.idToken,
+          attemptId,
+          bindingSecret,
+        });
         const credential = await signInWithCustomToken(this.auth, issued.customToken);
         return { user: credential.user, issued };
       },
@@ -542,11 +571,36 @@ export class AuthService {
       if (typeof sid !== 'string' || !SESSION_ID_PATTERN.test(sid)) {
         throw new Error('AUTH_SESSION_EXPIRED');
       }
-      await reauthenticateWithPopup(user, new GoogleAuthProvider());
+      const attemptId = newAttemptId();
+      const bindingSecret = newGoogleBindingSecret();
+      const bindingSecretHash = await sha256Hex(bindingSecret);
+      const { challengeId } = await this.callSessionFunction<
+        { sessionId: string; attemptId: string; bindingSecretHash: string },
+        { challengeId: string; expiresAtMs: number }
+      >('createAuthChallenge', { sessionId: sid, attemptId, bindingSecretHash });
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ nonce: challengeId });
+      const result = await reauthenticateWithPopup(user, provider);
+      const googleCredential = GoogleAuthProvider.credentialFromResult(result);
+      if (!googleCredential?.idToken) {
+        throw new Error('Google sign-in proof is missing. Please try again.');
+      }
       issued = await this.callSessionFunction<
-        { sessionId: string },
+        {
+          sessionId: string;
+          challengeId: string;
+          googleIdToken: string;
+          attemptId: string;
+          bindingSecret: string;
+        },
         ServerSessionIssueResult
-      >('reauthenticateGoogleSession', { sessionId: sid });
+      >('reauthenticateGoogleSession', {
+        sessionId: sid,
+        challengeId,
+        googleIdToken: googleCredential.idToken,
+        attemptId,
+        bindingSecret,
+      });
     }
     const credential = await signInWithCustomToken(this.auth, issued.customToken);
     const updated = createAuthSessionMetadata(

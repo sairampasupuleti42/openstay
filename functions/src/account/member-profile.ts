@@ -186,11 +186,23 @@ async function createOrEnsureProfile(
 ): Promise<{ saved: true }> {
   const profileRef = db.doc(`users/${input.expectedUid}`);
   const privateRef = db.doc(`userPrivate/${input.expectedUid}`);
+  const securityRef = db.doc(`userSecurityState/${input.expectedUid}`);
   return db.runTransaction(async (transaction) => {
-    const [profileSnapshot, privateSnapshot] = await Promise.all([
+    const [profileSnapshot, privateSnapshot, securitySnapshot] = await Promise.all([
       transaction.get(profileRef),
       transaction.get(privateRef),
+      transaction.get(securityRef),
     ]);
+    const existingCutoff = profileSnapshot.data()?.['sessionRevokedBefore'];
+    const securityCutoff = securitySnapshot.data()?.['revokedBefore'];
+    if ((existingCutoff != null && !(existingCutoff instanceof Timestamp))
+        || (securityCutoff != null && !(securityCutoff instanceof Timestamp))) {
+      throw new HttpsError('failed-precondition', 'Account security state requires administrative reconciliation.');
+    }
+    const sessionRevokedBefore = Timestamp.fromMillis(Math.max(
+      existingCutoff instanceof Timestamp ? existingCutoff.toMillis() : 0,
+      securityCutoff instanceof Timestamp ? securityCutoff.toMillis() : 0,
+    ));
 
     let username: string;
     let reservationRef: FirebaseFirestore.DocumentReference;
@@ -219,6 +231,10 @@ async function createOrEnsureProfile(
       reservationSnapshot = await transaction.get(reservationRef);
       if (reservationSnapshot.exists && reservationSnapshot.data()?.['uid'] !== input.expectedUid) {
         throw new HttpsError('already-exists', 'The username is already in use.');
+      }
+      if (!(existingCutoff instanceof Timestamp)
+          || existingCutoff.toMillis() !== sessionRevokedBefore.toMillis()) {
+        transaction.update(profileRef, { sessionRevokedBefore });
       }
     } else {
       await assertNoFullAccountRestriction(transaction, db, input.expectedUid);
@@ -254,6 +270,7 @@ async function createOrEnsureProfile(
         roles: ['traveller'],
         accountStatus: 'active',
         verificationStatus: 'unverified',
+        sessionRevokedBefore,
         createdAt: now,
         updatedAt: now,
       });

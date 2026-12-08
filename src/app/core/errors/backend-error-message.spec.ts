@@ -50,6 +50,11 @@ describe('backendErrorMessage', () => {
       .toBe('The saved listing is invalid.');
   });
 
+  it('preserves recoverable Google sign-in replay guidance from the callable', () => {
+    const message = 'This Google sign-in has already been used. Try signing in again; contact support if it continues.';
+    expect(backendErrorMessage({ code: 'functions/already-exists', message })).toBe(message);
+  });
+
   it('provides a safe fallback for unknown coded errors and network failures', () => {
     expect(backendErrorMessage({
       code: 'functions/unknown-code',

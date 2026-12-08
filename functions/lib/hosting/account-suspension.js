@@ -28,8 +28,18 @@ async function suspendAccount(db, uid, expectedPreviousSuspensionId) {
         ]);
         if (user.data()?.['accountStatus'] === 'suspended') {
             if ((state.data()?.['status'] === 'pending' || state.data()?.['status'] === 'complete')
-                && state.data()?.['previousSuspensionId'] === expectedPreviousSuspensionId)
+                && state.data()?.['previousSuspensionId'] === expectedPreviousSuspensionId) {
+                const securityData = security.data();
+                const cutoff = securityData?.['revokedBefore'];
+                const profileCutoff = user.data()?.['sessionRevokedBefore'];
+                if (!security.exists || securityData?.['uid'] !== uid
+                    || securityData['disabled'] !== true || !(cutoff instanceof firestore_1.Timestamp)
+                    || !(profileCutoff instanceof firestore_1.Timestamp)
+                    || !cutoff.isEqual(profileCutoff)) {
+                    throw new https_1.HttpsError('failed-precondition', 'Account security state requires administrative reconciliation.');
+                }
                 return;
+            }
             throw new https_1.HttpsError('failed-precondition', 'This suspension requires administrative reconciliation.');
         }
         if (user.data()?.['accountStatus'] !== 'active') {
@@ -47,12 +57,18 @@ async function suspendAccount(db, uid, expectedPreviousSuspensionId) {
             status: 'pending',
             updatedAt: firestore_1.FieldValue.serverTimestamp(),
         });
+        const previousCutoff = security.data()?.['revokedBefore'];
+        const previousProfileCutoff = user.data()?.['sessionRevokedBefore'];
+        if ((previousCutoff != null && !(previousCutoff instanceof firestore_1.Timestamp))
+            || (previousProfileCutoff != null && !(previousProfileCutoff instanceof firestore_1.Timestamp))) {
+            throw new https_1.HttpsError('failed-precondition', 'Account security state requires administrative reconciliation.');
+        }
+        const cutoff = firestore_1.Timestamp.fromMillis(Math.max(Date.now(), previousCutoff instanceof firestore_1.Timestamp ? previousCutoff.toMillis() : 0, previousProfileCutoff instanceof firestore_1.Timestamp ? previousProfileCutoff.toMillis() : 0) + 1);
         transaction.update(userRef, {
             accountStatus: 'suspended',
+            sessionRevokedBefore: cutoff,
             updatedAt: firestore_1.FieldValue.serverTimestamp(),
         });
-        const previousCutoff = security.data()?.['revokedBefore'];
-        const cutoff = firestore_1.Timestamp.fromMillis(Math.max(Date.now() + 1, previousCutoff instanceof firestore_1.Timestamp ? previousCutoff.toMillis() : 0));
         transaction.set(securityRef, {
             uid,
             disabled: true,
@@ -63,28 +79,54 @@ async function suspendAccount(db, uid, expectedPreviousSuspensionId) {
 }
 async function reactivateAccount(db, uid, expectedSuspensionId) {
     const { userRef, stateRef } = suspensionRefs(db, uid);
+    const securityRef = db.doc(`userSecurityState/${uid}`);
     await db.runTransaction(async (transaction) => {
-        const [user, state] = await Promise.all([
+        const [user, state, security] = await Promise.all([
             transaction.get(userRef),
             transaction.get(stateRef),
+            transaction.get(securityRef),
         ]);
         if (user.data()?.['accountStatus'] === 'active'
             && state.data()?.['status'] === 'reactivated'
-            && state.data()?.['suspensionId'] === expectedSuspensionId)
+            && state.data()?.['suspensionId'] === expectedSuspensionId) {
+            const securityData = security.data();
+            const cutoff = securityData?.['revokedBefore'];
+            const profileCutoff = user.data()?.['sessionRevokedBefore'];
+            if (!security.exists || securityData?.['uid'] !== uid
+                || securityData['disabled'] !== false || !(cutoff instanceof firestore_1.Timestamp)
+                || !(profileCutoff instanceof firestore_1.Timestamp)
+                || !cutoff.isEqual(profileCutoff)) {
+                throw new https_1.HttpsError('failed-precondition', 'Account security state requires administrative reconciliation.');
+            }
             return;
+        }
         if (user.data()?.['accountStatus'] !== 'suspended'
             || state.data()?.['status'] !== 'complete'
             || state.data()?.['suspensionId'] !== expectedSuspensionId) {
             throw new https_1.HttpsError('failed-precondition', 'Suspension processing must complete before reactivation.');
         }
+        const profileCutoff = user.data()?.['sessionRevokedBefore'];
+        const securityData = security.data();
+        const securityCutoff = securityData?.['revokedBefore'];
+        if (!(profileCutoff instanceof firestore_1.Timestamp)
+            || !security.exists || !securityData
+            || securityData['uid'] !== uid
+            || securityData['disabled'] !== true
+            || !(securityCutoff instanceof firestore_1.Timestamp)
+            || !profileCutoff.isEqual(securityCutoff)) {
+            throw new https_1.HttpsError('failed-precondition', 'Account security state requires administrative reconciliation.');
+        }
+        const revokedBefore = securityCutoff;
         transaction.update(stateRef, { status: 'reactivated', updatedAt: firestore_1.FieldValue.serverTimestamp() });
         transaction.update(userRef, {
             accountStatus: 'active',
+            sessionRevokedBefore: revokedBefore,
             updatedAt: firestore_1.FieldValue.serverTimestamp(),
         });
-        transaction.set(db.doc(`userSecurityState/${uid}`), {
+        transaction.set(securityRef, {
             uid,
             disabled: false,
+            revokedBefore,
             updatedAt: firestore_1.FieldValue.serverTimestamp(),
         }, { merge: true });
     });

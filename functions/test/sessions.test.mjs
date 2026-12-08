@@ -21,11 +21,11 @@ import {
 } from 'firebase/firestore';
 import {
   assertValidSession,
-  AUTH_RATE_LIMIT_MAX_ATTEMPTS,
   BROWSER_SESSION_MAX_AGE_MS,
   createChallengeHandler,
   establishGoogleSessionHandler,
   purgeSessionRecords,
+  reauthenticateGoogleSessionHandler,
   reauthenticatePasswordSessionHandler,
   registerPasswordSessionHandler,
   REMEMBERED_SESSION_MAX_AGE_MS,
@@ -59,6 +59,58 @@ function createClient(name) {
   const [host, port] = process.env.FIRESTORE_EMULATOR_HOST.split(':');
   connectFirestoreEmulator(firestore, host, Number(port));
   return { app, auth, firestore };
+}
+
+function createGoogleAttempt(uid, challengeId, attemptId, {
+  authTime = Math.floor(Date.now() / 1000),
+  tokenId,
+  nonce = challengeId,
+  sub = `google-subject-${uid}`,
+  identitySub = sub,
+  bindingSecret = googleBindingSecret(attemptId),
+}) {
+  const request = {
+    auth: {
+      uid,
+      token: {
+        email_verified: true,
+        auth_time: authTime,
+        firebase: {
+          sign_in_provider: 'google.com',
+          identities: { 'google.com': [identitySub] },
+        },
+      },
+    },
+    data: { challengeId, googleIdToken: tokenId, attemptId, bindingSecret },
+  };
+  const verify = async (idToken) => {
+    if (idToken !== tokenId) throw new Error('Unexpected Google test token.');
+    return { sub, nonce };
+  };
+  return { request, verify };
+}
+
+function googleBindingSecret(attemptId) {
+  return createHash('sha256').update(`binding-secret:${attemptId}`).digest('hex');
+}
+
+function hashForTest(value) {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+async function createGoogleChallenge(rememberDevice, attemptId, sessionRequest) {
+  const bindingSecret = googleBindingSecret(attemptId);
+  const data = { attemptId, bindingSecretHash: hashForTest(bindingSecret) };
+  if (sessionRequest) {
+    data.sessionId = sessionRequest.auth.token.sid;
+  } else {
+    data.rememberDevice = rememberDevice;
+  }
+  const challenge = await createChallengeHandler({
+    ...(sessionRequest ?? {}),
+    data,
+  }, db);
+  return { ...challenge, attemptId, bindingSecret };
 }
 
 test('password registration and sign-in enforce default 8h, opt-in 30d, idempotent retry, and refresh stability', async () => {
@@ -153,11 +205,57 @@ test('reauthentication preserves sid and fixed expiresAt without extending deadl
   }
 });
 
-test('Google session establishment prevents native-token replay and mode promotion', async () => {
+test('independent Google reauth events in the same second remain distinct and fixed-expiry', async () => {
+  const email = 'google-reauth-same-second@example.invalid';
+  const password = 'synthetic-password-123';
+  const issued = await registerPasswordSessionHandler(
+    { data: { email, password, attemptId: 'google-reauth-session-0001' } }, db,
+  );
+  const uid = (await adminAuth.getUserByEmail(email)).uid;
+  const sessionRequest = {
+    auth: { uid, token: { email_verified: true, sid: issued.sessionId } },
+    data: {},
+  };
+  const authTime = Math.floor(Date.now() / 1000);
+  const firstChallenge = await createGoogleChallenge(false, 'google-reauth-event-0001', sessionRequest);
+  const first = createGoogleAttempt(uid, firstChallenge.challengeId, firstChallenge.attemptId, {
+    authTime,
+    tokenId: 'google-reauth-first-token',
+    bindingSecret: firstChallenge.bindingSecret,
+  });
+  const firstRequest = {
+    ...first.request,
+    data: { ...first.request.data, sessionId: issued.sessionId },
+  };
+  const firstResult = await reauthenticateGoogleSessionHandler(firstRequest, db, first.verify);
+  assert.equal(firstResult.sessionId, issued.sessionId);
+  assert.equal(firstResult.expiresAtMs, issued.expiresAtMs);
+  await assert.rejects(
+    reauthenticateGoogleSessionHandler(firstRequest, db, first.verify),
+    (error) => error.code === 'already-exists',
+  );
+
+  const secondChallenge = await createGoogleChallenge(false, 'google-reauth-event-0002', sessionRequest);
+  const second = createGoogleAttempt(uid, secondChallenge.challengeId, secondChallenge.attemptId, {
+    authTime,
+    tokenId: 'google-reauth-second-token',
+    bindingSecret: secondChallenge.bindingSecret,
+  });
+  const secondResult = await reauthenticateGoogleSessionHandler({
+    ...second.request,
+    data: { ...second.request.data, sessionId: issued.sessionId },
+  }, db, second.verify);
+  assert.equal(secondResult.sessionId, issued.sessionId);
+  assert.equal(secondResult.expiresAtMs, issued.expiresAtMs);
+  assert.equal((await db.collection('consumedNativeAuth')
+    .where('sessionId', '==', issued.sessionId).get()).size, 2);
+});
+
+test('Google session establishment binds provider nonce and session mode to the one-time challenge', async () => {
   const created = await adminAuth.createUser({ email: 'google-user@example.invalid', emailVerified: true });
   const uid = created.uid;
   const authTime = Math.floor(Date.now() / 1000);
-  const challenge = await createChallengeHandler({ data: {} }, db);
+  const challenge = await createGoogleChallenge(false, 'google-attempt-0001');
 
   await assert.rejects(
     establishGoogleSessionHandler(
@@ -170,41 +268,52 @@ test('Google session establishment prevents native-token replay and mode promoti
             firebase: { sign_in_provider: 'password' },
           },
         },
-        data: { challengeId: challenge.challengeId, rememberDevice: false, attemptId: 'google-attempt-0001' },
+        data: { challengeId: challenge.challengeId, attemptId: challenge.attemptId },
       },
       db,
     ),
     /Google sign-in is required/i,
   );
 
-  const googleRequest = {
-    auth: {
-      uid,
-      token: {
-        email_verified: true,
-        auth_time: authTime,
-        firebase: { sign_in_provider: 'google.com' },
-      },
-    },
-    data: { challengeId: challenge.challengeId, rememberDevice: false, attemptId: 'google-attempt-0001' },
-  };
-  const first = await establishGoogleSessionHandler(googleRequest, db);
+  const stolenProof = createGoogleAttempt(uid, challenge.challengeId, 'attacker-google-attempt-01', {
+    authTime,
+    tokenId: 'google-shared-proof',
+  });
+  await assert.rejects(establishGoogleSessionHandler(
+    stolenProof.request, db, stolenProof.verify,
+  ), (error) => error.code === 'permission-denied');
+
+  const googleAttempt = createGoogleAttempt(uid, challenge.challengeId, challenge.attemptId, {
+    authTime, tokenId: 'google-shared-proof',
+    bindingSecret: challenge.bindingSecret,
+  });
+  const first = await establishGoogleSessionHandler(googleAttempt.request, db, googleAttempt.verify);
   assert.equal(first.mode, 'browser-session');
 
-  const idempotent = await establishGoogleSessionHandler(googleRequest, db);
+  const idempotent = await establishGoogleSessionHandler(googleAttempt.request, db, googleAttempt.verify);
   assert.equal(idempotent.sessionId, first.sessionId);
   assert.equal(idempotent.expiresAtMs, first.expiresAtMs);
 
-  const challenge2 = await createChallengeHandler({ data: {} }, db);
+  await assert.rejects(establishGoogleSessionHandler({
+    ...googleAttempt.request,
+    data: { ...googleAttempt.request.data, rememberDevice: true },
+  }, db, googleAttempt.verify), (error) => error.code === 'invalid-argument');
+
+  const challenge2 = await createGoogleChallenge(true, 'google-attempt-0002');
+  const unrelatedAttempt = createGoogleAttempt(uid, challenge2.challengeId, 'google-attempt-0002', {
+    authTime, tokenId: 'google-unrelated-proof', nonce: challenge.challengeId,
+    bindingSecret: challenge2.bindingSecret,
+  });
   await assert.rejects(
-    establishGoogleSessionHandler(
-      {
-        auth: googleRequest.auth,
-        data: { challengeId: challenge2.challengeId, rememberDevice: true, attemptId: 'google-attempt-0002' },
-      },
-      db,
-    ),
-    /already been used/i,
+    establishGoogleSessionHandler(unrelatedAttempt.request, db, unrelatedAttempt.verify),
+    (error) => error.code === 'permission-denied',
+  );
+  await assert.rejects(
+    establishGoogleSessionHandler({
+      ...googleAttempt.request,
+      data: { ...googleAttempt.request.data, attemptId: 'google-replayed-attempt-02' },
+    }, db, googleAttempt.verify),
+    (error) => error.code === 'already-exists',
   );
 });
 
@@ -372,7 +481,61 @@ test('expired sessions are rejected at exact boundary by Firestore Rules and Clo
   }
 });
 
-test('adversarial audit: wrong-password attemptId replay, revoked-attempt replay, concurrent devices, suspension, rate limit, and retention cleanup', async () => {
+test('missing or malformed security state fails closed and preserves the mirrored revocation cutoff', async () => {
+  const email = 'security-state-cutoff@example.invalid';
+  const password = 'synthetic-password-123';
+  const issued = await registerPasswordSessionHandler(
+    { data: { email, password, attemptId: 'security-state-initial-0001' } }, db,
+  );
+  const uid = (await adminAuth.getUserByEmail(email)).uid;
+  const cutoff = Timestamp.fromMillis(issued.createdAtMs + 1);
+  await db.doc(`users/${uid}`).set({
+    uid,
+    accountStatus: 'active',
+    sessionRevokedBefore: cutoff,
+  });
+  await db.doc(`userSecurityState/${uid}`).delete();
+  const sessionRequest = (sessionId) => ({
+    auth: { uid, token: { email_verified: true, sid: sessionId } },
+    data: {},
+  });
+
+  await assert.rejects(
+    assertValidSession(sessionRequest(issued.sessionId), db),
+    (error) => error.code === 'failed-precondition',
+  );
+
+  await assert.rejects(signInPasswordSessionHandler(
+    { data: { email, password, attemptId: 'security-state-recreate-0001' } }, db,
+  ), (error) => error.code === 'failed-precondition');
+  assert.equal((await db.doc(`userSecurityState/${uid}`).get()).exists, false);
+  await db.doc(`userSecurityState/${uid}`).set({
+    uid, disabled: false, revokedBefore: cutoff,
+  });
+  const reauthenticated = await signInPasswordSessionHandler(
+    { data: { email, password, attemptId: 'security-state-restored-0001' } }, db,
+  );
+  const security = (await db.doc(`userSecurityState/${uid}`).get()).data();
+  assert.equal(security.revokedBefore.toMillis(), cutoff.toMillis());
+  await assert.rejects(
+    assertValidSession(sessionRequest(issued.sessionId), db),
+    (error) => error.code === 'unauthenticated',
+  );
+  await assertValidSession(
+    sessionRequest(reauthenticated.sessionId), db,
+  );
+
+  await db.doc(`userSecurityState/${uid}`).update({ revokedBefore: 'invalid' });
+  await assert.rejects(
+    assertValidSession(sessionRequest(reauthenticated.sessionId), db),
+    (error) => error.code === 'failed-precondition',
+  );
+  await assert.rejects(signInPasswordSessionHandler(
+    { data: { email, password, attemptId: 'security-state-malformed-0001' } }, db,
+  ), (error) => error.code === 'failed-precondition');
+});
+
+test('adversarial audit: wrong-password attemptId replay, revoked-attempt replay, concurrent devices, suspension, and retention cleanup', async () => {
   const email = 'adversarial-session@example.invalid';
   const password = 'synthetic-password-123';
   const attemptId = 'attempt-adv-register-0001';
@@ -422,6 +585,10 @@ test('adversarial audit: wrong-password attemptId replay, revoked-attempt replay
 
   // 4. Account suspension blocks new sign-ins and existing sessions; reactivation preserves revokedBefore.
   await suspendAccount(db, uid, null);
+  const suspensionSecurity = (await db.doc(`userSecurityState/${uid}`).get()).data();
+  const suspendedProfile = (await db.doc(`users/${uid}`).get()).data();
+  assert.equal(suspendedProfile.sessionRevokedBefore.toMillis(), suspensionSecurity.revokedBefore.toMillis());
+  await suspendAccount(db, uid, null);
   await assert.rejects(
     signInPasswordSessionHandler(
       { data: { email, password, rememberDevice: false, attemptId: 'attempt-adv-while-suspended' } },
@@ -439,7 +606,23 @@ test('adversarial audit: wrong-password attemptId replay, revoked-attempt replay
 
   const suspensionId = (await db.doc(`hostPrivate/${uid}/listingLifecycleState/suspension`).get()).data().suspensionId;
   await db.doc(`hostPrivate/${uid}/listingLifecycleState/suspension`).update({ status: 'complete' });
+  await db.doc(`userSecurityState/${uid}`).delete();
+  await assert.rejects(suspendAccount(db, uid, null),
+    (error) => error.code === 'failed-precondition');
+  await assert.rejects(reactivateAccount(db, uid, suspensionId),
+    (error) => error.code === 'failed-precondition');
+  await db.doc(`userSecurityState/${uid}`).set(suspensionSecurity);
   await reactivateAccount(db, uid, suspensionId);
+  const reactivatedProfile = (await db.doc(`users/${uid}`).get()).data();
+  const reactivatedSecurity = (await db.doc(`userSecurityState/${uid}`).get()).data();
+  assert.equal(reactivatedProfile.sessionRevokedBefore.toMillis(), suspensionSecurity.revokedBefore.toMillis());
+  assert.equal(reactivatedSecurity.revokedBefore.toMillis(), suspensionSecurity.revokedBefore.toMillis());
+  assert.equal(reactivatedSecurity.disabled, false);
+  await reactivateAccount(db, uid, suspensionId);
+  await db.doc(`userSecurityState/${uid}`).delete();
+  await assert.rejects(reactivateAccount(db, uid, suspensionId),
+    (error) => error.code === 'failed-precondition');
+  await db.doc(`userSecurityState/${uid}`).set(reactivatedSecurity);
   // dev2 was created before suspension's revokedBefore, so it remains revoked even after reactivation!
   await assert.rejects(
     assertValidSession(
@@ -469,24 +652,6 @@ test('adversarial audit: wrong-password attemptId replay, revoked-attempt replay
   assert.equal((await db.doc(`userSessions/${freshAfterReactivation.sessionId}`).get()).exists, true);
   assert.equal((await db.doc(`userSecurityState/${uid}`).get()).exists, true);
 
-  // 6. Rate limiting blocks excessive password authentication attempts.
-  const rateEmail = 'rate-limit-session@example.invalid';
-  for (let i = 0; i < AUTH_RATE_LIMIT_MAX_ATTEMPTS; i++) {
-    await assert.rejects(
-      signInPasswordSessionHandler(
-        { data: { email: rateEmail, password: 'bad-password', rememberDevice: false, attemptId: `rate-attempt-${String(i).padStart(4, '0')}` } },
-        db,
-      ),
-      (error) => error.code === 'unauthenticated',
-    );
-  }
-  await assert.rejects(
-    signInPasswordSessionHandler(
-      { data: { email: rateEmail, password: 'bad-password', rememberDevice: false, attemptId: 'rate-attempt-overflow' } },
-      db,
-    ),
-    (error) => error.code === 'resource-exhausted',
-  );
 });
 
 test('revoke-all cutoff survives partial batches and a fresh authenticated retry revokes over 500 old sessions', async () => {
@@ -523,6 +688,9 @@ test('revoke-all cutoff survives partial batches and a fresh authenticated retry
   } finally {
     db.batch = originalBatch;
   }
+  const partialSecurity = (await db.doc(`userSecurityState/${uid}`).get()).data();
+  const partialProfile = (await db.doc(`users/${uid}`).get()).data();
+  assert.equal(partialProfile.sessionRevokedBefore.toMillis(), partialSecurity.revokedBefore.toMillis());
   const remaining = await db.collection('userSessions')
     .where('uid', '==', uid).where('revokedAt', '==', null).get();
   assert.ok(remaining.size > 0);
@@ -538,85 +706,206 @@ test('revoke-all cutoff survives partial batches and a fresh authenticated retry
     { data: { email, password, attemptId: 'batch-retry-attempt-0001' } }, db,
   );
   await revokeAllUserSessionsHandler({ auth: { uid, token: { sid: fresh.sessionId } }, data: {} }, db);
+  const revokedProfile = (await db.doc(`users/${uid}`).get()).data();
+  const revokedSecurity = (await db.doc(`userSecurityState/${uid}`).get()).data();
+  assert.equal(revokedProfile.sessionRevokedBefore.toMillis(), revokedSecurity.revokedBefore.toMillis());
   const finalActive = await db.collection('userSessions')
     .where('uid', '==', uid).where('revokedAt', '==', null).get();
   assert.equal(finalActive.size, 0);
 });
 
 test('concurrent suspension and revoke-all never clear suspension or regress the cutoff', async () => {
-  const email = 'revocation-suspension@example.invalid';
-  const issued = await registerPasswordSessionHandler(
-    { data: { email, password: 'synthetic-password-123', attemptId: 'suspension-race-attempt-01' } }, db,
-  );
-  const uid = (await adminAuth.getUserByEmail(email)).uid;
-  await db.doc(`users/${uid}`).set({ uid, accountStatus: 'active' });
-  const request = { auth: { uid, token: { sid: issued.sessionId } }, data: {} };
-  const [suspension, revocation] = await Promise.allSettled([
-    suspendAccount(db, uid, null),
-    revokeAllUserSessionsHandler(request, db),
-  ]);
-  assert.equal(suspension.status, 'fulfilled');
-  if (revocation.status === 'rejected') assert.equal(revocation.reason.code, 'permission-denied');
-  const state = (await db.doc(`userSecurityState/${uid}`).get()).data();
-  assert.equal(state.disabled, true);
-  assert.ok(state.revokedBefore.toMillis() > issued.createdAtMs);
-  await assert.rejects(assertValidSession(request, db, { requireEmailVerified: false }));
+  for (const startWith of ['suspension', 'revoke-all']) {
+    const email = `revocation-suspension-${startWith}@example.invalid`;
+    const issued = await registerPasswordSessionHandler(
+      { data: { email, password: 'synthetic-password-123', attemptId: `suspension-race-${startWith}-01` } }, db,
+    );
+    const uid = (await adminAuth.getUserByEmail(email)).uid;
+    await db.doc(`users/${uid}`).set({ uid, accountStatus: 'active' });
+    const request = { auth: { uid, token: { sid: issued.sessionId } }, data: {} };
+    const operations = startWith === 'suspension'
+      ? [suspendAccount(db, uid, null), revokeAllUserSessionsHandler(request, db)]
+      : [revokeAllUserSessionsHandler(request, db), suspendAccount(db, uid, null)];
+    const results = await Promise.allSettled(operations);
+    const suspension = results[startWith === 'suspension' ? 0 : 1];
+    const revocation = results[startWith === 'suspension' ? 1 : 0];
+    assert.equal(suspension.status, 'fulfilled');
+    if (revocation.status === 'rejected') assert.equal(revocation.reason.code, 'permission-denied');
+    const state = (await db.doc(`userSecurityState/${uid}`).get()).data();
+    const profile = (await db.doc(`users/${uid}`).get()).data();
+    assert.equal(state.disabled, true);
+    assert.ok(state.revokedBefore.toMillis() > issued.createdAtMs);
+    assert.equal(profile.sessionRevokedBefore.toMillis(), state.revokedBefore.toMillis());
+    await assert.rejects(assertValidSession(request, db, { requireEmailVerified: false }));
+  }
 });
 
-test('known limitation: failed sign-ins for a normalized victim email block valid sign-in and registration', async () => {
+test('reactivation rejects an inconsistent profile and canonical security cutoff', async () => {
+  const uid = 'reactivation-cutoff-mirror';
+  const earlier = Timestamp.fromMillis(Date.now() - 10_000);
+  const later = Timestamp.fromMillis(earlier.toMillis() + 1_000);
+  await Promise.all([
+    db.doc(`users/${uid}`).set({
+      uid, accountStatus: 'suspended', sessionRevokedBefore: earlier,
+    }),
+    db.doc(`userSecurityState/${uid}`).set({
+      uid, disabled: true, revokedBefore: later,
+    }),
+    db.doc(`hostPrivate/${uid}/listingLifecycleState/suspension`).set({
+      status: 'complete', suspensionId: 'reactivation-cutoff-test',
+    }),
+  ]);
+  await assert.rejects(reactivateAccount(db, uid, 'reactivation-cutoff-test'),
+    (error) => error.code === 'failed-precondition');
+  await db.doc(`users/${uid}`).update({ sessionRevokedBefore: later });
+  await reactivateAccount(db, uid, 'reactivation-cutoff-test');
+  const profile = (await db.doc(`users/${uid}`).get()).data();
+  const security = (await db.doc(`userSecurityState/${uid}`).get()).data();
+  assert.equal(profile.sessionRevokedBefore.toMillis(), later.toMillis());
+  assert.equal(security.revokedBefore.toMillis(), later.toMillis());
+  assert.equal(security.disabled, false);
+});
+
+test('failed sign-ins cannot lock out another member or amplify per-email Firestore writes', async () => {
   const email = 'targeted-lockout@example.invalid';
   const password = 'synthetic-password-123';
   await registerPasswordSessionHandler(
     { data: { email, password, attemptId: 'targeted-register-attempt-01' } }, db,
   );
-  for (let i = 0; i < AUTH_RATE_LIMIT_MAX_ATTEMPTS - 1; i++) {
-    await assert.rejects(signInPasswordSessionHandler({
-      data: { email: '  TARGETED-LOCKOUT@EXAMPLE.INVALID ', password: 'wrong-password',
-        attemptId: `targeted-invalid-${String(i).padStart(4, '0')}` },
-    }, db), (error) => error.code === 'unauthenticated');
+  const failedAttempts = await Promise.allSettled(Array.from({ length: 25 }, (_, i) =>
+    signInPasswordSessionHandler({
+      data: {
+        email: `  ${email.toUpperCase()} `,
+        password: 'wrong-password',
+        attemptId: `targeted-invalid-${String(i).padStart(4, '0')}`,
+      },
+    }, db)));
+  assert.equal(failedAttempts.filter((result) => result.status === 'rejected').length, 25);
+  const invalidPasswordError = failedAttempts.find((result) => result.status === 'rejected').reason;
+  for (const result of failedAttempts) {
+    assert.equal(result.status, 'rejected');
+    assert.equal(result.reason.code, 'unauthenticated');
+    assert.equal(result.reason.message, 'Invalid email or password.');
   }
-  await assert.rejects(signInPasswordSessionHandler({
+  const unknownAccount = await signInPasswordSessionHandler({
+    data: {
+      email: 'not-registered@example.invalid',
+      password: 'wrong-password',
+      attemptId: 'nonexistent-account-attempt',
+    },
+  }, db).then(
+    () => null,
+    (error) => error,
+  );
+  assert.equal(unknownAccount.code, invalidPasswordError.code);
+  assert.equal(unknownAccount.message, invalidPasswordError.message);
+
+  const legitimate = await signInPasswordSessionHandler({
     data: { email, password, attemptId: 'targeted-legitimate-attempt' },
-  }, db), (error) => error.code === 'resource-exhausted');
+  }, db);
+  assert.equal(legitimate.mode, 'browser-session');
+
   await assert.rejects(registerPasswordSessionHandler({
     data: { email, password, attemptId: 'targeted-registration-attempt' },
-  }, db), (error) => error.code === 'resource-exhausted');
-});
-
-test('known limitation: an unused Google auth claim can exchange an unrelated challenge for remembered mode', async () => {
-  const user = await adminAuth.createUser({ email: 'google-challenge-gap@example.invalid' });
-  const legitimateChallenge = await createChallengeHandler({ data: {} }, db);
-  const unrelatedChallenge = await createChallengeHandler({ data: {} }, db);
-  const auth = {
-    uid: user.uid,
-    token: { auth_time: Math.floor(Date.now() / 1000), firebase: { sign_in_provider: 'google.com' } },
-  };
-  const issued = await establishGoogleSessionHandler({
-    auth,
-    data: { challengeId: unrelatedChallenge.challengeId, rememberDevice: true, attemptId: 'unrelated-google-attempt-01' },
-  }, db);
-  assert.equal(issued.mode, 'remembered');
-  await assert.rejects(establishGoogleSessionHandler({
-    auth,
-    data: { challengeId: legitimateChallenge.challengeId, rememberDevice: false, attemptId: 'legitimate-google-attempt-01' },
   }, db), (error) => error.code === 'already-exists');
+
+  const distinctFailures = await Promise.allSettled(Array.from({ length: 25 }, (_, i) =>
+    signInPasswordSessionHandler({
+      data: {
+        email: `distinct-${i}@example.invalid`,
+        password: 'wrong-password',
+        attemptId: `distinct-invalid-${String(i).padStart(4, '0')}`,
+      },
+    }, db)));
+  assert.equal(distinctFailures.filter((result) => result.status === 'rejected').length, 25);
+  assert.equal((await db.collection('authRateLimits').get()).size, 0);
 });
 
-test('independent Google exchanges with the same UID and auth_time collide safely', async () => {
-  const user = await adminAuth.createUser({ email: 'google-same-second@example.invalid' });
-  const auth = {
-    uid: user.uid,
-    token: { auth_time: Math.floor(Date.now() / 1000), firebase: { sign_in_provider: 'google.com' } },
-  };
-  const first = await createChallengeHandler({ data: {} }, db);
-  const second = await createChallengeHandler({ data: {} }, db);
-  const request = {
-    auth, data: { challengeId: first.challengeId, attemptId: 'google-same-second-attempt-01' },
-  };
-  const issued = await establishGoogleSessionHandler(request, db);
-  assert.equal((await establishGoogleSessionHandler(request, db)).sessionId, issued.sessionId);
+test('Google provider proof cannot claim another attempt or accept a different Firebase UID', async () => {
+  const user = await adminAuth.createUser({ email: 'google-challenge-gap@example.invalid' });
+  const legitimateChallenge = await createGoogleChallenge(true, 'legitimate-google-attempt-01');
+  const unrelatedChallenge = await createGoogleChallenge(false, 'unrelated-google-attempt-02');
+  const unrelatedAttempt = createGoogleAttempt(user.uid, legitimateChallenge.challengeId, 'unrelated-google-attempt-03', {
+    tokenId: 'google-unrelated-token',
+    nonce: unrelatedChallenge.challengeId,
+    bindingSecret: googleBindingSecret('unrelated-google-attempt-03'),
+  });
   await assert.rejects(establishGoogleSessionHandler({
-    auth, data: { challengeId: second.challengeId, attemptId: 'google-same-second-attempt-02' },
-  }, db), (error) => error.code === 'already-exists'
-    && /Try signing in again; contact support if it continues/.test(error.message));
+    ...unrelatedAttempt.request,
+  }, db, unrelatedAttempt.verify), (error) => error.code === 'permission-denied');
+
+  const differentUid = createGoogleAttempt('different-google-user', legitimateChallenge.challengeId, legitimateChallenge.attemptId, {
+    tokenId: 'google-cross-user-token',
+    sub: `google-subject-${user.uid}`,
+    identitySub: 'google-subject-different-google-user',
+    bindingSecret: legitimateChallenge.bindingSecret,
+  });
+  await assert.rejects(establishGoogleSessionHandler(
+    differentUid.request, db, differentUid.verify,
+  ), (error) => error.code === 'permission-denied');
+
+  const legitimateAttempt = createGoogleAttempt(user.uid, legitimateChallenge.challengeId, legitimateChallenge.attemptId, {
+    tokenId: 'google-legitimate-token',
+    bindingSecret: legitimateChallenge.bindingSecret,
+  });
+  const issued = await establishGoogleSessionHandler(
+    legitimateAttempt.request, db, legitimateAttempt.verify,
+  );
+  assert.equal(issued.mode, 'remembered');
+});
+
+test('expired Google challenges fail closed and valid nonce-bound attempts remain one-time', async () => {
+  const user = await adminAuth.createUser({ email: 'google-expired-challenge@example.invalid' });
+  const challenge = await createGoogleChallenge(false, 'google-expired-attempt-01');
+  await db.doc(`authChallenges/${challenge.challengeId}`).update({
+    expiresAt: Timestamp.fromMillis(Date.now() - 1),
+  });
+  const attempt = createGoogleAttempt(user.uid, challenge.challengeId, challenge.attemptId, {
+    tokenId: 'google-expired-token',
+    bindingSecret: challenge.bindingSecret,
+  });
+  await assert.rejects(establishGoogleSessionHandler(
+    attempt.request, db, attempt.verify,
+  ), (error) => error.code === 'failed-precondition');
+});
+
+test('concurrent Google challenge consumption creates at most one session', async () => {
+  const user = await adminAuth.createUser({ email: 'google-concurrent-challenge@example.invalid' });
+  const challenge = await createGoogleChallenge(false, 'google-concurrent-attempt-01');
+  const attempt = createGoogleAttempt(user.uid, challenge.challengeId, challenge.attemptId, {
+    tokenId: 'google-concurrent-token',
+    bindingSecret: challenge.bindingSecret,
+  });
+  const secondRequest = {
+    ...attempt.request,
+    data: { ...attempt.request.data, attemptId: 'google-concurrent-attempt-02' },
+  };
+  const results = await Promise.allSettled([
+    establishGoogleSessionHandler(attempt.request, db, attempt.verify),
+    establishGoogleSessionHandler(secondRequest, db, attempt.verify),
+  ]);
+  assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
+  const failure = results.find((result) => result.status === 'rejected');
+  assert.ok(['already-exists', 'permission-denied'].includes(failure.reason.code));
+  const sessions = await db.collection('userSessions').where('uid', '==', user.uid).get();
+  assert.equal(sessions.size, 1);
+});
+
+test('independent Google proof tokens with the same UID and auth_time do not collide', async () => {
+  const user = await adminAuth.createUser({ email: 'google-same-second@example.invalid' });
+  const authTime = Math.floor(Date.now() / 1000);
+  const firstChallenge = await createGoogleChallenge(false, 'google-same-second-attempt-01');
+  const secondChallenge = await createGoogleChallenge(true, 'google-same-second-attempt-02');
+  const first = createGoogleAttempt(user.uid, firstChallenge.challengeId, firstChallenge.attemptId, {
+    authTime, tokenId: 'google-same-second-first-token',
+    bindingSecret: firstChallenge.bindingSecret,
+  });
+  const second = createGoogleAttempt(user.uid, secondChallenge.challengeId, secondChallenge.attemptId, {
+    authTime, tokenId: 'google-same-second-second-token',
+    bindingSecret: secondChallenge.bindingSecret,
+  });
+  const firstSession = await establishGoogleSessionHandler(first.request, db, first.verify);
+  const secondSession = await establishGoogleSessionHandler(second.request, db, second.verify);
+  assert.notEqual(firstSession.sessionId, secondSession.sessionId);
+  assert.equal(secondSession.mode, 'remembered');
 });

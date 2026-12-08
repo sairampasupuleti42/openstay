@@ -395,16 +395,15 @@ test('conversation reads can fall back to eligible hosting-request participants 
   await assertFails(messages(host));
 });
 
-test('known limitation: unmarked sessions can read conversations after an account-wide cutoff', async () => {
+test('account-wide cutoff denies old conversation and listing sessions before session batches finish', async () => {
   const hostUid = 'cutoff-gap-host';
   const travellerUid = 'cutoff-gap-traveller';
   const conversationId = 'cutoff-gap-conversation';
+  await seedListingHost(hostUid);
   await testEnv.withSecurityRulesDisabled(async (context) => {
     const admin = context.firestore();
     await Promise.all([
-      setDoc(doc(admin, `users/${hostUid}`), { accountStatus: 'active' }),
       setDoc(doc(admin, `users/${travellerUid}`), { accountStatus: 'active' }),
-      setDoc(doc(admin, `hostPrivate/${hostUid}`), hostPrivateProfile(hostUid)),
       setDoc(doc(admin, `conversations/${conversationId}`), {
         conversationId, requestId: conversationId, hostUid, travellerUid,
         participantUids: [hostUid, travellerUid],
@@ -412,13 +411,80 @@ test('known limitation: unmarked sessions can read conversations after an accoun
     ]);
   });
   const host = await authenticatedDb(hostUid, true);
+  await assertSucceeds(createListing(host, hostUid, 'cutoff-conversation-listing'));
   await assertSucceeds(getDoc(doc(host, `conversations/${conversationId}`)));
+  const cutoff = Timestamp.fromMillis(Date.now() - 500);
   await testEnv.withSecurityRulesDisabled(async (context) => {
-    await setDoc(doc(context.firestore(), `userSecurityState/${hostUid}`), {
-      uid: hostUid, disabled: false, revokedBefore: Timestamp.now(),
+    const admin = context.firestore();
+    await setDoc(doc(admin, `userSecurityState/${hostUid}`), {
+      uid: hostUid, disabled: false, revokedBefore: cutoff,
+    });
+    await updateDoc(doc(admin, `users/${hostUid}`), { sessionRevokedBefore: deleteField() });
+  });
+  await assertFails(getDoc(doc(host, `conversations/${conversationId}`)));
+  await assertFails(createListing(host, hostUid, 'cutoff-denied-listing'));
+  await assertFails(updateDoc(doc(host, 'listings/cutoff-conversation-listing'), {
+    title: 'Updated comfortable room', updatedAt: serverTimestamp(),
+  }));
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const oldSessionId = createHash('sha256').update(`rule-test-session:${hostUid}`).digest('hex');
+    const oldSession = await getDoc(doc(context.firestore(), `userSessions/${oldSessionId}`));
+    assert.equal(oldSession.data().revokedAt, null);
+  });
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await updateDoc(doc(context.firestore(), `users/${hostUid}`), { sessionRevokedBefore: cutoff });
+  });
+  await assertFails(getDoc(doc(host, `conversations/${conversationId}`)));
+
+  const newSid = createHash('sha256').update(`rule-test-new-session:${hostUid}`).digest('hex');
+  const newCreatedAt = Timestamp.fromMillis(cutoff.toMillis() + 1);
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), `userSessions/${newSid}`), {
+      uid: hostUid, mode: 'browser-session',
+      createdAt: newCreatedAt,
+      expiresAt: Timestamp.fromMillis(newCreatedAt.toMillis() + 8 * 60 * 60 * 1000),
+      revokedAt: null,
     });
   });
-  await assertSucceeds(getDoc(doc(host, `conversations/${conversationId}`)));
+  const newHost = testEnv.authenticatedContext(hostUid, {
+    email: `${hostUid}@example.com`, email_verified: true, sid: newSid,
+  }).firestore();
+  await assertSucceeds(getDoc(doc(newHost, `conversations/${conversationId}`)));
+  await assertSucceeds(updateDoc(doc(newHost, 'listings/cutoff-conversation-listing'), {
+    title: 'Updated comfortable room', updatedAt: serverTimestamp(),
+  }));
+
+  for (const securityState of [
+    null,
+    { uid: hostUid, disabled: true, revokedBefore: cutoff },
+    { uid: 'another-member', disabled: false, revokedBefore: cutoff },
+    { uid: hostUid, disabled: false, revokedBefore: 'invalid' },
+    { uid: hostUid, disabled: false, revokedBefore: Timestamp.fromMillis(cutoff.toMillis() - 1) },
+    { uid: hostUid, disabled: false, revokedBefore: Timestamp.fromMillis(newCreatedAt.toMillis() + 1) },
+  ]) {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const ref = doc(context.firestore(), `userSecurityState/${hostUid}`);
+      if (securityState === null) await deleteDoc(ref);
+      else await setDoc(ref, securityState);
+    });
+    await assertFails(getDoc(doc(newHost, `conversations/${conversationId}`)));
+    await assertFails(updateDoc(doc(newHost, 'listings/cutoff-conversation-listing'), {
+      title: 'Updated comfortable room', updatedAt: serverTimestamp(),
+    }));
+  }
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), `userSecurityState/${hostUid}`), {
+      uid: hostUid, disabled: false, revokedBefore: cutoff,
+    });
+  });
+
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await updateDoc(doc(context.firestore(), `users/${hostUid}`), {
+      sessionRevokedBefore: 'invalid',
+    });
+  });
+  await assertFails(getDoc(doc(newHost, `conversations/${conversationId}`)));
+  await assertFails(createListing(newHost, hostUid, 'cutoff-malformed-listing'));
 });
 
 before(async () => {
@@ -444,6 +510,7 @@ function profile(uid, username, overrides = {}) {
     roles: ['traveller'],
     accountStatus: 'active',
     verificationStatus: 'unverified',
+    sessionRevokedBefore: Timestamp.fromMillis(0),
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
     ...overrides,
@@ -487,7 +554,9 @@ async function seedHostConsent(uid, consentState = 'accepted') {
   await testEnv.withSecurityRulesDisabled(async (context) => {
     const userRef = doc(context.firestore(), `users/${uid}`);
     if (!(await getDoc(userRef)).exists()) {
-      await setDoc(userRef, { uid, accountStatus: 'active' });
+      await setDoc(userRef, {
+        uid, accountStatus: 'active', sessionRevokedBefore: Timestamp.fromMillis(0),
+      });
     }
     await setDoc(
       doc(context.firestore(), `hostPrivate/${uid}`),
@@ -521,7 +590,22 @@ async function authenticatedDb(uid, emailVerified = false, overrides = {}) {
   const sid = createHash('sha256').update(`rule-test-session:${uid}`).digest('hex');
   const createdAtMs = Date.now() - 1000;
   await testEnv.withSecurityRulesDisabled(async (context) => {
-    await setDoc(doc(context.firestore(), `userSessions/${sid}`), {
+    const admin = context.firestore();
+    const userRef = doc(admin, `users/${uid}`);
+    const userSnapshot = await getDoc(userRef);
+    if (userSnapshot.exists() && !(userSnapshot.data().sessionRevokedBefore instanceof Timestamp)) {
+      await updateDoc(userRef, { sessionRevokedBefore: Timestamp.fromMillis(0) });
+    }
+    const securityRef = doc(admin, `userSecurityState/${uid}`);
+    const securitySnapshot = await getDoc(securityRef);
+    if (!securitySnapshot.exists()) {
+      await setDoc(securityRef, {
+        uid,
+        disabled: false,
+        revokedBefore: Timestamp.fromMillis(0),
+      });
+    }
+    await setDoc(doc(admin, `userSessions/${sid}`), {
       sessionId: sid,
       uid,
       mode: 'browser-session',
@@ -2164,6 +2248,11 @@ test('Firestore Rules reject missing, forged, expired, revoked, cross-user, and 
         createdAt: Timestamp.fromMillis(nowMs - 5000),
         updatedAt: Timestamp.fromMillis(nowMs - 5000),
       }),
+      setDoc(doc(db, `userSecurityState/${uid}`), {
+        uid,
+        disabled: false,
+        revokedBefore: Timestamp.fromMillis(0),
+      }),
       setDoc(doc(db, `userPrivate/${uid}`), {
         uid,
         privatePreferences: {},
@@ -2214,6 +2303,18 @@ test('Firestore Rules reject missing, forged, expired, revoked, cross-user, and 
   await assertFails(getDoc(doc(validDb, 'authChallenges/c1')));
   await assertFails(getDoc(doc(validDb, 'consumedNativeAuth/k1')));
   await assertFails(getDoc(doc(validDb, 'sessionAttempts/a1')));
+
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await deleteDoc(doc(context.firestore(), `userSecurityState/${uid}`));
+  });
+  await assertFails(getDoc(doc(validDb, `userPrivate/${uid}`)));
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), `userSecurityState/${uid}`), {
+      uid,
+      disabled: false,
+      revokedBefore: Timestamp.fromMillis(0),
+    });
+  });
 
   const missingSidDb = testEnv.authenticatedContext(uid, { email_verified: true }).firestore();
   const forgedSidDb = testEnv.authenticatedContext(uid, { email_verified: true, sid: 'f'.repeat(64) }).firestore();

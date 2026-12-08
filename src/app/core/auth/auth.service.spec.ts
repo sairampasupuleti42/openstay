@@ -18,6 +18,9 @@ const authMocks = vi.hoisted(() => ({
   setPersistence: vi.fn(),
   signInWithCustomToken: vi.fn(),
   signInWithPopup: vi.fn(),
+  reauthenticateWithPopup: vi.fn(),
+  googleCredentialFromResult: vi.fn(),
+  googleProviderSetCustomParameters: vi.fn(),
   signOut: vi.fn(),
   httpsCallable: vi.fn(),
   getFunctions: vi.fn(),
@@ -44,10 +47,13 @@ vi.mock('@angular/fire/auth', async () => {
     browserLocalPersistence: { kind: 'local' },
     browserSessionPersistence: { kind: 'session' },
     EmailAuthProvider: { credential: vi.fn() },
-    GoogleAuthProvider: class {},
+    GoogleAuthProvider: class {
+      static credentialFromResult = authMocks.googleCredentialFromResult;
+      setCustomParameters = authMocks.googleProviderSetCustomParameters;
+    },
     authState: authMocks.authState,
     reauthenticateWithCredential: vi.fn(),
-    reauthenticateWithPopup: vi.fn(),
+    reauthenticateWithPopup: authMocks.reauthenticateWithPopup,
     reload: vi.fn(),
     sendEmailVerification: vi.fn(),
     sendPasswordResetEmail: vi.fn(),
@@ -67,6 +73,9 @@ describe('AuthService', () => {
     window.localStorage.clear();
     authMocks.signInWithCustomToken.mockReset();
     authMocks.signInWithPopup.mockReset();
+    authMocks.reauthenticateWithPopup.mockReset();
+    authMocks.googleCredentialFromResult.mockReset();
+    authMocks.googleProviderSetCustomParameters.mockReset();
     authMocks.setPersistence.mockReset();
     authMocks.signOut.mockReset();
     authMocks.httpsCallable.mockReset();
@@ -88,6 +97,7 @@ describe('AuthService', () => {
     });
     authMocks.signOut.mockImplementation((auth: { signOut: () => Promise<void> }) => auth.signOut());
     authMocks.setPersistence.mockResolvedValue(undefined);
+    authMocks.googleCredentialFromResult.mockReturnValue({ idToken: 'verified-google-proof' });
     authMocks.authState.mockReturnValue(new Subject<User | null>());
   });
 
@@ -257,6 +267,164 @@ describe('AuthService', () => {
       authSessionMetadataKey(rememberedUser.uid, 'remembered'),
     )).not.toBeNull();
     await service.logOut();
+  });
+
+  it('sends the selected Google mode at challenge creation and exchanges the nonce-bound provider token', async () => {
+    const user = sessionUser('google-session-user', Date.now() - 1000);
+    const auth: {
+      currentUser: User | null;
+      signOut: typeof signOutSpy;
+      onAuthStateChanged: ReturnType<typeof vi.fn>;
+    } = {
+      currentUser: null,
+      signOut: signOutSpy,
+      onAuthStateChanged: vi.fn(() => () => {}),
+    };
+    activeAuth = auth;
+    authMocks.signInWithPopup.mockImplementation(async () => {
+      auth.currentUser = user;
+      return { user };
+    });
+    authMocks.signInWithCustomToken.mockImplementation(async () => {
+      auth.currentUser = user;
+      return { user };
+    });
+    const challenge = 'c'.repeat(64);
+    const callPayloads: Array<{ name: string; payload: Record<string, unknown> }> = [];
+    authMocks.httpsCallable.mockImplementation((_functions: unknown, name: string) =>
+      vi.fn(async (payload: Record<string, unknown>) => {
+        callPayloads.push({ name, payload });
+        if (name === 'createAuthChallenge') {
+          return { data: { challengeId: challenge, expiresAtMs: Date.now() + 60_000 } };
+        }
+        if (name === 'establishGoogleSession') {
+          const createdAtMs = Date.now() - 1000;
+          return {
+            data: {
+              customToken: 'google-session-custom-token',
+              sessionId: TEST_SESSION_ID,
+              mode: 'remembered',
+              createdAtMs,
+              expiresAtMs: createdAtMs + 30 * 24 * 60 * 60 * 1000,
+            },
+          };
+        }
+        return { data: {} };
+      }),
+    );
+
+    const { FirebaseApp } = await import('@angular/fire/app');
+    TestBed.configureTestingModule({
+      providers: [
+        AuthService,
+        BrowserCacheService,
+        { provide: FirebaseApp, useValue: {} },
+        { provide: Auth, useValue: auth },
+        {
+          provide: UserProfileService,
+          useValue: { ensureProfile: vi.fn().mockResolvedValue({ uid: user.uid, accountStatus: 'active' }) },
+        },
+      ],
+    });
+
+    await TestBed.inject(AuthService).signInWithGoogle(true);
+
+    expect(authMocks.setPersistence).toHaveBeenLastCalledWith(auth, { kind: 'local' });
+    expect(authMocks.googleProviderSetCustomParameters).toHaveBeenCalledWith({ nonce: challenge });
+    expect(callPayloads[0].name).toBe('createAuthChallenge');
+    expect(callPayloads[0].payload).toMatchObject({
+      rememberDevice: true,
+    });
+    expect(callPayloads[0].payload['attemptId']).toEqual(expect.any(String));
+    expect(callPayloads[0].payload['bindingSecretHash']).toMatch(/^[a-f0-9]{64}$/);
+    expect(callPayloads[0].payload).not.toHaveProperty('bindingSecret');
+    expect(callPayloads[1].name).toBe('establishGoogleSession');
+    expect(callPayloads[1].payload).toMatchObject({
+      challengeId: challenge,
+      googleIdToken: 'verified-google-proof',
+      attemptId: callPayloads[0].payload['attemptId'],
+    });
+    expect(callPayloads[1].payload['bindingSecret']).toMatch(/^[a-f0-9]{64}$/);
+    const bindingDigest = await crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(String(callPayloads[1].payload['bindingSecret'])),
+    );
+    expect(Array.from(new Uint8Array(bindingDigest), (byte) => byte.toString(16).padStart(2, '0')).join(''))
+      .toBe(callPayloads[0].payload['bindingSecretHash']);
+    expect(callPayloads[1].payload).not.toHaveProperty('rememberDevice');
+  });
+
+  it('uses a session-bound nonce and attempt proof for Google reauthentication', async () => {
+    const user = Object.assign(sessionUser('google-reauth-user', Date.now() - 1000), {
+      providerData: [{ providerId: 'google.com' }],
+    }) as User;
+    const auth: {
+      currentUser: User | null;
+      signOut: typeof signOutSpy;
+      onAuthStateChanged: ReturnType<typeof vi.fn>;
+    } = {
+      currentUser: user,
+      signOut: signOutSpy,
+      onAuthStateChanged: vi.fn(() => () => {}),
+    };
+    activeAuth = auth;
+    const challenge = 'd'.repeat(64);
+    const callPayloads: Array<{ name: string; payload: Record<string, unknown> }> = [];
+    authMocks.reauthenticateWithPopup.mockResolvedValue({ user });
+    authMocks.signInWithCustomToken.mockResolvedValue({ user });
+    authMocks.httpsCallable.mockImplementation((_functions: unknown, name: string) =>
+      vi.fn(async (payload: Record<string, unknown>) => {
+        callPayloads.push({ name, payload });
+        if (name === 'createAuthChallenge') {
+          return { data: { challengeId: challenge, expiresAtMs: Date.now() + 60_000 } };
+        }
+        if (name === 'reauthenticateGoogleSession') {
+          const createdAtMs = Date.now() - 1000;
+          return {
+            data: {
+              customToken: 'google-reauth-custom-token',
+              sessionId: TEST_SESSION_ID,
+              mode: 'browser-session',
+              createdAtMs,
+              expiresAtMs: createdAtMs + 8 * 60 * 60 * 1000,
+            },
+          };
+        }
+        return { data: {} };
+      }),
+    );
+
+    const { FirebaseApp } = await import('@angular/fire/app');
+    TestBed.configureTestingModule({
+      providers: [
+        AuthService,
+        BrowserCacheService,
+        { provide: FirebaseApp, useValue: {} },
+        { provide: Auth, useValue: auth },
+        { provide: UserProfileService, useValue: {} },
+      ],
+    });
+
+    await TestBed.inject(AuthService).reauthenticate();
+
+    expect(callPayloads[0].name).toBe('createAuthChallenge');
+    expect(callPayloads[0].payload['sessionId']).toBe(TEST_SESSION_ID);
+    expect(callPayloads[0].payload['bindingSecretHash']).toMatch(/^[a-f0-9]{64}$/);
+    expect(authMocks.googleProviderSetCustomParameters).toHaveBeenCalledWith({ nonce: challenge });
+    expect(callPayloads[1].name).toBe('reauthenticateGoogleSession');
+    expect(callPayloads[1].payload).toMatchObject({
+      sessionId: TEST_SESSION_ID,
+      challengeId: challenge,
+      googleIdToken: 'verified-google-proof',
+      attemptId: callPayloads[0].payload['attemptId'],
+    });
+    expect(callPayloads[1].payload['bindingSecret']).toMatch(/^[a-f0-9]{64}$/);
+    const digest = await crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(String(callPayloads[1].payload['bindingSecret'])),
+    );
+    expect(Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join(''))
+      .toBe(callPayloads[0].payload['bindingSecretHash']);
   });
 
   it('signs out an expired or untracked session and clears only that identity cache', async () => {

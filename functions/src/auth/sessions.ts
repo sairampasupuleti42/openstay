@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { getAuth } from 'firebase-admin/auth';
 import { Timestamp } from 'firebase-admin/firestore';
+import { OAuth2Client } from 'google-auth-library';
 import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { enforceAppCheck } from '../app-check.js';
@@ -11,8 +12,6 @@ export const REMEMBERED_SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 export const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 export const RECENT_NATIVE_AUTH_WINDOW_SECONDS = 120;
 export const SESSION_RETRY_WINDOW_MS = 120 * 1000;
-export const AUTH_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
-export const AUTH_RATE_LIMIT_MAX_ATTEMPTS = 20;
 
 export type SessionMode = 'browser-session' | 'remembered';
 export type SessionProvider = 'password' | 'google';
@@ -32,6 +31,13 @@ export interface SessionIssueResult {
   createdAtMs: number;
   expiresAtMs: number;
 }
+
+export interface VerifiedGoogleCredential {
+  sub: string;
+  nonce: string;
+}
+
+export type GoogleCredentialVerifier = (idToken: string) => Promise<VerifiedGoogleCredential>;
 
 const FUNCTIONS_REGION = 'us-central1';
 const callableOptions = { region: FUNCTIONS_REGION, enforceAppCheck };
@@ -116,15 +122,17 @@ export async function assertValidSession(
     throw new HttpsError('unauthenticated', 'Your session has expired. Sign in again.');
   }
 
-  if (secSnap.exists) {
-    const sec = secSnap.data();
-    if (!sec || sec['uid'] !== uid || sec['disabled'] === true) {
-      throw new HttpsError('permission-denied', 'This account is unavailable.');
-    }
-    const revokedBefore = sec['revokedBefore'];
-    if (revokedBefore instanceof Timestamp && createdAt.toMillis() < revokedBefore.toMillis()) {
-      throw new HttpsError('unauthenticated', 'Your session has been revoked. Sign in again.');
-    }
+  const sec = secSnap.data();
+  if (!secSnap.exists || !sec || sec['uid'] !== uid
+      || typeof sec['disabled'] !== 'boolean'
+      || !(sec['revokedBefore'] instanceof Timestamp)) {
+    throw new HttpsError('failed-precondition', 'Account security state requires administrative reconciliation.');
+  }
+  if (sec['disabled'] === true) {
+    throw new HttpsError('permission-denied', 'This account has been disabled.');
+  }
+  if (createdAt.toMillis() < sec['revokedBefore'].toMillis()) {
+    throw new HttpsError('unauthenticated', 'Your session has been revoked. Sign in again.');
   }
 
   return { uid, sessionId, mode, createdAt, expiresAt };
@@ -173,9 +181,26 @@ export async function createChallengeHandler(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
 ): Promise<{ challengeId: string; expiresAtMs: number }> {
-  const input = request.data ?? {};
-  if (!isRecord(input) || Object.keys(input).length > 0) {
-    throw new HttpsError('invalid-argument', 'The authentication challenge request is invalid.');
+  const input = parseFields(request.data ?? {}, ['rememberDevice', 'attemptId', 'bindingSecretHash', 'sessionId']);
+  const attemptId = normalizeAttemptId(input['attemptId']);
+  const bindingSecretHash = input['bindingSecretHash'];
+  if (typeof bindingSecretHash !== 'string' || !HEX_64.test(bindingSecretHash)) {
+    throw new HttpsError('invalid-argument', 'The authentication challenge binding is invalid.');
+  }
+  const sessionId = input['sessionId'] === undefined
+    ? undefined
+    : assertValidSessionId(input['sessionId']);
+  let mode: SessionMode;
+  let uid: string | undefined;
+  if (sessionId) {
+    const session = await assertValidSession(request, db, { requireEmailVerified: false });
+    if (session.sessionId !== sessionId) {
+      throw new HttpsError('permission-denied', 'The reauthentication session does not match the caller.');
+    }
+    mode = session.mode;
+    uid = session.uid;
+  } else {
+    mode = normalizeSessionMode(input['rememberDevice']);
   }
   const challengeId = randomBytes(32).toString('hex');
   const nowMs = Date.now();
@@ -183,6 +208,11 @@ export async function createChallengeHandler(
   const expiresAt = Timestamp.fromMillis(nowMs + CHALLENGE_TTL_MS);
   await db.doc(`authChallenges/${challengeId}`).create({
     challengeId,
+    purpose: sessionId ? 'reauthentication' : 'sign-in',
+    mode,
+    attemptIdHash: sha256(attemptId),
+    bindingSecretHash,
+    ...(sessionId ? { uid, sessionIdHash: sha256(sessionId) } : {}),
     createdAt,
     expiresAt,
     usedAt: null,
@@ -202,8 +232,6 @@ export async function registerPasswordSessionHandler(
   const mode = normalizeSessionMode(input['rememberDevice']);
   const attemptId = normalizeAttemptId(input['attemptId']);
   const attemptHash = sha256(`register:${email}:${attemptId}`);
-
-  await assertAuthRateLimit(db, sha256(`pw:${email}`));
 
   let uid: string;
   try {
@@ -250,7 +278,6 @@ export async function signInPasswordSessionHandler(
   const attemptId = normalizeAttemptId(input['attemptId']);
   const attemptHash = sha256(`signin:${email}:${attemptId}`);
 
-  await assertAuthRateLimit(db, sha256(`pw:${email}`));
   const { uid } = await verifyWithIdentityToolkit('signInWithPassword', email, password);
   await assertUserNotDisabled(uid, db);
   return createOrReplaySessionForAttempt(db, {
@@ -264,6 +291,7 @@ export async function signInPasswordSessionHandler(
 export async function establishGoogleSessionHandler(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
+  verifyCredential: GoogleCredentialVerifier = verifyGoogleCredential,
 ): Promise<SessionIssueResult> {
   const uid = request.auth?.uid;
   if (!uid) {
@@ -277,13 +305,24 @@ export async function establishGoogleSessionHandler(
     throw new HttpsError('permission-denied', 'An existing session token cannot create a new session.');
   }
 
-  const input = parseFields(request.data, ['challengeId', 'rememberDevice', 'attemptId']);
+  const input = parseFields(request.data, ['challengeId', 'googleIdToken', 'attemptId', 'bindingSecret']);
   const challengeId = input['challengeId'];
   if (typeof challengeId !== 'string' || !HEX_64.test(challengeId)) {
     throw new HttpsError('invalid-argument', 'The authentication challenge is invalid.');
   }
-  const mode = normalizeSessionMode(input['rememberDevice']);
+  const googleIdToken = input['googleIdToken'];
+  if (typeof googleIdToken !== 'string' || googleIdToken.length > 8192) {
+    throw new HttpsError('invalid-argument', 'The Google sign-in proof is invalid.');
+  }
   const attemptId = normalizeAttemptId(input['attemptId']);
+  const bindingSecret = input['bindingSecret'];
+  if (typeof bindingSecret !== 'string' || !HEX_64.test(bindingSecret)) {
+    throw new HttpsError('invalid-argument', 'The Google sign-in attempt proof is invalid.');
+  }
+  const bindingSecretHash = sha256(bindingSecret);
+  const googleCredential = await verifyGoogleCredentialBinding(
+    request, googleIdToken, challengeId, verifyCredential,
+  );
 
   const authTime = request.auth?.token['auth_time'];
   const nowSeconds = Math.floor(Date.now() / 1000);
@@ -295,39 +334,45 @@ export async function establishGoogleSessionHandler(
 
   await assertUserNotDisabled(uid, db);
 
-  const attemptHash = sha256(`google:${uid}:${authTime}:${challengeId}:${mode}:${attemptId}`);
-  const nativeKey = sha256(`google-native:${uid}:${authTime}`);
+  const nativeKey = sha256(`google-native-token:${googleIdToken}`);
   const nativeRef = db.doc(`consumedNativeAuth/${nativeKey}`);
   const challengeRef = db.doc(`authChallenges/${challengeId}`);
+  const secRef = db.doc(`userSecurityState/${uid}`);
+  const userRef = db.doc(`users/${uid}`);
 
   const sessionRecord = await db.runTransaction(async (transaction) => {
     const [nativeSnap, challengeSnap, secSnap, userSnap] = await Promise.all([
       transaction.get(nativeRef),
       transaction.get(challengeRef),
-      transaction.get(db.doc(`userSecurityState/${uid}`)),
-      transaction.get(db.doc(`users/${uid}`)),
+      transaction.get(secRef),
+      transaction.get(userRef),
     ]);
 
     const nowMs = Date.now();
-    assertAccountEligibleInTransaction(uid, secSnap, userSnap);
+    assertAccountEligibleInTransaction(uid, secSnap, userSnap, transaction, secRef, nowMs);
 
     if (nativeSnap.exists) {
       const existing = nativeSnap.data();
-      if (
-        existing?.['uid'] === uid
-        && existing?.['attemptHash'] === attemptHash
-        && existing?.['mode'] === mode
-        && typeof existing?.['sessionId'] === 'string'
-      ) {
-        const existingSessionSnap = await transaction.get(db.doc(`userSessions/${existing['sessionId']}`));
-        const existingSession = existingSessionSnap.data();
-        if (isReplayableSession(existingSession, uid, mode, secSnap, nowMs)) {
-          return {
-            sessionId: existing['sessionId'] as string,
-            mode: existingSession!['mode'] as SessionMode,
-            createdAt: existingSession!['createdAt'] as Timestamp,
-            expiresAt: existingSession!['expiresAt'] as Timestamp,
-          };
+      const existingMode = existing?.['mode'];
+      if (existingMode === 'browser-session' || existingMode === 'remembered') {
+        const expectedAttemptHash = sha256(
+          `google:${uid}:${authTime}:${challengeId}:${existingMode}:${attemptId}:${bindingSecretHash}`,
+        );
+        if (
+          existing?.['uid'] === uid
+          && existing?.['attemptHash'] === expectedAttemptHash
+          && typeof existing?.['sessionId'] === 'string'
+        ) {
+          const existingSessionSnap = await transaction.get(db.doc(`userSessions/${existing['sessionId']}`));
+          const existingSession = existingSessionSnap.data();
+          if (isReplayableSession(existingSession, uid, existingMode, secSnap, nowMs)) {
+            return {
+              sessionId: existing['sessionId'] as string,
+              mode: existingSession!['mode'] as SessionMode,
+              createdAt: existingSession!['createdAt'] as Timestamp,
+              expiresAt: existingSession!['expiresAt'] as Timestamp,
+            };
+          }
         }
       }
       throw new HttpsError(
@@ -343,9 +388,20 @@ export async function establishGoogleSessionHandler(
       || challenge['usedAt'] !== null
       || !(challenge['expiresAt'] instanceof Timestamp)
       || challenge['expiresAt'].toMillis() <= nowMs
+      || challenge['purpose'] !== 'sign-in'
+      || challenge['sessionIdHash'] != null
+      || (challenge['mode'] !== 'browser-session' && challenge['mode'] !== 'remembered')
     ) {
       throw new HttpsError('failed-precondition', 'The authentication challenge is expired or invalid.');
     }
+    if (challenge['attemptIdHash'] !== sha256(attemptId)
+        || challenge['bindingSecretHash'] !== bindingSecretHash) {
+      throw new HttpsError('permission-denied', 'The Google sign-in attempt does not match this challenge.');
+    }
+    const mode = challenge['mode'] as SessionMode;
+    const attemptHash = sha256(
+      `google:${uid}:${authTime}:${challengeId}:${mode}:${attemptId}:${bindingSecretHash}`,
+    );
 
     const sessionId = randomBytes(32).toString('hex');
     const createdAt = Timestamp.fromMillis(nowMs);
@@ -361,6 +417,7 @@ export async function establishGoogleSessionHandler(
       sessionId,
       mode,
       attemptHash,
+      providerSubject: googleCredential.sub,
       createdAt,
     });
     transaction.create(db.doc(`userSessions/${sessionId}`), {
@@ -432,6 +489,7 @@ export async function reauthenticatePasswordSessionHandler(
 export async function reauthenticateGoogleSessionHandler(
   request: CallableRequest<unknown>,
   db: FirebaseFirestore.Firestore,
+  verifyCredential: GoogleCredentialVerifier = verifyGoogleCredential,
 ): Promise<SessionIssueResult> {
   const uid = request.auth?.uid;
   if (!uid) {
@@ -445,8 +503,27 @@ export async function reauthenticateGoogleSessionHandler(
     throw new HttpsError('permission-denied', 'Fresh Google reauthentication is required.');
   }
 
-  const input = parseFields(request.data, ['sessionId']);
+  const input = parseFields(request.data, [
+    'sessionId', 'challengeId', 'googleIdToken', 'attemptId', 'bindingSecret',
+  ]);
   const sessionId = assertValidSessionId(input['sessionId']);
+  const challengeId = input['challengeId'];
+  if (typeof challengeId !== 'string' || !HEX_64.test(challengeId)) {
+    throw new HttpsError('invalid-argument', 'The authentication challenge is invalid.');
+  }
+  const googleIdToken = input['googleIdToken'];
+  if (typeof googleIdToken !== 'string' || googleIdToken.length > 8192) {
+    throw new HttpsError('invalid-argument', 'The Google sign-in proof is invalid.');
+  }
+  const attemptId = normalizeAttemptId(input['attemptId']);
+  const bindingSecret = input['bindingSecret'];
+  if (typeof bindingSecret !== 'string' || !HEX_64.test(bindingSecret)) {
+    throw new HttpsError('invalid-argument', 'The Google sign-in attempt proof is invalid.');
+  }
+  const bindingSecretHash = sha256(bindingSecret);
+  const googleCredential = await verifyGoogleCredentialBinding(
+    request, googleIdToken, challengeId, verifyCredential,
+  );
   const authTime = request.auth?.token['auth_time'];
   const nowSeconds = Math.floor(Date.now() / 1000);
   if (typeof authTime !== 'number' || !Number.isFinite(authTime)
@@ -457,14 +534,16 @@ export async function reauthenticateGoogleSessionHandler(
 
   await assertUserNotDisabled(uid, db);
 
-  const nativeKey = sha256(`google-reauth:${uid}:${authTime}:${sessionId}`);
+  const nativeKey = sha256(`google-reauth-token:${googleIdToken}`);
   const nativeRef = db.doc(`consumedNativeAuth/${nativeKey}`);
+  const challengeRef = db.doc(`authChallenges/${challengeId}`);
   const sessionRef = db.doc(`userSessions/${sessionId}`);
   const secRef = db.doc(`userSecurityState/${uid}`);
 
   const sessionRecord = await db.runTransaction(async (transaction) => {
-    const [nativeSnap, sessionSnap, secSnap] = await Promise.all([
+    const [nativeSnap, challengeSnap, sessionSnap, secSnap] = await Promise.all([
       transaction.get(nativeRef),
+      transaction.get(challengeRef),
       transaction.get(sessionRef),
       transaction.get(secRef),
     ]);
@@ -486,22 +565,51 @@ export async function reauthenticateGoogleSessionHandler(
     ) {
       throw new HttpsError('unauthenticated', 'Your session has expired or been revoked.');
     }
-    if (secSnap.exists) {
-      const sec = secSnap.data();
-      if (!sec || sec['uid'] !== uid || sec['disabled'] === true) {
-        throw new HttpsError('permission-denied', 'This account is unavailable.');
-      }
-      const revokedBefore = sec['revokedBefore'];
-      if (revokedBefore instanceof Timestamp && session['createdAt'].toMillis() < revokedBefore.toMillis()) {
-        throw new HttpsError('unauthenticated', 'Your session has been revoked.');
-      }
+    const sec = secSnap.data();
+    if (!secSnap.exists || !sec || sec['uid'] !== uid
+        || typeof sec['disabled'] !== 'boolean'
+        || !(sec['revokedBefore'] instanceof Timestamp)) {
+      throw new HttpsError('failed-precondition', 'Account security state requires administrative reconciliation.');
+    }
+    if (sec['disabled'] === true) {
+      throw new HttpsError('permission-denied', 'This account has been disabled.');
+    }
+    if (session['createdAt'].toMillis() < sec['revokedBefore'].toMillis()) {
+      throw new HttpsError('unauthenticated', 'Your session has been revoked.');
     }
 
     const now = Timestamp.fromMillis(nowMs);
+    const challenge = challengeSnap.data();
+    if (
+      !challengeSnap.exists
+      || !challenge
+      || challenge['usedAt'] !== null
+      || !(challenge['expiresAt'] instanceof Timestamp)
+      || challenge['expiresAt'].toMillis() <= nowMs
+      || challenge['purpose'] !== 'reauthentication'
+      || challenge['uid'] !== uid
+      || challenge['sessionIdHash'] !== sha256(sessionId)
+      || challenge['mode'] !== session['mode']
+    ) {
+      throw new HttpsError('failed-precondition', 'The reauthentication challenge is expired or invalid.');
+    }
+    if (challenge['attemptIdHash'] !== sha256(attemptId)
+        || challenge['bindingSecretHash'] !== bindingSecretHash) {
+      throw new HttpsError('permission-denied', 'The Google sign-in attempt does not match this challenge.');
+    }
+    const attemptHash = sha256(
+      `google-reauth:${uid}:${authTime}:${sessionId}:${challengeId}:${attemptId}:${bindingSecretHash}`,
+    );
+    transaction.update(challengeRef, {
+      usedAt: now,
+      usedByUid: uid,
+    });
     transaction.create(nativeRef, {
       uid,
       authTime,
       sessionId,
+      attemptHash,
+      providerSubject: googleCredential.sub,
       createdAt: now,
     });
     transaction.update(sessionRef, {
@@ -563,12 +671,30 @@ export async function revokeAllUserSessionsHandler(
       transaction,
     });
     const now = Timestamp.now();
-    const cutoff = Timestamp.fromMillis(Math.max(now.toMillis(), session.createdAt.toMillis()) + 1);
-    transaction.set(db.doc(`userSecurityState/${session.uid}`), {
+    const userRef = db.doc(`users/${session.uid}`);
+    const securityRef = db.doc(`userSecurityState/${session.uid}`);
+    const [userSnap, securitySnap] = await Promise.all([
+      transaction.get(userRef),
+      transaction.get(securityRef),
+    ]);
+    const previousSecurityCutoff = securitySnap.data()?.['revokedBefore'];
+    const previousProfileCutoff = userSnap.data()?.['sessionRevokedBefore'];
+    if ((previousSecurityCutoff != null && !(previousSecurityCutoff instanceof Timestamp))
+        || (previousProfileCutoff != null && !(previousProfileCutoff instanceof Timestamp))) {
+      throw new HttpsError('failed-precondition', 'Account security state requires administrative reconciliation.');
+    }
+    const cutoff = Timestamp.fromMillis(Math.max(
+      now.toMillis(),
+      session.createdAt.toMillis(),
+      previousSecurityCutoff instanceof Timestamp ? previousSecurityCutoff.toMillis() : 0,
+      previousProfileCutoff instanceof Timestamp ? previousProfileCutoff.toMillis() : 0,
+    ) + 1);
+    transaction.set(securityRef, {
       uid: session.uid,
       revokedBefore: cutoff,
       updatedAt: now,
     }, { merge: true });
+    if (userSnap.exists) transaction.update(userRef, { sessionRevokedBefore: cutoff });
     return { uid: session.uid, cutoff };
   });
   while (true) {
@@ -631,16 +757,18 @@ async function createOrReplaySessionForAttempt(
   },
 ): Promise<SessionIssueResult> {
   const attemptRef = db.doc(`sessionAttempts/${params.attemptHash}`);
+  const secRef = db.doc(`userSecurityState/${params.uid}`);
+  const userRef = db.doc(`users/${params.uid}`);
 
   const record = await db.runTransaction(async (transaction) => {
     const [attemptSnap, secSnap, userSnap] = await Promise.all([
       transaction.get(attemptRef),
-      transaction.get(db.doc(`userSecurityState/${params.uid}`)),
-      transaction.get(db.doc(`users/${params.uid}`)),
+      transaction.get(secRef),
+      transaction.get(userRef),
     ]);
 
     const nowMs = Date.now();
-    assertAccountEligibleInTransaction(params.uid, secSnap, userSnap);
+    assertAccountEligibleInTransaction(params.uid, secSnap, userSnap, transaction, secRef, nowMs);
 
     if (attemptSnap.exists) {
       const attempt = attemptSnap.data();
@@ -702,10 +830,27 @@ function assertAccountEligibleInTransaction(
   uid: string,
   secSnap: FirebaseFirestore.DocumentSnapshot,
   userSnap: FirebaseFirestore.DocumentSnapshot,
+  transaction: FirebaseFirestore.Transaction,
+  secRef: FirebaseFirestore.DocumentReference,
+  nowMs: number,
 ): void {
-  if (secSnap.exists) {
+  if (!secSnap.exists) {
+    if (userSnap.exists) {
+      throw new HttpsError('failed-precondition', 'Account security state requires administrative reconciliation.');
+    }
+    transaction.create(secRef, {
+      uid,
+      disabled: false,
+      revokedBefore: Timestamp.fromMillis(0),
+      updatedAt: Timestamp.fromMillis(nowMs),
+    });
+  } else {
     const sec = secSnap.data();
-    if (!sec || sec['uid'] !== uid || sec['disabled'] === true) {
+    if (!sec || sec['uid'] !== uid || typeof sec['disabled'] !== 'boolean'
+        || !(sec['revokedBefore'] instanceof Timestamp)) {
+      throw new HttpsError('failed-precondition', 'Account security state requires administrative reconciliation.');
+    }
+    if (sec['disabled'] === true) {
       throw new HttpsError('permission-denied', 'This account has been disabled.');
     }
   }
@@ -737,39 +882,13 @@ function isReplayableSession(
   ) {
     return false;
   }
-  if (secSnap.exists) {
-    const revokedBefore = secSnap.data()?.['revokedBefore'];
-    if (revokedBefore instanceof Timestamp
-        && session['createdAt'].toMillis() < revokedBefore.toMillis()) {
-      return false;
-    }
+  const sec = secSnap.data();
+  if (!secSnap.exists || !sec || sec['uid'] !== uid
+      || sec['disabled'] !== false || !(sec['revokedBefore'] instanceof Timestamp)
+      || session['createdAt'].toMillis() < sec['revokedBefore'].toMillis()) {
+    return false;
   }
   return true;
-}
-
-async function assertAuthRateLimit(
-  db: FirebaseFirestore.Firestore,
-  key: string,
-): Promise<void> {
-  const ref = db.doc(`authRateLimits/${key}`);
-  await db.runTransaction(async (transaction) => {
-    const snap = await transaction.get(ref);
-    const nowMs = Date.now();
-    const now = Timestamp.fromMillis(nowMs);
-    const data = snap.data();
-    const windowStart = data?.['windowStart'];
-    const count = typeof data?.['count'] === 'number' ? data['count'] : 0;
-    if (!snap.exists
-        || !(windowStart instanceof Timestamp)
-        || nowMs - windowStart.toMillis() >= AUTH_RATE_LIMIT_WINDOW_MS) {
-      transaction.set(ref, { windowStart: now, count: 1, updatedAt: now });
-      return;
-    }
-    if (count >= AUTH_RATE_LIMIT_MAX_ATTEMPTS) {
-      throw new HttpsError('resource-exhausted', 'Too many authentication attempts. Try again later.');
-    }
-    transaction.update(ref, { count: count + 1, updatedAt: now });
-  });
 }
 
 async function assertUserNotDisabled(uid: string, db: FirebaseFirestore.Firestore): Promise<void> {
@@ -787,6 +906,42 @@ export type IdentityToolkitClient = (
   email: string,
   password: string,
 ) => Promise<{ uid: string }>;
+
+async function verifyGoogleCredential(idToken: string): Promise<VerifiedGoogleCredential> {
+  const audience = process.env['GOOGLE_OAUTH_CLIENT_ID']?.trim();
+  if (!audience) {
+    throw new HttpsError('failed-precondition', 'Google sign-in verification is not configured.');
+  }
+  try {
+    const ticket = await new OAuth2Client(audience).verifyIdToken({ idToken, audience });
+    const payload = ticket.getPayload();
+    if (typeof payload?.sub !== 'string' || typeof payload.nonce !== 'string') {
+      throw new Error('Google ID token is missing its subject or nonce.');
+    }
+    return { sub: payload.sub, nonce: payload.nonce };
+  } catch {
+    throw new HttpsError('unauthenticated', 'Google sign-in proof is invalid. Sign in again.');
+  }
+}
+
+async function verifyGoogleCredentialBinding(
+  request: CallableRequest<unknown>,
+  idToken: string,
+  challengeId: string,
+  verifyCredential: GoogleCredentialVerifier,
+): Promise<VerifiedGoogleCredential> {
+  const firebaseMeta = request.auth?.token['firebase'] as Record<string, unknown> | undefined;
+  const credential = await verifyCredential(idToken);
+  if (credential.nonce !== challengeId) {
+    throw new HttpsError('permission-denied', 'The Google sign-in proof does not match this attempt.');
+  }
+  const firebaseIdentities = firebaseMeta?.['identities'];
+  const googleIdentities = isRecord(firebaseIdentities) ? firebaseIdentities['google.com'] : null;
+  if (!Array.isArray(googleIdentities) || !googleIdentities.includes(credential.sub)) {
+    throw new HttpsError('permission-denied', 'The Google sign-in identity does not match this account.');
+  }
+  return credential;
+}
 
 async function defaultIdentityToolkitClient(
   operation: 'signUp' | 'signInWithPassword',
