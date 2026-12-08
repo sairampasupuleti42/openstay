@@ -6,7 +6,7 @@ import { Firestore } from '@angular/fire/firestore';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule, MatIconRegistry } from '@angular/material/icon';
 import { MatToolbarModule } from '@angular/material/toolbar';
-import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { NavigationCancel, NavigationEnd, NavigationError, NavigationStart, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { AuthService } from './core/auth/auth.service';
 import { BrowserNotificationService } from './core/services/browser-notification.service';
@@ -20,6 +20,7 @@ import { InstallBanner } from './shared/components/install-banner/install-banner
 import { OfflineIndicator } from './shared/components/offline-indicator/offline-indicator';
 import { ThemeToggle } from './shared/components/theme-toggle/theme-toggle';
 import { AppFooter } from './shared/components/app-footer/app-footer.component';
+import { MainLoadingSkeleton } from './shared/components/main-loading-skeleton/main-loading-skeleton';
 
 @Component({
   imports: [
@@ -36,6 +37,7 @@ import { AppFooter } from './shared/components/app-footer/app-footer.component';
     OfflineIndicator,
     ThemeToggle,
     AppFooter,
+    MainLoadingSkeleton,
   ],
   selector: 'app-root',
   styleUrl: './app.scss',
@@ -56,6 +58,7 @@ export class App {
   readonly isAssistantPage = signal(this.router.url.startsWith('/assistant'));
   readonly isSigningOut = signal(false);
   readonly signOutError = signal('');
+  readonly isNavigating = signal(false);
   readonly unreadNotificationCount = signal(0);
   private stopWatchingUnread?: () => void;
 
@@ -68,15 +71,21 @@ export class App {
     inject(BrowserNotificationService);
     this.languageService.setInitialAppLanguage();
     this.router.events
-      .pipe(
-        filter((event): event is NavigationEnd => event instanceof NavigationEnd),
-        takeUntilDestroyed(),
-      )
+      .pipe(takeUntilDestroyed())
       .subscribe((event) => {
-        const onAssistant = event.urlAfterRedirects.startsWith('/assistant');
-        this.isAssistantPage.set(onAssistant);
-        if (onAssistant) {
-          this.closeChat();
+        if (event instanceof NavigationStart) {
+          this.isNavigating.set(true);
+        } else if (
+          event instanceof NavigationEnd ||
+          event instanceof NavigationCancel ||
+          event instanceof NavigationError
+        ) {
+          this.isNavigating.set(false);
+          const onAssistant = event instanceof NavigationEnd && event.urlAfterRedirects.startsWith('/assistant');
+          this.isAssistantPage.set(onAssistant);
+          if (onAssistant) {
+            this.closeChat();
+          }
         }
       });
 
