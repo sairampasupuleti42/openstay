@@ -244,7 +244,9 @@ async function registerPasswordSessionHandler(request, db, verifyWithIdentityToo
     const attemptId = normalizeAttemptId(input['attemptId']);
     const attemptHash = sha256(`register:${email}:${attemptId}`);
     const appCheckToken = extractAppCheckHeader(request);
-    const toolkitOptions = appCheckToken ? [{ appCheckToken }] : [];
+    const toolkitOptions = appCheckToken
+        ? [{ appCheckToken }]
+        : [];
     let uid;
     try {
         ({ uid } = await verifyWithIdentityToolkit('signUp', email, password, ...toolkitOptions));
@@ -862,7 +864,9 @@ async function assertUserNotDisabled(uid, db) {
 }
 async function verifyPasswordAttempt(request, db, verifyWithIdentityToolkit, email, password, failureControl) {
     const appCheckToken = extractAppCheckHeader(request);
-    const toolkitOptions = appCheckToken ? [{ appCheckToken }] : [];
+    const toolkitOptions = appCheckToken
+        ? [{ appCheckToken }]
+        : [];
     try {
         return await verifyWithIdentityToolkit('signInWithPassword', email, password, ...toolkitOptions);
     }

@@ -10,6 +10,7 @@ import {
   authSessionMetadataKey,
   createAuthSessionMetadata,
 } from './auth-session-policy';
+import { environment } from '../../../environments/environment';
 
 const TEST_SESSION_ID = 'a'.repeat(64);
 
@@ -80,6 +81,8 @@ describe('AuthService', () => {
   beforeEach(() => {
     window.sessionStorage.clear();
     window.localStorage.clear();
+    environment.useEmulators = false;
+    environment.disableAppCheck = false;
     authMocks.signInWithCustomToken.mockReset();
     authMocks.signInWithPopup.mockReset();
     authMocks.reauthenticateWithPopup.mockReset();
@@ -913,6 +916,14 @@ describe('AuthService', () => {
       } finally {
         warn.mockRestore();
       }
+    });
+
+    it('skips App Check token requirement when disableAppCheck is true', async () => {
+      environment.disableAppCheck = true;
+      const { service } = await setup();
+      await service.signIn('member@example.com', 'password');
+      expect(authMocks.getAppCheckToken).not.toHaveBeenCalled();
+      expect(authMocks.httpsCallable).toHaveBeenCalled();
     });
 
     it('does not describe an unauthenticated registration response as an expired session', async () => {

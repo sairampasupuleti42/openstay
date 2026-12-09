@@ -1,12 +1,17 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { deleteApp, initializeApp } from 'firebase/app';
 import { CustomProvider, getToken, initializeAppCheck } from 'firebase/app-check';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { assertAppCheckSiteKeyConfigured, initializeBrowserAppCheck } from './app-check-config';
+import { environment } from '../environments/environment';
 
 const validKey = 'aB3_-'.repeat(8);
 
 describe('assertAppCheckSiteKeyConfigured', () => {
+  beforeEach(() => {
+    environment.disableAppCheck = false;
+  });
+
   it('rejects missing, placeholder and structurally invalid keys outside the emulator', () => {
     for (const key of ['', '  ', 'recaptcha-site-key', 'X'.repeat(40),
       `your_${'a'.repeat(35)}`, `${validKey} `, `${validKey.slice(0, 39)}!`]) {
@@ -20,9 +25,19 @@ describe('assertAppCheckSiteKeyConfigured', () => {
     expect(() => assertAppCheckSiteKeyConfigured(false, validKey)).not.toThrow();
     expect(() => assertAppCheckSiteKeyConfigured(true, '')).not.toThrow();
   });
+
+  it('allows missing keys when App Check is disabled', () => {
+    expect(() => assertAppCheckSiteKeyConfigured(false, '', true)).not.toThrow();
+    environment.disableAppCheck = true;
+    expect(() => assertAppCheckSiteKeyConfigured(false, '')).not.toThrow();
+  });
 });
 
 describe('initializeBrowserAppCheck', () => {
+  beforeEach(() => {
+    environment.disableAppCheck = false;
+  });
+
   it('initializes App Check before starting the Firestore connection check', () => {
     const calls: string[] = [];
     initializeBrowserAppCheck(true, false, validKey,
@@ -70,6 +85,14 @@ describe('initializeBrowserAppCheck', () => {
     const check = vi.fn();
     initializeBrowserAppCheck(false, false, '', initialize, check);
     initializeBrowserAppCheck(true, true, '', initialize, check);
+    expect(initialize).not.toHaveBeenCalled();
+    expect(check).not.toHaveBeenCalled();
+  });
+
+  it('does not initialize App Check when disableAppCheck is true', () => {
+    const initialize = vi.fn();
+    const check = vi.fn();
+    initializeBrowserAppCheck(true, false, validKey, initialize, check, true);
     expect(initialize).not.toHaveBeenCalled();
     expect(check).not.toHaveBeenCalled();
   });

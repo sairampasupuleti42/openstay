@@ -36,6 +36,7 @@ describe('App Check application initializer', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     environment.useEmulators = false;
+    environment.disableAppCheck = false;
     environment.appCheckSiteKey = 'aB3_-'.repeat(8);
   });
 
@@ -61,5 +62,12 @@ describe('App Check application initializer', () => {
   it('propagates App Check initialization failure before the Firestore probe', () => {
     mocks.initializeAppCheck.mockImplementationOnce(() => { throw new Error('initialization failed'); });
     expect(startApp).toThrow('initialization failed');
+  });
+
+  it('skips App Check initialization when disableAppCheck is true', () => {
+    environment.disableAppCheck = true;
+    const injector = startApp();
+    expect(mocks.initializeAppCheck).not.toHaveBeenCalled();
+    injector.destroy();
   });
 });

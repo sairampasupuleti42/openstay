@@ -276,7 +276,7 @@ export class UserProfileService {
     if (this.auth?.currentUser?.uid !== input.expectedUid) {
       throw new Error('CACHE_CONTEXT_CHANGED');
     }
-    if (!environment.useEmulators && this.firebaseApp?.options?.apiKey && this.firebaseApp?.options?.appId) {
+    if (!environment.useEmulators && !environment.disableAppCheck && this.firebaseApp?.options?.apiKey && this.firebaseApp?.options?.appId) {
       try {
         const appCheck = await import('firebase/app-check');
         await appCheck.getToken(initializeConfiguredAppCheck(this.firebaseApp));

@@ -929,7 +929,7 @@ export class AuthService {
     data: TRequest,
   ): Promise<TResponse> {
     const { sdk, functions } = await this.getFunctions();
-    if (name !== 'revokeCurrentSession' && !environment.useEmulators && this.app) {
+    if (name !== 'revokeCurrentSession' && !environment.useEmulators && !environment.disableAppCheck && this.app) {
       try {
         const appCheck = await import('firebase/app-check');
         await appCheck.getToken(initializeConfiguredAppCheck(this.app));
