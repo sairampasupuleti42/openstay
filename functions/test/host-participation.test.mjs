@@ -84,6 +84,7 @@ test('requires authentication, active account and the exact displayed terms', as
 test('both callable wrappers enforce App Check and declare the same region', async () => {
   const script = `
     delete process.env.FUNCTIONS_EMULATOR;
+    process.env.ENABLE_APP_CHECK = 'true';
     const [{ default: express }, { initializeApp }, { getAuth }, { getAppCheck },
       { getFirestore, Timestamp }, { acceptHostParticipation, withdrawHostParticipation }] = await Promise.all([
         import('express'), import('firebase-admin/app'), import('firebase-admin/auth'),

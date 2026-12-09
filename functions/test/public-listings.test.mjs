@@ -522,6 +522,7 @@ test('public callable wrappers enforce App Check and declare the hosting region'
   const { execFileSync } = await import('node:child_process');
   const script = `
     delete process.env.FUNCTIONS_EMULATOR;
+    process.env.ENABLE_APP_CHECK = 'true';
     const [{ default: express }, { initializeApp }, { getAppCheck },
       { getPublicListingDetails, searchPublishedListings }] = await Promise.all([
         import('express'), import('firebase-admin/app'), import('firebase-admin/app-check'),

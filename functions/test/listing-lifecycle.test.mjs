@@ -1004,6 +1004,7 @@ test('account administration helpers are not exported as public Functions', () =
 test('lifecycle callable wrappers enforce App Check and use the hosting Functions region', () => {
   const script = `
     delete process.env.FUNCTIONS_EMULATOR;
+    process.env.ENABLE_APP_CHECK = 'true';
     const [{ default: express }, { initializeApp }, { getAuth }, { getAppCheck },
       { getFirestore, Timestamp },
       { archiveListing, pauseListing, publishListing, resumeListing },
