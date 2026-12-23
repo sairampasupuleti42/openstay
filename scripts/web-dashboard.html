@@ -1,0 +1,2398 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f4f7f5" />
+    <title>Openstay | Deployment dashboard</title>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,100..900;1,100..900&amp;display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&amp;display=block"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        color-scheme: light;
+        --ink: #142a2a;
+        --muted: #687b79;
+        --line: #dce7e2;
+        --paper: #f4f7f5;
+        --panel: #ffffff;
+        --green: #167568;
+        --green-dark: #10584f;
+        --green-soft: #e8f4ef;
+        --amber: #a65b16;
+        --amber-soft: #fff5e8;
+        --red: #b54747;
+        --terminal: #12201f;
+        --terminal-muted: #91a7a3;
+        --shadow: 0 14px 38px rgb(31 58 52 / 7%);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        min-width: 320px;
+        min-height: 100vh;
+        margin: 0;
+        background:
+          radial-gradient(ellipse at 80% 0%, #e6f1ec 0, transparent 34rem),
+          var(--paper);
+        color: var(--ink);
+        font:
+          15px/1.5 Roboto,
+          Arial,
+          sans-serif;
+      }
+
+      button,
+      select {
+        font: inherit;
+      }
+
+      .material-symbol {
+        display: inline-block;
+        font-family: "Material Symbols Outlined";
+        font-size: 20px;
+        font-style: normal;
+        font-weight: 500;
+        letter-spacing: normal;
+        line-height: 1;
+        text-transform: none;
+        white-space: nowrap;
+        word-wrap: normal;
+        direction: ltr;
+        font-feature-settings: "liga";
+        font-variation-settings:
+          "FILL" 0,
+          "wght" 500,
+          "GRAD" 0,
+          "opsz" 20;
+        -webkit-font-feature-settings: "liga";
+        -webkit-font-smoothing: antialiased;
+      }
+
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid #4db5a2;
+        outline-offset: 3px;
+      }
+
+      .shell {
+        width: min(1440px, 100%);
+        margin: 0 auto;
+        padding: 0 32px 36px;
+      }
+
+      .topbar {
+        display: flex;
+        min-height: 78px;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1px solid rgb(20 42 42 / 9%);
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        color: var(--ink);
+        text-decoration: none;
+        font-size: 16px;
+        font-weight: 750;
+        letter-spacing: -0.02em;
+      }
+
+      .brand-logo {
+        display: block;
+        width: 148px;
+        height: auto;
+        flex: 0 0 auto;
+      }
+
+      .brand-context {
+        padding-left: 12px;
+        border-left: 1px solid rgb(20 42 42 / 14%);
+        color: var(--muted);
+        font-size: 13px;
+        font-weight: 500;
+        letter-spacing: 0;
+      }
+
+      .topbar-meta {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .local-indicator,
+      .status-dot {
+        width: 8px;
+        height: 8px;
+        flex: 0 0 auto;
+        border-radius: 50%;
+        background: #31a47c;
+        box-shadow: 0 0 0 3px rgb(49 164 124 / 13%);
+      }
+
+      .intro {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 28px;
+        padding: 34px 0 24px;
+      }
+
+      .eyebrow,
+      .section-kicker {
+        color: var(--green);
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.11em;
+        text-transform: uppercase;
+      }
+
+      h1,
+      h2,
+      p {
+        margin-top: 0;
+      }
+
+      h1 {
+        margin-bottom: 7px;
+        font-size: clamp(28px, 4vw, 39px);
+        font-weight: 730;
+        letter-spacing: -0.045em;
+        line-height: 1.14;
+      }
+
+      .intro-copy {
+        max-width: 660px;
+        margin-bottom: 0;
+        color: var(--muted);
+        font-size: 15px;
+      }
+
+      .workspace-badge {
+        display: flex;
+        min-width: 185px;
+        align-items: center;
+        gap: 12px;
+        padding: 11px 14px;
+        border: 1px solid var(--line);
+        border-radius: 13px;
+        background: rgb(255 255 255 / 72%);
+      }
+
+      .workspace-icon {
+        display: grid;
+        width: 36px;
+        height: 36px;
+        place-items: center;
+        border-radius: 10px;
+        background: #eef2ee;
+        color: #46625e;
+        font-size: 17px;
+      }
+
+      .workspace-name {
+        display: block;
+        font-size: 13px;
+        font-weight: 700;
+      }
+
+      .workspace-detail {
+        display: block;
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .deploy-notice {
+        display: flex;
+        align-items: flex-start;
+        gap: 11px;
+        margin-bottom: 22px;
+        padding: 13px 16px;
+        border: 1px solid #f2d9b8;
+        border-radius: 12px;
+        background: var(--amber-soft);
+        color: #784714;
+        font-size: 13px;
+      }
+
+      .notice-icon {
+        display: grid;
+        width: 21px;
+        height: 21px;
+        flex: 0 0 auto;
+        place-items: center;
+        border: 1px solid #dfb77f;
+        border-radius: 50%;
+        font-size: 12px;
+        font-weight: 800;
+      }
+
+      .deploy-notice strong {
+        color: #6e3d10;
+      }
+
+      .dashboard-grid {
+        display: grid;
+        grid-template-columns: minmax(340px, 0.85fr) minmax(0, 1.35fr);
+        align-items: start;
+        gap: 20px;
+      }
+
+      .panel {
+        min-width: 0;
+        border: 1px solid rgb(29 60 53 / 8%);
+        border-radius: 18px;
+        background: var(--panel);
+        box-shadow: var(--shadow);
+      }
+
+      .actions-panel {
+        padding: 22px;
+      }
+
+      .panel-heading {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 19px;
+      }
+
+      .panel-heading h2 {
+        margin: 3px 0 0;
+        font-size: 19px;
+        letter-spacing: -0.025em;
+      }
+
+      .count-badge {
+        padding: 4px 9px;
+        border-radius: 999px;
+        background: #f0f4f2;
+        color: #526966;
+        font-size: 11px;
+        font-weight: 700;
+      }
+
+      .action-section + .action-section {
+        margin-top: 23px;
+        padding-top: 20px;
+        border-top: 1px solid #edf1ef;
+      }
+
+      .section-heading {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 11px;
+      }
+
+      .section-heading h3 {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        margin: 0;
+        color: #536966;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+      }
+
+      .section-heading h3 .material-symbol {
+        font-size: 14px;
+      }
+
+      .section-hint {
+        color: #879693;
+        font-size: 10px;
+      }
+
+      .action-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 9px;
+      }
+
+      .action-card {
+        position: relative;
+        display: flex;
+        min-height: 96px;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+        padding: 12px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: #fff;
+        color: var(--ink);
+        cursor: pointer;
+        text-align: left;
+        transition:
+          border-color 150ms ease,
+          background 150ms ease,
+          box-shadow 150ms ease,
+          transform 150ms ease;
+      }
+
+      .action-card:hover:not(:disabled) {
+        transform: translateY(-2px);
+        border-color: #9bc9bc;
+        background: #fbfefc;
+        box-shadow: 0 8px 18px rgb(31 58 52 / 8%);
+      }
+
+      .action-card:disabled {
+        cursor: not-allowed;
+        opacity: 0.58;
+      }
+
+      .action-card.is-running {
+        border-color: var(--green);
+        background: var(--green-soft);
+        opacity: 1;
+      }
+
+      .action-card.deploy {
+        border-color: #f0dfc9;
+        background: #fffdfa;
+      }
+
+      .action-card.deploy:hover:not(:disabled) {
+        border-color: #dfb77f;
+        background: #fffaf2;
+      }
+
+      .action-card.deploy .action-icon {
+        background: #fff1dc;
+        color: var(--amber);
+      }
+
+      .action-topline {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+
+      .action-icon {
+        display: grid;
+        width: 29px;
+        height: 29px;
+        flex: 0 0 auto;
+        place-items: center;
+        border-radius: 9px;
+        background: var(--green-soft);
+        color: var(--green-dark);
+        font-size: 12px;
+        font-weight: 800;
+      }
+
+      .action-icon .material-symbol {
+        font-size: 17px;
+      }
+
+      .action-title {
+        min-width: 0;
+        font-size: 12px;
+        font-weight: 750;
+        line-height: 1.25;
+      }
+
+      .action-description {
+        min-height: 30px;
+        color: var(--muted);
+        font-size: 10px;
+        line-height: 1.4;
+      }
+
+      .action-command {
+        overflow: hidden;
+        color: #80918e;
+        font:
+          10px/1.3 ui-monospace,
+          SFMono-Regular,
+          Consolas,
+          monospace;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .log-panel {
+        overflow: hidden;
+      }
+
+      .log-panel-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 22px 22px 15px;
+      }
+
+      .log-panel-header h2 {
+        margin: 3px 0 0;
+        font-size: 19px;
+        letter-spacing: -0.025em;
+      }
+
+      .log-toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 7px;
+      }
+
+      .status-pill {
+        display: inline-flex;
+        min-height: 27px;
+        align-items: center;
+        gap: 7px;
+        padding: 4px 9px;
+        border: 1px solid #dce8e2;
+        border-radius: 999px;
+        background: #f7faf8;
+        color: #526966;
+        font-size: 11px;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+
+      .status-pill .status-dot {
+        width: 7px;
+        height: 7px;
+        box-shadow: none;
+      }
+
+      .status-pill.running {
+        border-color: #f1d7a5;
+        background: #fff9e9;
+        color: #866015;
+      }
+
+      .status-pill.running .status-dot {
+        background: #d89b27;
+        animation: pulse 1.2s ease-in-out infinite;
+      }
+
+      .status-pill.succeeded {
+        border-color: #c7e6d8;
+        background: #eff9f3;
+        color: #276c4f;
+      }
+
+      .status-pill.failed {
+        border-color: #efcaca;
+        background: #fff4f3;
+        color: #a33c3c;
+      }
+
+      .status-pill.aborted {
+        border-color: #e4d9c8;
+        background: #faf7f1;
+        color: #806744;
+      }
+
+      @keyframes pulse {
+        50% {
+          box-shadow: 0 0 0 4px rgb(216 155 39 / 18%);
+        }
+      }
+
+      .toolbar-button {
+        display: inline-flex;
+        min-height: 29px;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        padding: 4px 9px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: white;
+        color: #536966;
+        cursor: pointer;
+        font-size: 11px;
+        font-weight: 650;
+      }
+
+      .toolbar-button .material-symbol {
+        font-size: 15px;
+      }
+
+      .toolbar-button:hover:not(:disabled) {
+        border-color: #9bc9bc;
+        color: var(--green-dark);
+      }
+
+      .toolbar-button:disabled {
+        cursor: not-allowed;
+        opacity: 0.45;
+      }
+
+      .abort-button {
+        border-color: #efc2c2;
+        background: #fff6f5;
+        color: var(--red);
+        font-weight: 700;
+      }
+
+      .abort-button:hover:not(:disabled) {
+        border-color: #e5a9a9;
+        background: #ffedeb;
+        color: #983737;
+      }
+
+      .job-summary {
+        display: flex;
+        min-height: 40px;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin: 0 22px;
+        padding: 8px 11px;
+        border: 1px solid #e8eeeb;
+        border-radius: 9px 9px 0 0;
+        background: #fafcfb;
+        color: #637774;
+        font-size: 11px;
+      }
+
+      .job-command {
+        overflow: hidden;
+        color: #45615c;
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .job-duration {
+        flex: 0 0 auto;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .log-options {
+        display: flex;
+        min-height: 42px;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin: 0 22px;
+        padding: 7px 10px;
+        border-right: 1px solid #e8eeeb;
+        border-left: 1px solid #e8eeeb;
+        background: #fafcfb;
+      }
+
+      .log-options select {
+        max-width: 155px;
+        padding: 5px 25px 5px 7px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: #657875;
+        cursor: pointer;
+        font-size: 11px;
+      }
+
+      #follow-button[aria-pressed="false"] {
+        color: #98a5a2;
+      }
+
+      .terminal {
+        position: relative;
+        height: min(59vh, 620px);
+        min-height: 380px;
+        overflow: auto;
+        margin: 0 22px;
+        padding: 14px 15px;
+        border: 1px solid #233734;
+        border-radius: 0 0 10px 10px;
+        background:
+          radial-gradient(
+            ellipse at 100% 0%,
+            rgb(37 94 77 / 12%),
+            transparent 22rem
+          ),
+          var(--terminal);
+        color: #dce8e4;
+        font:
+          11px/1.75 ui-monospace,
+          SFMono-Regular,
+          Consolas,
+          monospace;
+        overflow-wrap: anywhere;
+        scrollbar-color: #47635d transparent;
+      }
+
+      .terminal-empty {
+        display: grid;
+        min-height: 300px;
+        place-content: center;
+        gap: 7px;
+        color: var(--terminal-muted);
+        text-align: center;
+      }
+
+      .terminal-empty[hidden] {
+        display: none;
+      }
+
+      .terminal-empty strong {
+        color: #d4e2dd;
+        font-size: 12px;
+      }
+
+      .terminal-empty span {
+        max-width: 280px;
+        font-size: 11px;
+      }
+
+      .log-line {
+        display: block;
+        min-height: 19px;
+        border-radius: 3px;
+        white-space: pre-wrap;
+      }
+
+      .log-line[hidden] {
+        display: none;
+      }
+
+      .log-time {
+        margin-right: 9px;
+        color: #6e8981;
+        user-select: none;
+      }
+
+      .log-stream {
+        margin-right: 8px;
+        color: #94cbb8;
+        user-select: none;
+      }
+
+      .log-stream.stderr {
+        color: #f1a9a0;
+      }
+
+      .log-stream.system {
+        color: #e6c47c;
+      }
+
+      .log-message.stderr {
+        color: #ffd0ca;
+      }
+
+      .terminal-footer {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 9px 23px 14px;
+        color: #82918e;
+        font-size: 10px;
+      }
+
+      .toast {
+        position: fixed;
+        right: 24px;
+        bottom: 22px;
+        z-index: 2;
+        max-width: min(360px, calc(100vw - 32px));
+        padding: 11px 15px;
+        transform: translateY(10px);
+        border: 1px solid #294c43;
+        border-radius: 10px;
+        background: #17372f;
+        box-shadow: 0 10px 30px rgb(10 28 24 / 20%);
+        color: white;
+        font-size: 12px;
+        opacity: 0;
+        pointer-events: none;
+        transition:
+          opacity 160ms ease,
+          transform 160ms ease;
+      }
+
+      .toast.visible {
+        transform: translateY(0);
+        opacity: 1;
+      }
+
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        clip-path: inset(50%);
+      }
+
+      @media (max-width: 1000px) {
+        .shell {
+          padding-right: 22px;
+          padding-left: 22px;
+        }
+
+        .dashboard-grid {
+          grid-template-columns: minmax(310px, 0.9fr) minmax(0, 1.1fr);
+          gap: 14px;
+        }
+
+        .actions-panel,
+        .log-panel-header {
+          padding-right: 17px;
+          padding-left: 17px;
+        }
+
+        .job-summary,
+        .log-options,
+        .terminal {
+          margin-right: 17px;
+          margin-left: 17px;
+        }
+      }
+
+      @media (max-width: 780px) {
+        .shell {
+          padding: 0 16px 24px;
+        }
+
+        .topbar {
+          min-height: 64px;
+        }
+
+        .intro {
+          align-items: flex-start;
+          flex-direction: column;
+          gap: 16px;
+          padding: 27px 0 20px;
+        }
+
+        .workspace-badge {
+          min-width: 0;
+        }
+
+        .dashboard-grid {
+          grid-template-columns: 1fr;
+        }
+
+        .log-panel {
+          grid-row: 2;
+        }
+
+        .terminal {
+          height: 420px;
+        }
+      }
+
+      @media (max-width: 480px) {
+        .shell {
+          padding-right: 12px;
+          padding-left: 12px;
+        }
+
+        .brand {
+          gap: 8px;
+        }
+
+        .brand-logo {
+          width: 126px;
+        }
+
+        .brand-context {
+          padding-left: 8px;
+          font-size: 11px;
+        }
+
+        .deployment-tooltip {
+          width: min(250px, calc(100vw - 32px));
+        }
+
+        .topbar-meta {
+          font-size: 11px;
+        }
+
+        .intro {
+          padding-top: 23px;
+        }
+
+        .deploy-notice {
+          font-size: 12px;
+        }
+
+        .actions-panel {
+          padding: 17px 13px;
+        }
+
+        .action-grid {
+          gap: 7px;
+        }
+
+        .action-card {
+          min-height: 102px;
+          padding: 9px;
+        }
+
+        .action-title {
+          font-size: 11px;
+        }
+
+        .log-panel-header {
+          align-items: flex-start;
+          flex-direction: column;
+          padding: 17px 13px 12px;
+        }
+
+        .log-toolbar {
+          width: 100%;
+          justify-content: space-between;
+        }
+
+        .job-summary,
+        .log-options,
+        .terminal {
+          margin-right: 13px;
+          margin-left: 13px;
+        }
+
+        .terminal {
+          min-height: 320px;
+          padding: 10px;
+          font-size: 10px;
+        }
+
+        .log-time {
+          margin-right: 5px;
+        }
+
+        .log-stream {
+          margin-right: 5px;
+        }
+
+        .terminal-footer {
+          padding-right: 14px;
+          padding-left: 14px;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          scroll-behavior: auto !important;
+          animation-duration: 0.01ms !important;
+          transition-duration: 0.01ms !important;
+        }
+      }
+
+      .shell {
+        display: grid;
+        width: min(1600px, 100%);
+        min-height: 100vh;
+        grid-template-columns: 252px minmax(0, 1fr);
+        margin: 0 auto;
+        padding: 0;
+      }
+
+      .sidebar {
+        position: sticky;
+        top: 0;
+        display: flex;
+        height: 100vh;
+        flex-direction: column;
+        overflow-y: auto;
+        padding: 23px 15px 16px;
+        border-right: 1px solid #e5eae6;
+        background: #fff;
+      }
+
+      .sidebar-top {
+        display: flex;
+        min-height: 42px;
+        align-items: center;
+        padding: 0 7px;
+        margin-bottom: 20px;
+      }
+
+      .sidebar .brand-logo {
+        width: 126px;
+      }
+
+      .sidebar .brand-context {
+        padding-left: 9px;
+        font-size: 11px;
+      }
+
+      .workspace-chip {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 11px;
+        margin: 0 1px 19px;
+        border: 1px solid #edf0ed;
+        border-radius: 11px;
+        background: #f8faf8;
+      }
+
+      .workspace-chip .local-indicator {
+        width: 7px;
+        height: 7px;
+      }
+
+      .workspace-chip strong,
+      .workspace-chip small {
+        display: block;
+      }
+
+      .workspace-chip strong {
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      .workspace-chip small {
+        color: var(--muted);
+        font-size: 10px;
+      }
+
+      .sidebar-navigation {
+        display: flex;
+        min-height: 0;
+        flex: 1;
+        flex-direction: column;
+        gap: 18px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+      }
+
+      .overview-link {
+        display: flex;
+        min-height: 39px;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 10px;
+        border-radius: 9px;
+        background: var(--green-soft);
+        color: var(--green-dark);
+        font-size: 12px;
+        font-weight: 700;
+        text-decoration: none;
+      }
+
+      .overview-link .material-symbol {
+        font-size: 18px;
+      }
+
+      .sidebar-section-title {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 8px;
+        margin-bottom: 8px;
+        color: #87938f;
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+      }
+
+      .sidebar-section-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .sidebar-section-label .material-symbol {
+        font-size: 15px;
+      }
+
+      .count-badge {
+        padding: 3px 7px;
+        background: #f0f4f2;
+        font-size: 9px;
+        letter-spacing: 0;
+        text-transform: none;
+      }
+
+      .sidebar .action-section + .action-section {
+        padding-top: 13px;
+        margin-top: 1px;
+        border-top: 1px solid #edf1ef;
+      }
+
+      .sidebar .section-heading {
+        justify-content: flex-start;
+        margin: 0 0 5px;
+        padding: 0 8px;
+      }
+
+      .sidebar .section-heading h3 {
+        font-size: 9px;
+        letter-spacing: 0.08em;
+      }
+
+      .sidebar .section-heading h3 .material-symbol {
+        font-size: 13px;
+      }
+
+      .sidebar
+        .action-section[aria-labelledby="deploy-actions-title"]
+        .section-heading {
+        justify-content: space-between;
+      }
+
+      .deployment-tooltip-wrap {
+        position: relative;
+        display: flex;
+        flex: 0 0 auto;
+      }
+
+      .tooltip-trigger {
+        display: grid;
+        width: 17px;
+        height: 17px;
+        place-items: center;
+        padding: 0;
+        border: 1px solid #bdc9c4;
+        border-radius: 50%;
+        background: #fff;
+        color: #60716c;
+        cursor: help;
+        font-size: 10px;
+        font-weight: 800;
+        line-height: 1;
+      }
+
+      .tooltip-trigger .material-symbol {
+        font-size: 17px;
+      }
+
+      .tooltip-trigger:focus-visible {
+        outline: 3px solid #4db5a2;
+        outline-offset: 2px;
+      }
+
+      .deployment-tooltip {
+        position: absolute;
+        z-index: 6;
+        top: calc(100% + 6px);
+        right: 0;
+        width: 200px;
+        padding: 10px 12px;
+        border: 1px solid #294c43;
+        border-radius: 9px;
+        background: #17372f;
+        box-shadow: 0 8px 22px rgb(10 28 24 / 20%);
+        color: #f4f8f5;
+        font-size: 11px;
+        font-weight: 400;
+        letter-spacing: normal;
+        line-height: 1.5;
+        text-align: left;
+        text-transform: none;
+        visibility: hidden;
+        opacity: 0;
+        pointer-events: none;
+        transition:
+          opacity 140ms ease,
+          transform 140ms ease,
+          visibility 140ms ease;
+        transform: translateY(-3px);
+      }
+
+      .deployment-tooltip strong {
+        color: #fff;
+        font-weight: 750;
+      }
+
+      .deployment-tooltip code {
+        color: #d8e8df;
+      }
+
+      .deployment-tooltip-wrap:hover .deployment-tooltip,
+      .deployment-tooltip-wrap:focus-within .deployment-tooltip {
+        visibility: visible;
+        opacity: 1;
+        transform: translateY(0);
+      }
+
+      .sidebar .section-hint {
+        display: none;
+      }
+
+      .sidebar .action-grid {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .sidebar .action-card {
+        display: flex;
+        width: 100%;
+        min-height: 40px;
+        flex-direction: row;
+        align-items: center;
+        gap: 0;
+        padding: 6px 8px;
+        border-color: transparent;
+        border-radius: 9px;
+        background: transparent;
+        box-shadow: none;
+      }
+
+      .sidebar .action-card:hover:not(:disabled) {
+        transform: none;
+        border-color: transparent;
+        background: #f4f8f5;
+        box-shadow: none;
+      }
+
+      .sidebar .action-card.is-running {
+        border-color: #d8ebe2;
+        background: var(--green-soft);
+        opacity: 1;
+      }
+
+      .sidebar .action-card.deploy {
+        background: transparent;
+      }
+
+      .sidebar .action-card.deploy:hover:not(:disabled) {
+        border-color: transparent;
+        background: #fff7eb;
+      }
+
+      .sidebar .action-topline {
+        min-width: 0;
+        gap: 9px;
+      }
+
+      .sidebar .action-icon {
+        width: 27px;
+        height: 27px;
+        border-radius: 8px;
+        font-size: 10px;
+      }
+
+      .sidebar .action-title {
+        font-size: 11px;
+        font-weight: 650;
+      }
+
+      .sidebar .action-description,
+      .sidebar .action-command {
+        display: none;
+      }
+
+      .sidebar-footer {
+        padding: 12px 8px 0;
+        margin-top: 14px;
+        border-top: 1px solid #edf1ef;
+        color: var(--muted);
+        font-size: 10px;
+        line-height: 1.6;
+      }
+
+      .sidebar-footer strong {
+        color: var(--ink);
+        font-weight: 650;
+      }
+
+      .main-panel {
+        display: flex;
+        min-width: 0;
+        height: 100vh;
+        min-height: 690px;
+        flex-direction: column;
+        gap: 16px;
+        overflow-y: auto;
+        padding: 27px 32px 20px;
+      }
+
+      .main-header {
+        display: flex;
+        min-height: 76px;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+      }
+
+      .main-header .eyebrow {
+        margin-bottom: 3px;
+      }
+
+      .main-header h1 {
+        margin: 0;
+        font-size: clamp(25px, 2.5vw, 33px);
+        letter-spacing: -0.045em;
+      }
+
+      .header-meta {
+        display: flex;
+        min-width: 182px;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 13px;
+        border: 1px solid var(--line);
+        border-radius: 11px;
+        background: rgb(255 255 255 / 75%);
+      }
+
+      .header-meta strong,
+      .header-meta span {
+        display: block;
+      }
+
+      .header-meta strong {
+        font-size: 11px;
+        font-weight: 700;
+      }
+
+      .header-meta-copy {
+        min-width: 0;
+      }
+
+      .header-meta-copy span {
+        overflow: hidden;
+        color: var(--muted);
+        font-size: 10px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .main-panel > .deploy-notice {
+        align-items: center;
+        margin: 0;
+        padding: 9px 12px;
+        border-radius: 10px;
+        font-size: 11px;
+      }
+
+      .main-panel .notice-icon {
+        width: 19px;
+        height: 19px;
+      }
+
+      .metrics-section {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .metrics-heading {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .metrics-heading h2 {
+        margin: 1px 0 0;
+        font-size: 17px;
+        letter-spacing: -0.025em;
+      }
+
+      .metrics-updated {
+        color: #84918d;
+        font-size: 10px;
+      }
+
+      .metric-grid {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 11px;
+      }
+
+      .metric-card {
+        position: relative;
+        min-width: 0;
+        min-height: 116px;
+        padding: 13px 14px 12px;
+        border: 1px solid #e8eeea;
+        border-radius: 12px;
+        background: #fff;
+        box-shadow: 0 5px 16px rgb(31 58 52 / 4%);
+      }
+
+      .metric-card-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 5px;
+      }
+
+      .metric-label {
+        overflow: hidden;
+        color: #687b79;
+        font-size: 10px;
+        font-weight: 600;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .metric-icon {
+        display: grid;
+        width: 24px;
+        height: 24px;
+        flex: 0 0 auto;
+        place-items: center;
+        border-radius: 7px;
+        background: #eaf4ef;
+        color: var(--green);
+        font-size: 10px;
+        font-weight: 800;
+      }
+
+      .metric-icon .material-symbol {
+        font-size: 16px;
+      }
+
+      .metric-card:nth-child(2) .metric-icon {
+        background: #eff7f1;
+        color: #39845e;
+      }
+
+      .metric-card:nth-child(3) .metric-icon {
+        background: #eef2fb;
+        color: #5d6fab;
+      }
+
+      .metric-card:nth-child(4) .metric-icon {
+        background: #f5f0fb;
+        color: #8065a9;
+      }
+
+      .metric-card:nth-child(5) .metric-icon {
+        background: #fff3e5;
+        color: #a65b16;
+      }
+
+      .metric-card:nth-child(6) .metric-icon {
+        background: #eef4f4;
+        color: #4d7075;
+      }
+
+      .metric-value {
+        display: block;
+        margin-top: 8px;
+        font-size: 25px;
+        font-weight: 750;
+        letter-spacing: -0.04em;
+        line-height: 1.1;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .metric-detail {
+        display: block;
+        overflow: hidden;
+        margin-top: 5px;
+        color: #86938f;
+        font-size: 9px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .log-panel {
+        display: flex;
+        min-height: 0;
+        flex: 1;
+        flex-direction: column;
+        border-radius: 15px;
+      }
+
+      .log-panel-header {
+        align-items: center;
+        padding: 15px 19px 12px;
+      }
+
+      .log-panel-header h2 {
+        font-size: 17px;
+      }
+
+      .log-panel-header .section-kicker {
+        font-size: 9px;
+      }
+
+      .job-summary,
+      .log-options,
+      .terminal {
+        margin-right: 19px;
+        margin-left: 19px;
+      }
+
+      .terminal {
+        height: auto;
+        min-height: 170px;
+        flex: 1;
+        border-radius: 0 0 10px 10px;
+      }
+
+      .terminal-empty {
+        min-height: 100%;
+      }
+
+      .terminal-footer {
+        padding: 8px 20px 10px;
+      }
+
+      .overview-link:focus-visible,
+      .brand:focus-visible {
+        outline: 3px solid #4db5a2;
+        outline-offset: 3px;
+      }
+
+      @media (max-width: 1180px) {
+        .shell {
+          grid-template-columns: 226px minmax(0, 1fr);
+        }
+
+        .sidebar {
+          padding-right: 12px;
+          padding-left: 12px;
+        }
+
+        .main-panel {
+          padding-right: 23px;
+          padding-left: 23px;
+        }
+
+        .metric-grid {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+      }
+
+      @media (max-width: 760px) {
+        .shell {
+          display: flex;
+          flex-direction: column;
+        }
+
+        .sidebar {
+          position: relative;
+          z-index: auto;
+          height: auto;
+          max-height: none;
+          overflow: visible;
+          padding: 9px 14px 10px;
+          border-right: 0;
+          border-bottom: 1px solid #e5eae6;
+        }
+
+        .sidebar-top {
+          min-height: 31px;
+          padding: 0 3px;
+          margin-bottom: 8px;
+        }
+
+        .sidebar .brand-logo {
+          width: 122px;
+        }
+
+        .workspace-chip,
+        .sidebar-footer {
+          display: none;
+        }
+
+        .sidebar-navigation {
+          flex: 0 0 auto;
+          gap: 7px;
+          overflow: visible;
+        }
+
+        .overview-link {
+          min-height: 32px;
+          align-self: flex-start;
+          padding: 6px 9px;
+        }
+
+        .sidebar-section-title,
+        .sidebar .section-hint {
+          display: none;
+        }
+
+        .sidebar .action-section + .action-section {
+          padding-top: 6px;
+          margin-top: 0;
+        }
+
+        .sidebar .section-heading {
+          margin-bottom: 3px;
+          padding: 0 4px;
+        }
+
+        .sidebar .section-heading h3 {
+          font-size: 8px;
+        }
+
+        .sidebar .action-grid {
+          flex-direction: row;
+          gap: 4px;
+          overflow-x: auto;
+          padding-bottom: 2px;
+          scrollbar-width: thin;
+        }
+
+        .sidebar .action-card {
+          width: 156px;
+          min-width: 156px;
+          min-height: 34px;
+          flex: 0 0 156px;
+          padding: 4px 6px;
+        }
+
+        .sidebar .action-icon {
+          width: 23px;
+          height: 23px;
+        }
+
+        .sidebar .action-title {
+          font-size: 10px;
+        }
+
+        .main-panel {
+          height: auto;
+          min-height: calc(100vh - 200px);
+          gap: 13px;
+          overflow: visible;
+          padding: 19px 17px 20px;
+        }
+
+        .main-header {
+          min-height: 61px;
+        }
+
+        .main-header h1 {
+          font-size: clamp(23px, 5vw, 29px);
+        }
+
+        .header-meta {
+          min-width: 0;
+          padding: 8px 9px;
+        }
+
+        .header-meta .local-indicator {
+          display: none;
+        }
+
+        .metric-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 8px;
+        }
+
+        .metric-card {
+          min-height: 105px;
+          padding: 11px;
+        }
+
+        .log-panel {
+          min-height: 510px;
+          flex: 0 0 auto;
+        }
+
+        .terminal {
+          min-height: 320px;
+        }
+      }
+
+      @media (max-width: 480px) {
+        .main-panel {
+          padding-right: 12px;
+          padding-left: 12px;
+        }
+
+        .main-header {
+          align-items: flex-start;
+          flex-direction: column;
+          gap: 8px;
+        }
+
+        .header-meta {
+          width: 100%;
+        }
+
+        .header-meta .local-indicator {
+          display: block;
+        }
+
+        .main-panel > .deploy-notice {
+          align-items: flex-start;
+          font-size: 10px;
+        }
+
+        .metric-value {
+          font-size: 23px;
+        }
+
+        .log-panel-header {
+          gap: 9px;
+        }
+
+        .log-toolbar {
+          gap: 4px;
+        }
+
+        .status-pill {
+          min-height: 25px;
+          padding: 3px 7px;
+          font-size: 9px;
+        }
+
+        .toolbar-button {
+          padding: 3px 7px;
+          font-size: 10px;
+        }
+
+        .job-summary,
+        .log-options,
+        .terminal {
+          margin-right: 10px;
+          margin-left: 10px;
+        }
+
+        .terminal-footer {
+          padding-right: 12px;
+          padding-left: 12px;
+        }
+      }
+    </style>
+  </head>
+
+  <body>
+    <div class="shell">
+      <aside class="sidebar" aria-label="Deployment dashboard navigation">
+        <div class="sidebar-top">
+          <a class="brand" href="/" aria-label="Openstay developer tools">
+            <img
+              class="brand-logo"
+              src="/logo-primary-COQDrkLb.png"
+              alt="Openstay"
+              width="963"
+              height="259"
+            />
+            <span class="brand-context">Release command center</span>
+          </a>
+        </div>
+        <nav class="sidebar-navigation" aria-label="Dashboard sections">
+          <a
+            id="overview-navigation"
+            class="overview-link"
+            href="#metrics-title"
+            aria-current="page"
+          >
+            <span class="material-symbol" aria-hidden="true"
+              >space_dashboard</span
+            >
+            Overview
+          </a>
+          <div class="sidebar-section-title">
+            <span class="sidebar-section-label">
+              <span class="material-symbol" aria-hidden="true">build</span>
+              Actions
+            </span>
+            <span id="action-count" class="count-badge">Loading</span>
+          </div>
+          <section class="action-section" aria-labelledby="local-actions-title">
+            <div class="section-heading">
+              <h3 id="local-actions-title">
+                <span class="material-symbol" aria-hidden="true">terminal</span>
+                Develop and verify
+              </h3>
+            </div>
+            <div id="local-actions" class="action-grid"></div>
+          </section>
+          <section
+            class="action-section"
+            aria-labelledby="deploy-actions-title"
+          >
+            <div class="section-heading">
+              <h3 id="deploy-actions-title">
+                <span class="material-symbol" aria-hidden="true"
+                  >cloud_upload</span
+                >
+                Production deployments
+              </h3>
+              <div class="deployment-tooltip-wrap">
+                <button
+                  class="tooltip-trigger"
+                  type="button"
+                  aria-label="Production deployment details"
+                  aria-describedby="deployment-tooltip"
+                >
+                  <span class="material-symbol" aria-hidden="true">info</span>
+                </button>
+                <span
+                  id="deployment-tooltip"
+                  class="deployment-tooltip"
+                  role="tooltip"
+                >
+                  <strong>Production deployments.</strong> Actions target
+                  Firebase project <code>open-stay</code> and require
+                  confirmation.
+                </span>
+              </div>
+            </div>
+            <div id="deploy-actions" class="action-grid"></div>
+          </section>
+        </nav>
+        <footer class="sidebar-footer">
+          <strong>Developed by</strong><br />
+          Sairam Pasupuleti
+        </footer>
+      </aside>
+
+      <main id="overview" class="main-panel">
+        <header class="main-header">
+          <div>
+            <h1 id="page-title">Build, verify, and deploy.</h1>
+          </div>
+          <div class="header-meta">
+            <span class="local-indicator" aria-hidden="true"></span>
+            <div class="header-meta-copy">
+              <strong>Laughing Adventure</strong>
+              <span id="session-summary">Ready · 0 commands</span>
+            </div>
+          </div>
+        </header>
+
+        <section class="metrics-section" aria-labelledby="metrics-title">
+          <div class="metrics-heading">
+            <div>
+              <div class="section-kicker">Workspace overview</div>
+            </div>
+            <span id="metrics-updated" class="metrics-updated"
+              >Loading live metrics…</span
+            >
+          </div>
+          <div class="metric-grid">
+            <article class="metric-card">
+              <div class="metric-card-top">
+                <span class="metric-label">Test files</span>
+                <span class="metric-icon" aria-hidden="true">
+                  <span class="material-symbol">science</span>
+                </span>
+              </div>
+              <strong id="metric-test-files" class="metric-value">—</strong>
+              <span id="metric-test-files-detail" class="metric-detail"
+                >Scanning test files</span
+              >
+            </article>
+            <article class="metric-card">
+              <div class="metric-card-top">
+                <span class="metric-label">Tests passed</span>
+                <span class="metric-icon" aria-hidden="true">
+                  <span class="material-symbol">verified</span>
+                </span>
+              </div>
+              <strong id="metric-tests-passed" class="metric-value">—</strong>
+              <span id="metric-tests-passed-detail" class="metric-detail"
+                >No completed test run yet</span
+              >
+            </article>
+            <article class="metric-card">
+              <div class="metric-card-top">
+                <span class="metric-label">Firestore rules</span>
+                <span class="metric-icon" aria-hidden="true">
+                  <span class="material-symbol">policy</span>
+                </span>
+              </div>
+              <strong id="metric-rule-blocks" class="metric-value">—</strong>
+              <span id="metric-rule-blocks-detail" class="metric-detail"
+                >Configured match blocks</span
+              >
+            </article>
+            <article class="metric-card">
+              <div class="metric-card-top">
+                <span class="metric-label">Firestore indexes</span>
+                <span class="metric-icon" aria-hidden="true">
+                  <span class="material-symbol">schema</span>
+                </span>
+              </div>
+              <strong id="metric-indexes" class="metric-value">—</strong>
+              <span id="metric-indexes-detail" class="metric-detail"
+                >Configured composite indexes</span
+              >
+            </article>
+            <article class="metric-card">
+              <div class="metric-card-top">
+                <span class="metric-label">Cloud Functions</span>
+                <span class="metric-icon" aria-hidden="true">
+                  <span class="material-symbol">functions</span>
+                </span>
+              </div>
+              <strong id="metric-functions" class="metric-value">—</strong>
+              <span id="metric-functions-detail" class="metric-detail"
+                >Exported deployable functions</span
+              >
+            </article>
+            <article class="metric-card">
+              <div class="metric-card-top">
+                <span class="metric-label">Commands this session</span>
+                <span class="metric-icon" aria-hidden="true">
+                  <span class="material-symbol">history</span>
+                </span>
+              </div>
+              <strong id="metric-command-runs" class="metric-value">0</strong>
+              <span id="metric-command-runs-detail" class="metric-detail"
+                >No commands run yet</span
+              >
+            </article>
+          </div>
+        </section>
+
+        <section class="panel log-panel" aria-labelledby="logs-title">
+          <div class="log-panel-header">
+            <div>
+              <div class="section-kicker">Live activity</div>
+            </div>
+            <div class="log-toolbar">
+              <span
+                id="status"
+                class="status-pill"
+                role="status"
+                aria-live="polite"
+              >
+                <span class="status-dot" aria-hidden="true"></span>
+                <span id="status-label">Ready</span>
+              </span>
+              <button
+                id="abort-action"
+                class="toolbar-button abort-button"
+                type="button"
+                hidden
+                disabled
+              >
+                <span class="material-symbol" aria-hidden="true"
+                  >stop_circle</span
+                >
+                <span id="abort-label">Abort</span>
+              </button>
+              <button
+                id="copy-output"
+                class="toolbar-button"
+                type="button"
+                disabled
+              >
+                <span class="material-symbol" aria-hidden="true"
+                  >content_copy</span
+                >
+                Copy
+              </button>
+              <button
+                id="clear-output"
+                class="toolbar-button"
+                type="button"
+                disabled
+              >
+                <span class="material-symbol" aria-hidden="true"
+                  >delete_sweep</span
+                >
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <div class="job-summary">
+            <code id="job-command" class="job-command"
+              >Choose a task to begin</code
+            >
+            <span id="job-duration" class="job-duration">--:--</span>
+          </div>
+          <div class="log-options">
+            <label>
+              <span class="sr-only">Filter output</span>
+              <select id="log-filter">
+                <option value="all">All output</option>
+                <option value="stderr">Standard error</option>
+                <option value="stdout">Standard output</option>
+                <option value="system">Dashboard messages</option>
+              </select>
+            </label>
+            <button
+              id="follow-button"
+              class="toolbar-button"
+              type="button"
+              aria-pressed="true"
+            >
+              <span class="material-symbol" aria-hidden="true"
+                >vertical_align_bottom</span
+              >
+              <span id="follow-label">Follow output: on</span>
+            </button>
+          </div>
+
+          <div
+            id="logs"
+            class="terminal"
+            role="log"
+            aria-live="polite"
+            aria-relevant="additions text"
+          >
+            <div id="empty-state" class="terminal-empty">
+              <strong>Nothing running yet</strong>
+              <span
+                >Choose an action on the left to stream its live output
+                here.</span
+              >
+            </div>
+          </div>
+          <div class="terminal-footer">
+            <span id="line-count">0 lines</span>
+            <span>stdout and stderr stream in real time</span>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <script>
+      const localActions = document.querySelector("#local-actions");
+      const deployActions = document.querySelector("#deploy-actions");
+      const actionCount = document.querySelector("#action-count");
+      const status = document.querySelector("#status");
+      const statusLabel = document.querySelector("#status-label");
+      const jobCommand = document.querySelector("#job-command");
+      const jobDuration = document.querySelector("#job-duration");
+      const logs = document.querySelector("#logs");
+      const emptyState = document.querySelector("#empty-state");
+      const lineCount = document.querySelector("#line-count");
+      const copyButton = document.querySelector("#copy-output");
+      const clearButton = document.querySelector("#clear-output");
+      const filterSelect = document.querySelector("#log-filter");
+      const followButton = document.querySelector("#follow-button");
+      const abortButton = document.querySelector("#abort-action");
+      const toast = document.querySelector("#toast");
+      const sessionSummary = document.querySelector("#session-summary");
+      const metricsUpdated = document.querySelector("#metrics-updated");
+      const metricTestFiles = document.querySelector("#metric-test-files");
+      const metricTestFilesDetail = document.querySelector(
+        "#metric-test-files-detail",
+      );
+      const metricTestsPassed = document.querySelector("#metric-tests-passed");
+      const metricTestsPassedDetail = document.querySelector(
+        "#metric-tests-passed-detail",
+      );
+      const metricRuleBlocks = document.querySelector("#metric-rule-blocks");
+      const metricRuleBlocksDetail = document.querySelector(
+        "#metric-rule-blocks-detail",
+      );
+      const metricIndexes = document.querySelector("#metric-indexes");
+      const metricIndexesDetail = document.querySelector(
+        "#metric-indexes-detail",
+      );
+      const metricFunctions = document.querySelector("#metric-functions");
+      const metricFunctionsDetail = document.querySelector(
+        "#metric-functions-detail",
+      );
+      const metricCommandRuns = document.querySelector("#metric-command-runs");
+      const metricCommandRunsDetail = document.querySelector(
+        "#metric-command-runs-detail",
+      );
+      const abortLabel = document.querySelector("#abort-label");
+      const followLabel = document.querySelector("#follow-label");
+      const iconByAction = {
+        serve: "web",
+        build: "build",
+        tests: "science",
+        predeploy: "fact_check",
+        lint: "code",
+        "deploy-hosting": "cloud_upload",
+        "deploy-functions": "functions",
+        "deploy-rules": "policy",
+        "deploy-indexes": "schema",
+      };
+
+      let currentJob = null;
+      let eventSource = null;
+      let followOutput = true;
+      let toastTimer = null;
+      let durationTimer = null;
+      let toastMessage = "";
+
+      function showToast(message) {
+        toast.textContent = message;
+        toast.classList.add("visible");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toast.classList.remove("visible"), 2600);
+      }
+
+      function updateMetrics(state) {
+        const metrics = state.metrics;
+        const testRun = metrics.latestTestRun;
+        const latestJob = state.activeJob ?? state.latestJob;
+        const latestAction = state.actions.find(
+          (action) => action.id === latestJob?.actionId,
+        );
+        const runCount = metrics.commandRuns;
+        const latestStatus = latestJob?.abortRequested
+          ? "aborting"
+          : latestJob?.status;
+        const sessionState = latestJob
+          ? `${latestAction?.label ?? latestJob.actionId} ${latestStatus}`
+          : "Ready";
+
+        metricTestFiles.textContent = String(metrics.testFiles);
+        metricTestFilesDetail.textContent = "Tracked across the workspace";
+        metricTestsPassed.textContent =
+          testRun?.passed === null || !testRun ? "—" : String(testRun.passed);
+        metricTestsPassedDetail.textContent = !testRun
+          ? "No completed test run yet"
+          : testRun.status === "running"
+            ? "Test run in progress"
+            : testRun.total === null
+              ? `Latest test run ${testRun.status}; counts unavailable`
+              : `${testRun.passed} passed · ${testRun.failed} failed${
+                  testRun.skipped ? ` · ${testRun.skipped} skipped` : ""
+                }`;
+        metricRuleBlocks.textContent = String(metrics.firestoreRuleBlocks);
+        metricRuleBlocksDetail.textContent = "Configured match blocks";
+        metricIndexes.textContent = String(metrics.firestoreIndexes);
+        metricIndexesDetail.textContent = `${metrics.firestoreFieldOverrides} field overrides`;
+        metricFunctions.textContent = String(metrics.cloudFunctions);
+        metricFunctionsDetail.textContent = "Exported deployable functions";
+        metricCommandRuns.textContent = String(runCount);
+        metricCommandRunsDetail.textContent = latestJob
+          ? `Latest: ${latestAction?.label ?? latestJob.actionId} · ${
+              latestJob.status
+            } · ${formatDuration(
+              Date.parse(latestJob.completedAt ?? new Date()) -
+                Date.parse(latestJob.startedAt),
+            )}`
+          : "No commands run yet";
+        sessionSummary.textContent = `${sessionState} · ${runCount} command${runCount === 1 ? "" : "s"}`;
+        metricsUpdated.textContent =
+          "Updated " + new Date().toLocaleTimeString();
+      }
+
+      async function loadDashboardState() {
+        const response = await fetch("/api/state");
+        const state = await response.json();
+        if (!response.ok)
+          throw new Error(
+            state.error ?? "Dashboard state could not be loaded.",
+          );
+        return state;
+      }
+
+      function refreshMetrics() {
+        loadDashboardState()
+          .then(updateMetrics)
+          .catch((error) => showToast(error.message));
+      }
+
+      function commandFor(action) {
+        const args = action.npmArgs.join(" ");
+        return action.id === "tests"
+          ? "npm test -- --watch=false"
+          : "npm " + args;
+      }
+
+      function makeActionCard(action) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "action-card" + (action.deploy ? " deploy" : "");
+        button.dataset.actionId = action.id;
+        button.setAttribute(
+          "aria-label",
+          action.label + ". " + action.description,
+        );
+        button.addEventListener("click", () => runAction(action));
+
+        const topline = document.createElement("span");
+        topline.className = "action-topline";
+        const icon = document.createElement("span");
+        icon.className = "action-icon";
+        icon.setAttribute("aria-hidden", "true");
+        const iconSymbol = document.createElement("span");
+        iconSymbol.className = "material-symbol";
+        iconSymbol.textContent = iconByAction[action.id] ?? "arrow_forward";
+        icon.append(iconSymbol);
+        const title = document.createElement("span");
+        title.className = "action-title";
+        title.textContent = action.label;
+        topline.append(icon, title);
+
+        const description = document.createElement("span");
+        description.className = "action-description";
+        description.textContent = action.description;
+        const command = document.createElement("code");
+        command.className = "action-command";
+        command.textContent = commandFor(action);
+        button.append(topline, description, command);
+        (action.deploy ? deployActions : localActions).append(button);
+      }
+
+      function setControls(running) {
+        document.querySelectorAll(".action-card").forEach((button) => {
+          button.disabled = running;
+          button.classList.toggle(
+            "is-running",
+            running && button.dataset.actionId === currentJob?.actionId,
+          );
+          button.setAttribute(
+            "aria-busy",
+            String(running && button.dataset.actionId === currentJob?.actionId),
+          );
+        });
+        abortButton.hidden = !running;
+        abortButton.disabled = !running || Boolean(currentJob?.abortRequested);
+        abortLabel.textContent = currentJob?.abortRequested
+          ? "Aborting…"
+          : "Abort";
+        copyButton.disabled = logs.querySelectorAll(".log-line").length === 0;
+        clearButton.disabled = logs.querySelectorAll(".log-line").length === 0;
+      }
+
+      function formatDuration(milliseconds) {
+        const seconds = Math.max(0, Math.floor(milliseconds / 1000));
+        const minutes = Math.floor(seconds / 60);
+        return (
+          String(minutes).padStart(2, "0") +
+          ":" +
+          String(seconds % 60).padStart(2, "0")
+        );
+      }
+
+      function updateDuration() {
+        if (!currentJob?.startedAt) return;
+        const end = currentJob.completedAt
+          ? Date.parse(currentJob.completedAt)
+          : Date.now();
+        jobDuration.textContent = formatDuration(
+          end - Date.parse(currentJob.startedAt),
+        );
+      }
+
+      function setStatus(state, label) {
+        status.className = "status-pill" + (state ? " " + state : "");
+        statusLabel.textContent = label;
+      }
+
+      function applyFilter() {
+        const filter = filterSelect.value;
+        for (const line of logs.querySelectorAll(".log-line")) {
+          line.hidden = filter !== "all" && line.dataset.stream !== filter;
+        }
+      }
+
+      function appendLog(event) {
+        if (event.type === "status") {
+          if (event.status === "running") {
+            const action = currentJob?.actionId;
+            const label = currentJob?.label ?? action ?? "Command";
+            setStatus(
+              "running",
+              currentJob?.abortRequested
+                ? "Aborting " + label
+                : label + " running",
+            );
+          } else {
+            const success = event.status === "succeeded";
+            const aborted =
+              event.status === "aborted" ||
+              (currentJob?.abortRequested && event.status === "failed");
+            if (currentJob) currentJob.status = event.status;
+            setStatus(
+              aborted ? "aborted" : success ? "succeeded" : "failed",
+              aborted ? "Aborted" : success ? "Completed" : "Failed",
+            );
+            if (currentJob) currentJob.completedAt = event.at;
+            clearInterval(durationTimer);
+            updateDuration();
+            setControls(false);
+            eventSource?.close();
+            showToast(
+              aborted
+                ? "Command aborted."
+                : success
+                  ? "Command completed successfully."
+                  : "Command failed. Review the output for details.",
+            );
+          }
+          refreshMetrics();
+          return;
+        }
+        if (event.type !== "log") return;
+
+        emptyState.hidden = true;
+        const line = document.createElement("div");
+        line.className = "log-line";
+        line.dataset.stream = event.stream;
+        const time = document.createElement("time");
+        time.className = "log-time";
+        time.dateTime = event.at;
+        time.textContent = new Date(event.at).toLocaleTimeString() + " ";
+        const stream = document.createElement("span");
+        stream.className = "log-stream " + event.stream;
+        stream.textContent = "[" + event.stream + "] ";
+        const message = document.createElement("span");
+        message.className = "log-message " + event.stream;
+        message.textContent = event.line;
+        line.append(time, stream, message);
+        logs.append(line);
+        lineCount.textContent =
+          logs.querySelectorAll(".log-line").length + " lines";
+        applyFilter();
+        if (followOutput) logs.scrollTop = logs.scrollHeight;
+        setControls(currentJob?.status === "running");
+      }
+
+      function watchJob(job, action) {
+        currentJob = {
+          ...job,
+          label: action?.label ?? job.actionId,
+          deploy: Boolean(action?.deploy),
+        };
+        const args = action?.npmArgs;
+        jobCommand.textContent = action
+          ? action.id === "tests"
+            ? "npm test -- --watch=false"
+            : "npm " + args.join(" ")
+          : "npm job " + job.actionId;
+        setControls(job.status === "running");
+        eventSource?.close();
+        eventSource = new EventSource(
+          "/api/jobs/" + encodeURIComponent(job.id) + "/events",
+        );
+        eventSource.onmessage = (message) =>
+          appendLog(JSON.parse(message.data));
+        eventSource.onerror = () => {
+          if (eventSource?.readyState === EventSource.CLOSED)
+            eventSource.close();
+        };
+        clearInterval(durationTimer);
+        if (job.status === "running") {
+          durationTimer = setInterval(updateDuration, 1000);
+        }
+        updateDuration();
+      }
+
+      async function runAction(action) {
+        let confirmed = false;
+        if (action.deploy) {
+          confirmed = window.confirm(
+            "This deploys " +
+              action.label +
+              " to the production Firebase project open-stay. Continue?",
+          );
+          if (!confirmed) return;
+        }
+        try {
+          const response = await fetch("/api/actions/" + action.id, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ confirmed }),
+          });
+          const result = await response.json();
+          if (!response.ok)
+            throw new Error(result.error ?? "Could not start command.");
+          logs.querySelectorAll(".log-line").forEach((line) => line.remove());
+          emptyState.hidden = false;
+          lineCount.textContent = "0 lines";
+          jobDuration.textContent = "00:00";
+          jobCommand.textContent = commandFor(action);
+          currentJob = { ...result.job, label: action.label };
+          setStatus("running", "Starting " + action.label);
+          watchJob(result.job, action);
+        } catch (error) {
+          setStatus("failed", "Could not start");
+          showToast(error.message);
+        }
+      }
+
+      abortButton.addEventListener("click", async () => {
+        if (!currentJob || currentJob.status !== "running") return;
+        if (
+          currentJob.deploy &&
+          !window.confirm(
+            "Aborting a production deployment may leave it partially applied. Continue?",
+          )
+        )
+          return;
+
+        abortButton.disabled = true;
+        abortLabel.textContent = "Aborting…";
+        try {
+          const abortPath = currentJob.actionId === "serve" ? "stop" : "abort";
+          const response = await fetch(
+            "/api/jobs/" + encodeURIComponent(currentJob.id) + "/" + abortPath,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: "{}",
+            },
+          );
+          const result = await response.json();
+          if (!response.ok)
+            throw new Error(result.error ?? "Could not abort command.");
+          currentJob = {
+            ...currentJob,
+            ...result.job,
+            abortRequested: true,
+          };
+          setControls(true);
+          setStatus("running", "Abort requested");
+          showToast("Abort requested. Waiting for command to exit.");
+        } catch (error) {
+          abortButton.disabled = false;
+          abortLabel.textContent = "Abort";
+          showToast(error.message);
+        }
+      });
+
+      copyButton.addEventListener("click", async () => {
+        const output = Array.from(logs.querySelectorAll(".log-line"))
+          .map((line) => line.textContent)
+          .join("\n");
+        try {
+          await navigator.clipboard.writeText(output);
+          showToast("Execution output copied.");
+        } catch {
+          showToast("Clipboard access is unavailable in this browser.");
+        }
+      });
+
+      clearButton.addEventListener("click", () => {
+        logs.querySelectorAll(".log-line").forEach((line) => line.remove());
+        emptyState.hidden = false;
+        lineCount.textContent = "0 lines";
+        setControls(currentJob?.status === "running");
+      });
+
+      filterSelect.addEventListener("change", applyFilter);
+      followButton.addEventListener("click", () => {
+        followOutput = !followOutput;
+        followButton.setAttribute("aria-pressed", String(followOutput));
+        followLabel.textContent =
+          "Follow output: " + (followOutput ? "on" : "off");
+        if (followOutput) logs.scrollTop = logs.scrollHeight;
+      });
+
+      loadDashboardState()
+        .then((state) => {
+          updateMetrics(state);
+          actionCount.textContent = state.actions.length + " actions";
+          for (const action of state.actions) makeActionCard(action);
+          const job = state.activeJob ?? state.latestJob;
+          if (!job) return;
+          const action = state.actions.find((item) => item.id === job.actionId);
+          watchJob(job, action);
+        })
+        .catch((error) => {
+          actionCount.textContent = "Unavailable";
+          setStatus("failed", "Offline");
+          showToast(error.message);
+        });
+    </script>
+  </body>
+</html>

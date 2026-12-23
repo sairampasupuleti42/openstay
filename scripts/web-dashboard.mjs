@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
@@ -17,7 +18,6 @@ export const actions = Object.freeze([
     label: "Serve app",
     description: "Start the Angular app on localhost:4200.",
     npmArgs: ["run", "start"],
-    canStop: true,
   }),
   Object.freeze({
     id: "build",
@@ -172,10 +172,149 @@ function summarizeJob(job) {
     id: job.id,
     actionId: job.actionId,
     status: job.status,
+    abortRequested: Boolean(job.abortRequested),
     startedAt: job.startedAt,
     completedAt: job.completedAt,
     exitCode: job.exitCode,
     signal: job.signal,
+  };
+}
+
+function countTestFiles(directory) {
+  const ignoredDirectories = new Set([
+    ".git",
+    "coverage",
+    "dist",
+    "lib",
+    "node_modules",
+  ]);
+  let count = 0;
+
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (!ignoredDirectories.has(entry.name))
+        count += countTestFiles(resolve(directory, entry.name));
+    } else if (/\.(?:spec|test)\.(?:[cm]?[jt]sx?)$/i.test(entry.name)) {
+      count += 1;
+    }
+  }
+
+  return count;
+}
+
+function readWorkspaceMetrics() {
+  const firebaseConfig = JSON.parse(
+    readFileSync(resolve(projectRoot, "firebase.json"), "utf8"),
+  );
+  const firestore = firebaseConfig.firestore;
+  if (!firestore?.rules || !firestore?.indexes)
+    throw new Error("Firebase Firestore rules and indexes must be configured.");
+
+  const rules = readFileSync(resolve(projectRoot, firestore.rules), "utf8");
+  const indexConfig = JSON.parse(
+    readFileSync(resolve(projectRoot, firestore.indexes), "utf8"),
+  );
+  if (
+    !Array.isArray(indexConfig.indexes) ||
+    !Array.isArray(indexConfig.fieldOverrides)
+  ) {
+    throw new Error(
+      "Firestore indexes must contain index and fieldOverrides arrays.",
+    );
+  }
+
+  const functionIndex = readFileSync(
+    resolve(projectRoot, "functions", "src", "index.ts"),
+    "utf8",
+  );
+  const functionExports = new Set();
+  for (const [, exportBlock] of functionIndex.matchAll(
+    /export\s*\{([\s\S]*?)\}\s*from\s*["'][^"']+["']/g,
+  )) {
+    for (const entry of exportBlock.split(",")) {
+      const name = entry
+        .trim()
+        .split(/\s+as\s+/)
+        .at(-1);
+      if (name) functionExports.add(name);
+    }
+  }
+
+  const testRoots = ["src", "functions", "firebase", "scripts", ".github"];
+  const testFiles = testRoots.reduce(
+    (total, directory) =>
+      total + countTestFiles(resolve(projectRoot, directory)),
+    0,
+  );
+  const ruleBlocks = rules.match(/^\s*match\s+\/[^\r\n]*\{/gm) ?? [];
+
+  return {
+    testFiles,
+    firestoreRuleBlocks: ruleBlocks.length,
+    firestoreIndexes: indexConfig.indexes.length,
+    firestoreFieldOverrides: indexConfig.fieldOverrides.length,
+    cloudFunctions: functionExports.size,
+  };
+}
+
+function summarizeTestRun(job) {
+  const output = job.events
+    .filter((event) => event.type === "log" && event.stream !== "system")
+    .map((event) => event.line)
+    .join("\n");
+  let passed = null;
+  let failed = null;
+  let skipped = null;
+  let total = null;
+
+  const vitestSummary = output.match(/^\s*Tests?\b[^(\r\n]*\(([\d,]+)\)/im);
+  if (vitestSummary) {
+    total = Number(vitestSummary[1].replaceAll(",", ""));
+    const summaryLine = output
+      .split(/\r?\n/)
+      .find((line) => /^\s*Tests?\b[^(\r\n]*\([\d,]+\)/i.test(line));
+    const counts = [
+      ...(summaryLine?.matchAll(/([\d,]+)\s+(passed|failed|skipped)\b/gi) ??
+        []),
+    ];
+    const getCount = (label) => {
+      const match = counts.find(
+        ([, , name]) => name.toLowerCase() === label,
+      )?.[1];
+      return match === undefined ? null : Number(match.replaceAll(",", ""));
+    };
+    passed = getCount("passed");
+    failed = getCount("failed");
+    skipped = getCount("skipped");
+    if (passed === null && (failed !== null || skipped !== null)) passed = 0;
+    if (failed === null && passed !== null) failed = 0;
+    if (skipped === null && passed !== null) skipped = 0;
+  } else {
+    const nodeSummary = output.match(/^\s*ℹ\s+tests?\s+([\d,]+)/im);
+    const nodePassed = output.match(/^\s*ℹ\s+pass\s+([\d,]+)/im);
+    const nodeFailed = output.match(/^\s*ℹ\s+fail\s+([\d,]+)/im);
+    const nodeSkipped = output.match(/^\s*ℹ\s+skipped\s+([\d,]+)/im);
+    const karmaSummary = output.match(/TOTAL:\s*([\d,]+)\s+SUCCESS/i);
+    if (nodeSummary) {
+      total = Number(nodeSummary[1].replaceAll(",", ""));
+      passed = Number(nodePassed?.[1]?.replaceAll(",", "") ?? 0);
+      failed = Number(nodeFailed?.[1]?.replaceAll(",", "") ?? 0);
+      skipped = Number(nodeSkipped?.[1]?.replaceAll(",", "") ?? 0);
+    } else if (karmaSummary) {
+      total = Number(karmaSummary[1].replaceAll(",", ""));
+      passed = total;
+      failed = 0;
+      skipped = 0;
+    }
+  }
+
+  return {
+    status: job.status,
+    passed,
+    failed,
+    skipped,
+    total,
+    completedAt: job.completedAt,
   };
 }
 
@@ -230,22 +369,30 @@ export function createDashboardServer({
   npmExecPath = process.env.npm_execpath,
   platform = process.platform,
   spawnProcess = spawn,
+  killProcess = (pid, signal) => process.kill(pid, signal),
 } = {}) {
   const jobs = new Map();
   let activeJobId = null;
+  let totalRuns = 0;
 
   function completeJob(job, status, exitCode, signal) {
     if (job.status !== "running") return;
-    job.status = status;
+    job.status = job.abortRequested ? "aborted" : status;
     job.completedAt = new Date().toISOString();
     job.exitCode = exitCode;
     job.signal = signal;
     job.child = null;
     if (activeJobId === job.id) activeJobId = null;
-    record(job, { type: "status", status, exitCode, signal });
+    record(job, {
+      type: "status",
+      status: job.status,
+      exitCode,
+      signal,
+    });
   }
 
   function runAction(action) {
+    totalRuns += 1;
     const job = {
       id: randomUUID(),
       actionId: action.id,
@@ -254,6 +401,7 @@ export function createDashboardServer({
       completedAt: null,
       exitCode: null,
       signal: null,
+      abortRequested: false,
       child: null,
       events: [],
       clients: new Set(),
@@ -315,14 +463,43 @@ export function createDashboardServer({
     return job;
   }
 
-  function stopServingJob(job) {
-    if (
-      !job ||
-      job.status !== "running" ||
-      job.actionId !== "serve" ||
-      !job.child?.pid
-    )
-      return false;
+  function abortJob(job) {
+    if (!job || job.status !== "running" || !job.child?.pid) return false;
+    if (job.abortRequested) return true;
+
+    job.abortRequested = true;
+    record(job, {
+      type: "log",
+      stream: "system",
+      line: `Abort requested for ${job.actionId}.`,
+    });
+
+    let fallbackRequested = false;
+    function signalNpmProcess(reason) {
+      if (fallbackRequested || !job.child || job.status !== "running") return;
+      fallbackRequested = true;
+      record(job, {
+        type: "log",
+        stream: "stderr",
+        line: `Could not stop the process tree (${reason}); signaling npm directly.`,
+      });
+      try {
+        if (!job.child.kill("SIGTERM")) {
+          record(job, {
+            type: "log",
+            stream: "stderr",
+            line: "The npm process did not accept the abort signal.",
+          });
+        }
+      } catch (error) {
+        record(job, {
+          type: "log",
+          stream: "stderr",
+          line: `Could not signal npm: ${error.message}`,
+        });
+      }
+    }
+
     if (platform === "win32") {
       try {
         const killer = spawnProcess(
@@ -333,16 +510,19 @@ export function createDashboardServer({
             windowsHide: true,
           },
         );
-        killer.once("error", () => job.child?.kill("SIGTERM"));
-      } catch {
-        job.child.kill("SIGTERM");
+        killer.once("error", (error) => signalNpmProcess(error.message));
+        killer.once("close", (code) => {
+          if (code !== 0) signalNpmProcess(`taskkill exited with code ${code}`);
+        });
+      } catch (error) {
+        signalNpmProcess(error.message);
       }
       return true;
     }
     try {
-      process.kill(-job.child.pid, "SIGTERM");
-    } catch {
-      job.child.kill("SIGTERM");
+      killProcess(-job.child.pid, "SIGTERM");
+    } catch (error) {
+      signalNpmProcess(error.message);
     }
     return true;
   }
@@ -363,11 +543,28 @@ export function createDashboardServer({
       return;
     }
 
+    if (
+      request.method === "GET" &&
+      url.pathname === "/logo-primary-COQDrkLb.png"
+    ) {
+      response.writeHead(200, {
+        "Cache-Control": "public, max-age=3600",
+        "Content-Type": "image/png",
+        "X-Content-Type-Options": "nosniff",
+      });
+      response.end(
+        readFileSync(
+          resolve(projectRoot, "public", "logo-primary-COQDrkLb.png"),
+        ),
+      );
+      return;
+    }
+
     if (request.method === "GET" && url.pathname === "/") {
       response.writeHead(200, {
         "Cache-Control": "no-store",
         "Content-Security-Policy":
-          "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+          "default-src 'self'; script-src 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
         "Content-Type": "text/html; charset=utf-8",
         "Referrer-Policy": "no-referrer",
         "X-Content-Type-Options": "nosniff",
@@ -377,18 +574,37 @@ export function createDashboardServer({
     }
 
     if (request.method === "GET" && url.pathname === "/api/state") {
-      const latestJob = [...jobs.values()].at(-1) ?? null;
-      sendJson(response, 200, {
-        actions: actions.map(({ id, label, description, deploy, canStop }) => ({
-          id,
-          label,
-          description,
-          deploy: !!deploy,
-          canStop: !!canStop,
-        })),
-        activeJob: summarizeJob(jobs.get(activeJobId)),
-        latestJob: summarizeJob(latestJob),
-      });
+      try {
+        const latestJob = [...jobs.values()].at(-1) ?? null;
+        const latestTestJob = [...jobs.values()]
+          .reverse()
+          .find((job) => job.actionId === "tests");
+        sendJson(response, 200, {
+          actions: actions.map((action) => ({
+            id: action.id,
+            label: action.label,
+            description: action.description,
+            deploy: !!action.deploy,
+            npmArgs: action.npmArgs,
+          })),
+          activeJob: summarizeJob(jobs.get(activeJobId)),
+          latestJob: summarizeJob(latestJob),
+          metrics: {
+            ...readWorkspaceMetrics(),
+            commandRuns: totalRuns,
+            latestTestRun: latestTestJob
+              ? summarizeTestRun(latestTestJob)
+              : null,
+          },
+        });
+      } catch (error) {
+        console.error(
+          `[web] Could not read workspace metrics: ${error.message}`,
+        );
+        sendJson(response, 500, {
+          error: "Could not read workspace metrics. Check the dashboard logs.",
+        });
+      }
       return;
     }
 
@@ -465,25 +681,21 @@ export function createDashboardServer({
       return;
     }
 
-    const stopMatch = url.pathname.match(/^\/api\/jobs\/([a-f0-9-]+)\/stop$/i);
-    if (request.method === "POST" && stopMatch) {
-      const job = jobs.get(stopMatch[1]);
+    const abortMatch = url.pathname.match(
+      /^\/api\/jobs\/([a-f0-9-]+)\/(?:abort|stop)$/i,
+    );
+    if (request.method === "POST" && abortMatch) {
+      const job = jobs.get(abortMatch[1]);
       if (!job) {
         sendJson(response, 404, { error: "Job not found." });
         return;
       }
-      if (!stopServingJob(job)) {
+      if (!abortJob(job)) {
         sendJson(response, 409, {
-          error:
-            "Only the running app server can be stopped from this dashboard.",
+          error: "Only a running command can be aborted.",
         });
         return;
       }
-      record(job, {
-        type: "log",
-        stream: "system",
-        line: "Stop requested for the app server.",
-      });
       sendJson(response, 202, { job: summarizeJob(job) });
       return;
     }
@@ -495,180 +707,10 @@ export function createDashboardServer({
 }
 
 function renderPage() {
-  const pageActions = JSON.stringify(
-    actions.map(({ id, label, description, deploy, canStop }) => ({
-      id,
-      label,
-      description,
-      deploy: !!deploy,
-      canStop: !!canStop,
-    })),
-  ).replace(/</g, "\\u003c");
-
-  return `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Openstay Command Center</title>
-  <style>
-    :root{color-scheme:dark;--bg:#111827;--panel:#1f2937;--line:#374151;--text:#f3f4f6;--muted:#9ca3af;--accent:#34d399;--danger:#f87171}
-    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
-    main{max-width:1100px;margin:0 auto;padding:32px 20px}h1{margin:0 0 6px;font-size:clamp(1.7rem,4vw,2.3rem)}h2{font-size:1rem;margin:0}
-    .muted{color:var(--muted)}.notice{border:1px solid #92400e;background:#451a03;color:#fde68a;border-radius:10px;padding:12px 14px;margin:22px 0}
-    .layout{display:grid;grid-template-columns:minmax(260px,360px) 1fr;gap:18px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}
-    .actions{display:grid;gap:10px;margin-top:14px}.action{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;width:100%;border:1px solid var(--line);border-radius:9px;padding:11px 13px;color:var(--text);background:#273449;cursor:pointer}
-    .action:hover:not(:disabled){border-color:var(--accent);background:#293b4d}.action.deploy{border-color:#92400e;background:#422006}.action.deploy:hover:not(:disabled){border-color:#fbbf24}
-    button:disabled{opacity:.5;cursor:not-allowed}.action small{color:var(--muted)}.toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px}
-    #status{font-weight:700}.status-running{color:#fbbf24}.status-succeeded{color:var(--accent)}.status-failed{color:var(--danger)}
-    #stop{display:none;border:1px solid #991b1b;background:#7f1d1d;color:#fff;border-radius:8px;padding:8px 12px;cursor:pointer}
-    #logs{height:520px;overflow:auto;background:#080d16;border:1px solid #111827;border-radius:8px;padding:12px;font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
-    .log-line{display:block}.log-time{color:#6b7280}.log-stream{color:#93c5fd}.log-stream.stderr{color:#fca5a5}.log-stream.system{color:#6ee7b7}
-    @media(max-width:760px){main{padding:20px 12px}.layout{grid-template-columns:1fr}#logs{height:360px}}
-  </style>
-</head>
-<body>
-  <main>
-    <h1>Openstay Command Center</h1>
-    <div class="muted">Run project scripts and follow their output live.</div>
-    <div class="notice"><strong>Production actions:</strong> Hosting, Functions, Firestore rules, and indexes deploy to the <code>open-stay</code> Firebase project. Each requires confirmation. Only start deployments when authorized.</div>
-    <div class="layout">
-      <section class="panel" aria-labelledby="actions-title">
-        <h2 id="actions-title">Actions</h2>
-        <div id="actions" class="actions"></div>
-        <div class="toolbar">
-          <span id="status" role="status" aria-live="polite">Idle</span>
-          <button id="stop" type="button">Stop app server</button>
-        </div>
-      </section>
-      <section class="panel" aria-labelledby="logs-title">
-        <h2 id="logs-title">Execution log</h2>
-        <p class="muted">Commands run one at a time. Output streams here as each step executes.</p>
-        <div id="logs" role="log" aria-live="polite" aria-relevant="additions"></div>
-      </section>
-    </div>
-  </main>
-  <script>
-    const actions = ${pageActions};
-    const actionList = document.querySelector('#actions');
-    const statusNode = document.querySelector('#status');
-    const logs = document.querySelector('#logs');
-    const stopButton = document.querySelector('#stop');
-    let currentJob = null;
-    let eventSource = null;
-
-    function setControls(isRunning, canStop) {
-      for (const button of actionList.querySelectorAll('button')) button.disabled = isRunning;
-      stopButton.style.display = isRunning && canStop ? 'inline-block' : 'none';
-    }
-
-    function appendLog(event) {
-      if (event.type === 'status') {
-        statusNode.textContent = event.status === 'running'
-          ? 'Running: ' + (actions.find((action) => action.id === event.actionId)?.label ?? currentJob?.actionId ?? 'command')
-          : event.status === 'succeeded' ? 'Completed successfully' : 'Failed (exit ' + event.exitCode + ')';
-        statusNode.className = 'status-' + event.status;
-        if (event.status !== 'running') {
-          setControls(false, false);
-          if (eventSource) eventSource.close();
-        }
-      }
-      if (event.type !== 'log') return;
-      const line = document.createElement('span');
-      line.className = 'log-line';
-      const time = document.createElement('span');
-      time.className = 'log-time';
-      time.textContent = new Date(event.at).toLocaleTimeString() + ' ';
-      const stream = document.createElement('span');
-      stream.className = 'log-stream ' + event.stream;
-      stream.textContent = '[' + event.stream + '] ';
-      const text = document.createElement('span');
-      text.textContent = event.line;
-      line.append(time, stream, text);
-      logs.append(line);
-      while (logs.childElementCount > 1500) logs.firstElementChild.remove();
-      logs.scrollTop = logs.scrollHeight;
-    }
-
-    function watchJob(job) {
-      currentJob = job;
-      setControls(job.status === 'running', job.actionId === 'serve');
-      eventSource?.close();
-      eventSource = new EventSource('/api/jobs/' + encodeURIComponent(job.id) + '/events');
-      eventSource.onmessage = (message) => appendLog(JSON.parse(message.data));
-      eventSource.onerror = () => {
-        if (eventSource?.readyState === EventSource.CLOSED) eventSource.close();
-      };
-    }
-
-    async function runAction(action) {
-      let confirmed = false;
-      if (action.deploy) {
-        confirmed = window.confirm('This deploys ' + action.label + ' to the production Firebase project open-stay. Continue?');
-        if (!confirmed) return;
-      }
-      try {
-        const response = await fetch('/api/actions/' + action.id, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ confirmed }),
-        });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error ?? 'Could not start command.');
-        logs.replaceChildren();
-        statusNode.textContent = 'Starting…';
-        watchJob(result.job);
-      } catch (error) {
-        statusNode.textContent = error.message;
-        statusNode.className = 'status-failed';
-      }
-    }
-
-    for (const action of actions) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'action' + (action.deploy ? ' deploy' : '');
-      button.addEventListener('click', () => runAction(action));
-      const label = document.createElement('strong');
-      label.textContent = action.label;
-      const description = document.createElement('small');
-      description.textContent = action.description;
-      button.append(label, description);
-      actionList.append(button);
-    }
-
-    stopButton.addEventListener('click', async () => {
-      if (!currentJob) return;
-      stopButton.disabled = true;
-      try {
-        const response = await fetch('/api/jobs/' + encodeURIComponent(currentJob.id) + '/stop', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: '{}',
-        });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error ?? 'Could not stop app server.');
-        appendLog({ type: 'log', stream: 'system', at: new Date().toISOString(), line: 'Stop requested.' });
-      } catch (error) {
-        statusNode.textContent = error.message;
-      } finally {
-        stopButton.disabled = false;
-      }
-    });
-
-    fetch('/api/state')
-      .then((response) => response.json())
-      .then((state) => {
-        const job = state.activeJob ?? state.latestJob;
-        if (job) watchJob(job);
-      })
-      .catch((error) => {
-        statusNode.textContent = 'Could not load dashboard state: ' + error.message;
-        statusNode.className = 'status-failed';
-      });
-  </script>
-</body>
-</html>`;
+  return readFileSync(
+    resolve(projectRoot, "scripts", "web-dashboard.html"),
+    "utf8",
+  );
 }
 
 function startDashboard() {
