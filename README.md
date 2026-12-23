@@ -98,6 +98,23 @@ In one terminal, run the Angular development server (Codespaces forwards port
 npm run dev
 ```
 
+### Local command dashboard
+
+Run the local dashboard with:
+
+```bash
+npm run web
+```
+
+Open the loopback URL printed in the terminal (default:
+`http://127.0.0.1:4173`). The page streams command output as it runs and offers
+buttons for serving the app, building, tests, predeploy checks, lint/typecheck,
+and separate Hosting, Functions, Firestore rules, and Firestore indexes
+deployments. Only one command runs at a time. Deploy buttons require a browser
+confirmation and target the `open-stay` Firebase project; use them only when
+authorized. The dashboard binds to loopback and is not intended to be exposed
+to a network. Set `WEB_PORT` to choose another local port.
+
 In another terminal, build the local Hosting and Functions artifacts and start
 all configured emulators:
 
