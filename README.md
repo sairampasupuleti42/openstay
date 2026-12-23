@@ -112,8 +112,14 @@ buttons for serving the app, building, tests, predeploy checks, lint/typecheck,
 and separate Hosting, Functions, Firestore rules, and Firestore indexes
 deployments. Only one command runs at a time. Deploy buttons require a browser
 confirmation and target the `open-stay` Firebase project; use them only when
-authorized. The dashboard binds to loopback and is not intended to be exposed
-to a network. Set `WEB_PORT` to choose another local port.
+authorized. Running commands can be aborted from the output toolbar; aborting a
+production deployment can leave it partially applied.
+
+The dashboard can spawn local npm and Firebase CLI processes, so it deliberately
+binds to loopback and is not part of Firebase Hosting. Do not expose it on
+`openstay.in` or another public host: it has no production admin-authentication
+or remote execution service. A production version would need a separate,
+authenticated deployment service. Set `WEB_PORT` to choose another local port.
 
 In another terminal, build the local Hosting and Functions artifacts and start
 all configured emulators:
@@ -408,15 +414,15 @@ The roadmap below reflects the proposed architecture in
 delivery areas, not approvals to collect sensitive data or launch features;
 scope and launch decisions remain subject to product, safety, and legal review.
 
-| Phase | Focus | Key outcomes |
-|---|---|---|
-| 0 - Product requirements and architecture | Define the product, users, MVP, modules, data model, and technical architecture. | Approve the product boundaries, privacy and safety decisions, architecture, and Phase 1 entry criteria. |
-| 1 - Project foundation | Angular setup, Firebase configuration, design system, and authentication. | Establish the Angular application, Firebase environments and emulators, shared design foundations, and account lifecycle with email verification. |
-| 2 - User and host profiles | Profile creation, host onboarding, and preferences. | Deliver privacy-aware traveller and host profiles, host setup, and profile/preferences management. |
-| 3 - Discovery and hosting | Host listings, search, availability, and hosting requests. | Deliver listing management and publication, bounded discovery, saved hosts, host-managed availability, and the hosting-request flow. |
-| 4 - Bookings and communication | Booking lifecycle, messaging, and notifications. | Deliver conflict-safe booking decisions and essential in-app/email notifications. Direct messaging is gated on approved safety, moderation, and abuse-handling plans; it is not part of the initial MVP. |
-| 5 - Community | Stories, posts, followers, and travel experiences. | Define and deliver community features only after separate product approval, including visibility, moderation, reporting, and retention requirements. |
-| 6 - Trust, dashboards, and launch | Verification, reviews, admin, testing, and deployment. | Complete launch testing, production deployment, and operational readiness. Provide the minimal safety-report/admin workflow before public launch; expand dashboards and admin tools as approved. Reviews require an eligible completed-stay workflow. Identity verification requires an approved provider, consent, legal basis, and retention policy; do not collect identity documents before then. |
+| Phase                                     | Focus                                                                            | Key outcomes                                                                                                                                                                                                                                                                                                                                                                                          |
+| ----------------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0 - Product requirements and architecture | Define the product, users, MVP, modules, data model, and technical architecture. | Approve the product boundaries, privacy and safety decisions, architecture, and Phase 1 entry criteria.                                                                                                                                                                                                                                                                                               |
+| 1 - Project foundation                    | Angular setup, Firebase configuration, design system, and authentication.        | Establish the Angular application, Firebase environments and emulators, shared design foundations, and account lifecycle with email verification.                                                                                                                                                                                                                                                     |
+| 2 - User and host profiles                | Profile creation, host onboarding, and preferences.                              | Deliver privacy-aware traveller and host profiles, host setup, and profile/preferences management.                                                                                                                                                                                                                                                                                                    |
+| 3 - Discovery and hosting                 | Host listings, search, availability, and hosting requests.                       | Deliver listing management and publication, bounded discovery, saved hosts, host-managed availability, and the hosting-request flow.                                                                                                                                                                                                                                                                  |
+| 4 - Bookings and communication            | Booking lifecycle, messaging, and notifications.                                 | Deliver conflict-safe booking decisions and essential in-app/email notifications. Direct messaging is gated on approved safety, moderation, and abuse-handling plans; it is not part of the initial MVP.                                                                                                                                                                                              |
+| 5 - Community                             | Stories, posts, followers, and travel experiences.                               | Define and deliver community features only after separate product approval, including visibility, moderation, reporting, and retention requirements.                                                                                                                                                                                                                                                  |
+| 6 - Trust, dashboards, and launch         | Verification, reviews, admin, testing, and deployment.                           | Complete launch testing, production deployment, and operational readiness. Provide the minimal safety-report/admin workflow before public launch; expand dashboards and admin tools as approved. Reviews require an eligible completed-stay workflow. Identity verification requires an approved provider, consent, legal basis, and retention policy; do not collect identity documents before then. |
 
 ### M5.11 platform reliability progress
 
