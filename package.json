@@ -1,6 +1,6 @@
 {
   "name": "openstay",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "scripts": {
     "config:firebase": "node scripts/generate-firebase-config.mjs",
     "web": "node scripts/web-dashboard.mjs",
