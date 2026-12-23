@@ -53,7 +53,7 @@ test('only blocked production job can deploy and validates configuration and cre
 test('npm deploy runs rules, then functions, then hosting after local verification', async () => {
   const { scripts } = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
   assert.equal(scripts.deploy, 'npm run deploy:rules && npm run deploy:functions && npm run deploy:hosting');
-  assert.match(scripts.predeploy, /npm run lint.*test:config.*cmp -s firestore\.rules firebase\/firestore\.rules.*functions run build.*npm run build/);
+  assert.match(scripts.predeploy, /npm run lint.*test:config.*node -e .*readFileSync\('firestore\.rules'\)\.equals\(fs\.readFileSync\('firebase\/firestore\.rules'\)\).*functions run build.*npm run build/);
   assert.match(scripts['deploy:rules'], /--only firestore:rules --project open-stay/);
   assert.match(scripts['deploy:functions'], /--only functions --project open-stay/);
   assert.match(scripts['deploy:hosting'], /--only hosting --project open-stay/);

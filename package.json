@@ -18,7 +18,7 @@
     "pretypecheck": "node -e \"const fs=require('node:fs');if(!fs.existsSync('src/environments/firebase-config.generated.ts')||fs.existsSync('.env')||process.env.FIREBASE_API_KEY||process.env.FIREBASE_CONFIG_TARGET){require('node:child_process').execFileSync(process.execPath,['scripts/generate-firebase-config.mjs'],{stdio:'inherit'})}\"",
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.spec.json --noEmit",
     "lint": "npm run typecheck",
-    "predeploy": "npm run lint && npm run test:config && cmp -s firestore.rules firebase/firestore.rules && npm --prefix functions run build && npm run build",
+    "predeploy": "npm run lint && npm run test:config && node -e \"const fs=require('node:fs');if(!fs.readFileSync('firestore.rules').equals(fs.readFileSync('firebase/firestore.rules'))){console.error('Firestore rules files differ');process.exit(1)}\" && npm --prefix functions run build && npm run build",
     "deploy": "npm run deploy:rules && npm run deploy:functions && npm run deploy:hosting",
     "deploy:rules": "firebase deploy --only firestore:rules --project open-stay --non-interactive",
     "deploy:indexes": "firebase deploy --only firestore:indexes --project open-stay --non-interactive",
