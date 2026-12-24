@@ -25,9 +25,9 @@ import { provideStorage, connectStorageEmulator, getStorage } from '@angular/fir
 import { initializeApp } from 'firebase/app';
 import { initializeBrowserAppCheck, initializeConfiguredAppCheck } from './app-check-config';
 import { environment } from '../environments/environment';
-import { HttpBackend, provideHttpClient } from '@angular/common/http';
-import { provideTranslateLoader, provideTranslateService } from '@ngx-translate/core';
-import { createTranslationLoader } from './services/translation-loader';
+import { provideHttpClient } from '@angular/common/http';
+import { provideTranslateService } from '@ngx-translate/core';
+import { provideApplicationTranslationLoader } from './services/translation-loader';
 
 function initializeConfiguredFirebase() {
   if (!environment.useEmulators) {
@@ -63,7 +63,7 @@ export const appConfig: ApplicationConfig = {
     provideHttpClient(),
     provideTranslateService({
       fallbackLang: 'en',
-      loader: provideTranslateLoader(() => createTranslationLoader(inject(HttpBackend))),
+      loader: provideApplicationTranslationLoader(),
     }),
     provideBrowserGlobalErrorListeners(),
     appRouter,
