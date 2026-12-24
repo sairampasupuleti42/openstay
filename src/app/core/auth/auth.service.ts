@@ -16,6 +16,7 @@ import {
   signOut,
   setPersistence,
 } from '@angular/fire/auth';
+import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
 import { Observable, from, map, of, shareReplay, switchMap } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { initializeConfiguredAppCheck } from '../../app-check-config';
@@ -221,7 +222,7 @@ export class AuthService {
   private readonly profiles = inject(UserProfileService);
   private readonly cache = inject(BrowserCacheService);
   private readonly analytics = inject(AnalyticsService, { optional: true });
-  private functions?: ReturnType<typeof import('firebase/functions').getFunctions>;
+  private functions?: ReturnType<typeof getFunctions>;
   private lastObservedUid: string | null | undefined;
   private pendingAuthTransition: Promise<void> | null = null;
   private expiryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -902,33 +903,27 @@ export class AuthService {
     }
   }
 
-  private async getFunctions() {
-    let sdk: typeof import('firebase/functions');
-    try {
-      sdk = await import('firebase/functions');
-    } catch {
-      throw new AuthSessionError('functions-init-failed');
-    }
+  private getFunctions() {
     if (!this.functions) {
       if (!this.app) throw new AuthSessionError('firebase-app-unavailable');
       try {
-        const functions = sdk.getFunctions(this.app, 'us-central1');
+        const functions = getFunctions(this.app, 'us-central1');
         if (environment.useEmulators) {
-          sdk.connectFunctionsEmulator(functions, '127.0.0.1', 5001);
+          connectFunctionsEmulator(functions, '127.0.0.1', 5001);
         }
         this.functions = functions;
       } catch {
         throw new AuthSessionError('functions-init-failed');
       }
     }
-    return { sdk, functions: this.functions };
+    return this.functions;
   }
 
   private async callSessionFunction<TRequest, TResponse>(
     name: string,
     data: TRequest,
   ): Promise<TResponse> {
-    const { sdk, functions } = await this.getFunctions();
+    const functions = this.getFunctions();
     if (name !== 'revokeCurrentSession' && !environment.useEmulators && !environment.disableAppCheck && this.app) {
       try {
         const appCheck = await import('firebase/app-check');
@@ -953,7 +948,7 @@ export class AuthService {
       }
     }
     try {
-      return (await sdk.httpsCallable<TRequest, TResponse>(functions, name)(data)).data;
+      return (await httpsCallable<TRequest, TResponse>(functions, name)(data)).data;
     } catch (error) {
       const attemptId = isRecord(data) && typeof data['attemptId'] === 'string' ? data['attemptId'] : undefined;
       if (name !== 'revokeCurrentSession') {

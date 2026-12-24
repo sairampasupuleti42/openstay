@@ -37,5 +37,6 @@
 
 # Verification & AI Studio temp artifacts
 /.playwright-cli/
+/test-results/
 /.aistudio/
 /public/assets/aistudio/
