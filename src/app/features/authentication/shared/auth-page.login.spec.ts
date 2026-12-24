@@ -207,10 +207,9 @@ describe('AuthPageComponent login', () => {
     const fixture = TestBed.createComponent(AuthPageComponent);
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.querySelector('.auth-brand img')?.getAttribute('alt')).toBe('Openstay');
     expect(fixture.nativeElement.querySelector('input[type="email"]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('.forgot-link a')?.textContent).toContain('Forgot your password?');
-    expect(fixture.nativeElement.querySelector('.switch-mode a')?.textContent).toContain('Join Openstay');
+    expect(fixture.nativeElement.querySelector('.promo-cta')?.textContent).toContain('Join Openstay');
     expect(fixture.nativeElement.querySelector('.google-button')).not.toBeNull();
 
     const password = fixture.nativeElement.querySelector('#auth-password') as HTMLInputElement;
@@ -225,6 +224,13 @@ describe('AuthPageComponent login', () => {
     expect(password.type).toBe('text');
     expect(toggle.getAttribute('aria-label')).toBe('Hide password');
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('does not render a logo on authentication pages', () => {
+    const fixture = TestBed.createComponent(AuthPageComponent);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.auth-brand, .auth-brand img')).toBeNull();
   });
 
   it('preserves /account/lifecycle destination even when returnUrl is present', async () => {

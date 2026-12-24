@@ -1,9 +1,6 @@
 <section class="auth-page">
-  <div class="auth-panel">
-    <a class="auth-brand" routerLink="/" aria-label="Openstay home">
-      <img src="/logo-primary-COQDrkLb.png" alt="Openstay" />
-    </a>
-
+  <div class="auth-card" [class.auth-card--register]="isRegister()">
+    <div class="auth-panel">
     @if (isVerifyEmail()) {
       <p class="eyebrow">One last step</p>
       <h1>Check your inbox</h1>
@@ -52,22 +49,24 @@
       </p>
       <form class="auth-form" [formGroup]="form" (ngSubmit)="submit()">
         @if (isRegister()) {
-          <mat-form-field appearance="outline">
-            <mat-label>Display name</mat-label>
-            <input matInput formControlName="displayName" autocomplete="name" required />
-            @if (form.controls.displayName.touched && form.controls.displayName.invalid) {
-              <mat-error>Enter a display name of up to 100 characters.</mat-error>
-            }
-          </mat-form-field>
-          <mat-form-field appearance="outline">
-            <mat-label>Username</mat-label>
-            <input matInput formControlName="username" autocomplete="username" required />
-            @if (form.controls.username.touched && form.controls.username.invalid) {
-              <mat-error>Use 3–20 lowercase letters, numbers, or underscores.</mat-error>
-            }
-          </mat-form-field>
+          <div class="profile-fields">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Display name</mat-label>
+              <input matInput formControlName="displayName" autocomplete="name" required />
+              @if (form.controls.displayName.touched && form.controls.displayName.invalid) {
+                <mat-error>Enter a display name of up to 100 characters.</mat-error>
+              }
+            </mat-form-field>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Username</mat-label>
+              <input matInput formControlName="username" autocomplete="username" required />
+              @if (form.controls.username.touched && form.controls.username.invalid) {
+                <mat-error>Use 3–20 lowercase letters, numbers, or underscores.</mat-error>
+              }
+            </mat-form-field>
+          </div>
         }
-        <mat-form-field appearance="outline">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
           <mat-label>Email address</mat-label>
           <input matInput formControlName="email" type="email" autocomplete="email" required />
           @if (form.controls.email.touched && form.controls.email.invalid) {
@@ -75,7 +74,7 @@
           }
         </mat-form-field>
         @if (!isForgotPassword()) {
-          <mat-form-field appearance="outline">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
             <mat-label>Password</mat-label>
             <input
               id="auth-password"
@@ -127,9 +126,9 @@
                   [class.strong]="passwordStrength().score >= 4"
                 ></span>
               </div>
-              <p>Use at least 8 characters. Longer passwords with mixed case, numbers, and symbols are stronger.</p>
+              <p>Use 8+ characters; mixed case, numbers, and symbols make stronger passwords.</p>
             </div>
-            <mat-form-field appearance="outline">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
               <mat-label>Confirm password</mat-label>
               <input
                 matInput
@@ -176,17 +175,49 @@
       @if (!isRegister() && !isForgotPassword()) {
         <p class="forgot-link"><a routerLink="/auth/forgot-password">Forgot your password?</a></p>
       }
-
-      @if (!isForgotPassword()) {
-        <p class="switch-mode">
-          {{ isRegister() ? 'Already have an account?' : 'New to Openstay?' }}
-          <a [routerLink]="isRegister() ? '/auth/login' : '/auth/register'">
-            {{ isRegister() ? 'Sign in' : 'Join Openstay' }}
-          </a>
+      @if (!isVerifyEmail() && !isAccountUnavailable()) {
+        <p class="mobile-mode-link">
+          @if (isRegister()) {
+            Already have an account? <a routerLink="/auth/login">Sign in</a>
+          } @else if (isForgotPassword()) {
+            Remembered your password? <a routerLink="/auth/login">Sign in</a>
+          } @else {
+            New to Openstay? <a routerLink="/auth/register">Join Openstay</a>
+          }
         </p>
-      } @else {
-        <p class="switch-mode"><a routerLink="/auth/login">Back to sign in</a></p>
       }
     }
+    </div>
+
+    <aside class="auth-promo">
+      <div class="promo-content">
+        <p class="promo-eyebrow">
+          {{ isRegister() ? 'Already a member?' : isForgotPassword() ? 'Account recovery' : isAccountUnavailable() ? 'Your community is here' : 'New to Openstay?' }}
+        </p>
+        <h2>
+          {{ isRegister() ? 'Welcome back!' : isForgotPassword() ? 'Let’s get you back.' : isAccountUnavailable() ? 'We’re here to help.' : 'Hello, traveler!' }}
+        </h2>
+        <p>
+          {{ isRegister()
+            ? 'Sign in to keep planning meaningful stays and connecting with local hosts.'
+            : isForgotPassword()
+              ? 'A quick reset is all that stands between you and your next meaningful stay.'
+              : isAccountUnavailable()
+                ? 'Openstay is built around people, trust, and support when you need it.'
+                : 'Meet local hosts and find stays that make every journey matter.' }}
+        </p>
+        @if (isRegister() || isForgotPassword()) {
+          <a
+            class="promo-cta"
+            [routerLink]="isRegister() || isForgotPassword() ? '/auth/login' : '/auth/register'"
+          >
+            {{ isRegister() ? 'Sign in' : 'Back to sign in' }}
+          </a>
+        } @else if (!isVerifyEmail() && !isAccountUnavailable()) {
+          <a class="promo-cta" routerLink="/auth/register">Join Openstay</a>
+        }
+      </div>
+      <div class="promo-orbit" aria-hidden="true"></div>
+    </aside>
   </div>
 </section>
