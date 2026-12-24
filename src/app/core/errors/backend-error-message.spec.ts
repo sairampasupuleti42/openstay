@@ -50,6 +50,28 @@ describe('backendErrorMessage', () => {
       .toBe('The saved listing is invalid.');
   });
 
+  it('shows an actionable message for incomplete authentication config in callable errors', () => {
+    expect(backendErrorMessage({
+      code: 'functions/failed-precondition',
+      message: 'Authentication service configuration is incomplete.',
+    })).toBe(
+      'Account creation and sign-in are temporarily unavailable. Please try again later or contact support.',
+    );
+    expect(backendErrorMessage({
+      code: 'functions/failed-precondition',
+      message: JSON.stringify({
+        error: {
+          message: 'Authentication service configuration is incomplete.',
+          status: 'FAILED_PRECONDITION',
+        },
+        message: 'Authentication service configuration is incomplete.',
+        status: 'FAILED_PRECONDITION',
+      }),
+    })).toBe(
+      'Account creation and sign-in are temporarily unavailable. Please try again later or contact support.',
+    );
+  });
+
   it('preserves recoverable Google sign-in replay guidance from the callable', () => {
     const message = 'This Google sign-in has already been used. Try signing in again; contact support if it continues.';
     expect(backendErrorMessage({ code: 'functions/already-exists', message })).toBe(message);

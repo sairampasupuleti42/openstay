@@ -638,7 +638,7 @@ The approved session policy is enforced server-side:
   Existing users will be signed out by `AuthService` and must sign in again.
   No production deployment or data migration was performed.
 - **Production operator prerequisites:**
-  1. Set `FIREBASE_WEB_API_KEY` in Cloud Functions runtime environment for
+  1. Set `OPENSTAY_FIREBASE_WEB_API_KEY` in Cloud Functions runtime environment for
      Identity Toolkit password verification (`signInWithPassword` / `signUp`).
   2. Ensure the Cloud Functions runtime service account has
      `iam.serviceAccounts.signBlob` permission for `getAuth().createCustomToken`.

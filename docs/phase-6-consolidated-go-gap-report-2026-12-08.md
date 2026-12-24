@@ -260,7 +260,7 @@ commands as part of this local task.
 2. **Functions configuration, HMAC secret and IAM**
    - Put the production Firebase Web API key and Google OAuth Web client ID
      in the ignored `functions/.env.open-stay` file as
-     `FIREBASE_WEB_API_KEY=...` and `GOOGLE_OAUTH_CLIENT_ID=...`. These
+     `OPENSTAY_FIREBASE_WEB_API_KEY=...` and `GOOGLE_OAUTH_CLIENT_ID=...`. These
      values must match the Firebase project and the `aud` accepted by the
      Google sign-in client. Do not commit the file.
    - Generate a cryptographically random value of at least 32 bytes and set

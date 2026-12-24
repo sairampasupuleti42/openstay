@@ -1342,7 +1342,7 @@ async function defaultIdentityToolkitClient(
   options?: { appCheckToken?: string },
 ): Promise<{ uid: string }> {
   const emulatorHost = process.env['FIREBASE_AUTH_EMULATOR_HOST']?.trim();
-  const configuredApiKey = process.env['FIREBASE_WEB_API_KEY']?.trim();
+  const configuredApiKey = process.env['OPENSTAY_FIREBASE_WEB_API_KEY']?.trim();
   const apiKey = emulatorHost ? (configuredApiKey || 'demo-openstay-emulator-key') : configuredApiKey;
   if (!apiKey) {
     throw new HttpsError('failed-precondition', 'Authentication service configuration is incomplete.');

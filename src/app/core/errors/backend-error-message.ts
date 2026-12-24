@@ -1,4 +1,6 @@
 const fallbackMessage = 'Something went wrong. Please try again.';
+const authenticationConfigurationMessage =
+  'Account creation and sign-in are temporarily unavailable. Please try again later or contact support.';
 const serviceUnavailableMessage =
   "Openstay's services are temporarily unavailable. Please try again shortly.";
 const timeoutMessage =
@@ -37,12 +39,24 @@ export function backendErrorMessage(error: unknown): string {
       const parsed = JSON.parse(message) as Record<string, unknown>;
       if (typeof parsed['error'] === 'string') {
         message = parsed['error'];
+      } else if (typeof parsed['message'] === 'string') {
+        message = parsed['message'];
+      } else if (
+        typeof parsed['error'] === 'object' &&
+        parsed['error'] !== null &&
+        'message' in parsed['error'] &&
+        typeof parsed['error'].message === 'string'
+      ) {
+        message = parsed['error'].message;
       }
     } catch {
       // ignore JSON parse failure
     }
   }
 
+  if (/^Authentication service configuration is incomplete\.?$/i.test(message)) {
+    return authenticationConfigurationMessage;
+  }
   if ([
     'functions/internal',
     'functions/unavailable',

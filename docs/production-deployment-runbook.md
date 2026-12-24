@@ -61,6 +61,32 @@ independent reviewer.
   new-account response. This remains an implementation/policy blocker; do not
   represent the endpoint as enumeration-resistant.
 
+### Password account creation and sign-in
+
+Password registration and sign-in are verified by the Functions runtime through
+Firebase Identity Toolkit. If either operation returns
+`Authentication service configuration is incomplete.`, check that
+`OPENSTAY_FIREBASE_WEB_API_KEY` is configured for the production Functions runtime:
+
+1. In Firebase Console for project `open-stay`, open **Project settings →
+   General** and copy the Web app's API key. Confirm **Authentication →
+   Sign-in method → Email/Password** is enabled.
+2. Put the key in the ignored `functions/.env.open-stay` project environment
+   file as `OPENSTAY_FIREBASE_WEB_API_KEY=...`. Do not add it to the Angular app's
+   environment file, commit it, or print its value in logs or shell history.
+   This is a Firebase Web API key, not the Functions HMAC secret. Restrict its
+   API usage to the Firebase APIs required by Openstay, including Identity
+   Toolkit; do not add an application restriction that blocks the Functions
+   server-to-server Identity Toolkit request.
+3. Redeploy the Functions to load the runtime configuration:
+   `firebase deploy --only functions --project open-stay`.
+4. Retry account creation and sign-in with a controlled account. If the key is
+   present and the error persists, verify the key belongs to `open-stay`, the
+   Identity Toolkit API is available, and Email/Password is enabled.
+
+The password session callables cannot authenticate users without this runtime
+configuration.
+
 ### Google
 
 1. Create or select a Google OAuth **Web application** client for the
@@ -81,13 +107,11 @@ independent reviewer.
    including rejection of wrong-audience, stale, replayed, and
    identity-mismatched proofs. Do not log or retain bearer tokens.
 
-`GOOGLE_OAUTH_CLIENT_ID` and `FIREBASE_WEB_API_KEY` are runtime configuration
-values used by Functions; they are not the HMAC signing secret. If using the
-Firebase CLI project env file, place them in the ignored
-`functions/.env.open-stay`, verify its permissions and ignore status, and
-never copy actual values into documentation, tracked files, or command
-transcripts. Do not put secret values in this file. The API key must be
-restricted to the intended Firebase APIs and application origins.
+`GOOGLE_OAUTH_CLIENT_ID` is also a Functions runtime configuration value, not
+the HMAC signing secret. If using the Firebase CLI project env file, place it
+in the ignored `functions/.env.open-stay`, verify its permissions and ignore
+status, and never copy actual values into documentation, tracked files, or
+command transcripts. Do not put secret values in this file.
 
 ### Functions secret and service-account IAM
 

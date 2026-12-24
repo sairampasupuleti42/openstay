@@ -1058,7 +1058,7 @@ function extractAppCheckHeader(request) {
 }
 async function defaultIdentityToolkitClient(operation, email, password, options) {
     const emulatorHost = process.env['FIREBASE_AUTH_EMULATOR_HOST']?.trim();
-    const configuredApiKey = process.env['FIREBASE_WEB_API_KEY']?.trim();
+    const configuredApiKey = process.env['OPENSTAY_FIREBASE_WEB_API_KEY']?.trim();
     const apiKey = emulatorHost ? (configuredApiKey || 'demo-openstay-emulator-key') : configuredApiKey;
     if (!apiKey) {
         throw new https_1.HttpsError('failed-precondition', 'Authentication service configuration is incomplete.');
