@@ -3,7 +3,7 @@ import firebaseAppletConfig from './firebase-config.generated';
 export const environment = {
   production: true,
   useEmulators: false,
-  disableAppCheck: true,
+  disableAppCheck: false,
   appCheckSiteKey: firebaseAppletConfig.recaptchaSiteKey || '',
   firestoreDatabaseId: firebaseAppletConfig.firestoreDatabaseId,
   firebase: {

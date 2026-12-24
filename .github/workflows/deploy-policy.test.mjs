@@ -59,6 +59,14 @@ test('frozen production job retains the reviewed deployment configuration', asyn
   assert.match(deploy, /firebaseServiceAccount:\s*\${{\s*secrets\./);
   assert.match(deploy, /channelId: live/);
   assert.match(deploy, /projectId: open-stay/);
+  const functionsDeployIndex = deploy.indexOf('- name: Deploy Firebase Functions');
+  const functionsDeployEnd = deploy.indexOf('\n      - name:', functionsDeployIndex + 1);
+  const functionsDeploy = deploy.slice(functionsDeployIndex, functionsDeployEnd);
+  assert.match(functionsDeploy, /OPENSTAY_FIREBASE_WEB_API_KEY:\s*\$\{\{\s*vars\.FIREBASE_API_KEY\s*\|\|\s*secrets\.FIREBASE_API_KEY\s*\}\}/);
+  assert.match(functionsDeploy, /GOOGLE_OAUTH_CLIENT_ID:\s*\$\{\{\s*vars\.GOOGLE_OAUTH_CLIENT_ID\s*\|\|\s*secrets\.GOOGLE_OAUTH_CLIENT_ID\s*\}\}/);
+  assert.match(functionsDeploy, /functions\/\.env\.open-stay/);
+  assert.match(functionsDeploy, /Missing Functions auth configuration/);
+  assert.match(functionsDeploy, /\['ENABLE_APP_CHECK', 'true'\]/);
   for (const name of [
     'FIREBASE_API_KEY', 'FIREBASE_AUTH_DOMAIN', 'FIREBASE_PROJECT_ID',
     'FIREBASE_FIRESTORE_DATABASE_ID', 'FIREBASE_STORAGE_BUCKET',

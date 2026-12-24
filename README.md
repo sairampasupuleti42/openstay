@@ -76,27 +76,29 @@ emulator ports; AI Studio starts the Angular preview using its assigned
 ```bash
 npm install
 npm --prefix functions install
-cp .env.example .env
 ```
 
-Set the required Firebase web app configuration, Firestore database ID, and
-reCAPTCHA Enterprise site key in `.env` or the workspace environment.
-`FIREBASE_MEASUREMENT_ID` and `GEMINI_API_KEY` are optional for the client;
-the Gemini server feature requires `GEMINI_API_KEY`. In Google AI Studio,
-configure environment values using **Settings > Secrets**; in Codespaces, use
-Codespaces secrets or an ignored local `.env` file. Never commit `.env` or
-service-account credentials.
-
-The npm build, test, typecheck, and serve commands generate an ignored Angular
-configuration file from `.env` or process environment variables; environment
-variables take precedence. Missing required values fail the command.
-
-In one terminal, run the Angular development server (Codespaces forwards port
-3000; Google AI Studio supplies its preview port):
+Local development uses only the `demo-openstay` Firebase emulators; it does not
+need production Firebase keys or a `.env` file. In terminal 1, start the
+emulators and wait until they report ready:
 
 ```bash
-npm run dev
+npm.cmd run emulators
 ```
+
+In terminal 2, start the Angular app (Codespaces forwards port 3000; Google AI
+Studio supplies its preview port):
+
+```bash
+npm.cmd run dev
+```
+
+Open `http://localhost:3000`. The development build points Auth, Firestore,
+Functions, and Storage at local emulators under project `demo-openstay`; it
+cannot sign in to or read the production Firebase project. In Windows
+PowerShell, use `npm.cmd`; in other terminals, `npm` is fine. Production builds
+still require the values in `.env.example`; never commit `.env` or service
+account credentials.
 
 ### Local command dashboard
 
@@ -121,16 +123,9 @@ binds to loopback and is not part of Firebase Hosting. Do not expose it on
 or remote execution service. A production version would need a separate,
 authenticated deployment service. Set `WEB_PORT` to choose another local port.
 
-In another terminal, build the local Hosting and Functions artifacts and start
-all configured emulators:
-
-```bash
-npm run emulators
-```
-
-The emulator script explicitly uses `demo-openstay` so it cannot access
-production Firebase resources. The `.firebaserc` aliases point to the
-`open-stay` Firebase project.
+The emulator script builds the development app and Functions, then starts the
+local services under `demo-openstay`; the `.firebaserc` aliases used for
+deployment point to the separate `open-stay` project.
 
 For isolated local demo data, run `npm run seed:demo` with the Auth and
 Firestore emulator ports free. It creates five fictional accounts, listings,
@@ -152,13 +147,13 @@ provided through environment variables. Protect the project with Firebase
 security rules, App Check and API restrictions; never put service-account
 private keys or other secrets in client configuration.
 
-Callable Functions enforce App Check outside the Functions emulator; local
-emulator calls are exempt so the emulator suite does not require production
-tokens. The client initializes App Check in configured non-emulator
-environments, but provider readiness, authorized domains, and Firebase
-console-side enforcement for Firestore and Storage have not been verified.
-Confirm those controls and the authorized deployment configuration before any
-future deployment. Consent changes, including withdrawals,
+Production builds initialize App Check and the Functions deployment sets
+`ENABLE_APP_CHECK=true`; local emulator calls remain exempt. Production
+requires a valid reCAPTCHA Enterprise site key and authorized domains before
+deployment. Provider readiness and Firebase console-side enforcement for
+Firestore and Storage have not been verified; confirm those controls and
+complete staging token verification before an approved production release.
+Consent changes, including withdrawals,
 are limited to ten events per account in any rolling hour; idempotent retries
 do not consume quota. Withdrawal can be delayed until a slot opens.
 Monitor abuse and establish additional controls before public launch. Analytics
@@ -202,25 +197,62 @@ implementation record.
   readiness before production release. The development deployments above are
   not production approval.
 
-Google sign-in is implemented in the app and uses the configured Firebase
-Authentication instance. In the Firebase Console for `open-stay`, enable the
-Google provider under **Authentication → Sign-in method** and ensure the
-deployed site's domain is listed under **Authentication → Settings →
-Authorized domains**. These are Firebase project settings; the app does not
-need a service-account key or elevated Firestore permissions for Google sign-in.
-Local development continues to use the Auth and Firestore emulators.
+### Configure hosted sign-in
+
+Do these steps for the hosted `open-stay` project; local development uses
+emulators and does not need these credentials.
+
+1. **Get the Firebase Web API key.** In Firebase Console, select `open-stay`,
+   open **Project settings → General → Your apps**, select the Web app, then
+   copy `apiKey` from its Firebase SDK config. In GitHub, open
+   **Settings → Environments → production → Environment variables** and set
+   `FIREBASE_API_KEY` to that value. The Functions deployment maps it to
+   `OPENSTAY_FIREBASE_WEB_API_KEY` for password sign-in.
+2. **Get the Google OAuth client ID.** In Google Cloud Console for the project
+   linked to Firebase, open **Google Auth Platform → Clients** (or
+   **APIs & Services → Credentials**) and create/select an OAuth client of type
+   **Web application**. Add your hosted site as an authorized JavaScript origin
+   and add `https://open-stay.firebaseapp.com/__/auth/handler` as an authorized
+   redirect URI. Copy the client ID.
+3. **Enable Google in Firebase Auth.** In Firebase Console, open
+   **Authentication → Sign-in method → Google**, enable it, and enter the same
+   OAuth client ID and its client secret. Under **Authentication → Settings →
+   Authorized domains**, add the exact domain users open for your hosted app.
+   Keep the OAuth client secret in Firebase Console only; never put it in the
+   browser config, GitHub variables, or source control.
+4. **Give Functions the same client ID.** In GitHub
+   **Settings → Environments → production → Environment variables**, set
+   `GOOGLE_OAUTH_CLIENT_ID` to the client ID from step 2. The deploy workflow
+   writes this and `FIREBASE_API_KEY` to a temporary Functions config file and
+   removes it after deployment. For an authorized local Functions deployment,
+   put `OPENSTAY_FIREBASE_WEB_API_KEY`, `GOOGLE_OAUTH_CLIENT_ID`, and
+   `ENABLE_APP_CHECK=true` in the ignored `functions/.env.open-stay` file
+   instead.
+5. **Provision the Functions secret separately.** From an authorized terminal,
+   run `firebase functions:secrets:set OPENSTAY_SOURCE_HMAC_SECRET --project
+   open-stay` and enter a randomly generated secret of at least 32 bytes at
+   the prompt. Do not put this secret in `.env`, GitHub variables, or chat.
+6. **Deploy only after checking the production environment’s required
+   reviewers.** The GitHub workflow deploys when `main` runs. Then test password
+   and Google sign-in from the hosted app. Do not open the internal
+   `/__/auth/iframe` URL directly; it is expected to be blank.
+
+If the page says **“Authentication service configuration is incomplete,”**
+check the Functions API key setting from step 1. For `auth/unauthorized-domain`,
+add the app’s exact site domain in step 3. The earlier `FirestoreAdmin.GetField`
+401 is a separate Admin API request: a browser Firebase API key cannot
+authenticate that request.
 
 ### GitHub Actions deployment
 
-The `Deploy to Firebase` workflow runs verification on pushes to `main`
-(including merges) or manual dispatch. The live Hosting deployment job is
-disabled in source while release is NO-GO; enabling it requires a separately
-reviewed change and explicit release authorization. Before considering that
-change, configure and independently verify the GitHub `production`
-environment with required reviewers, prevent self-review and administrator
-bypass, and restrict its deployment branches to `main`. GitHub can
-automatically create a missing environment without protection; the environment
-name alone does not enforce approval. Add
+The `Deploy to Firebase` workflow runs verification on pushes to `main`,
+scheduled runs, or manual dispatch from `main`. The production deployment job
+is currently frozen in source with `if: false`; it does not deploy Firebase
+resources until a separately reviewed change re-enables it. Before that
+change, verify the GitHub `production` environment's required reviewers,
+self-review/bypass policy, and branch restrictions. GitHub can automatically
+create a missing environment without protection; the environment name alone
+does not enforce approval. Add
 an Actions secret named `FIREBASE_SERVICE_ACCOUNT_OPENSTAY_A011A` or
 `FIREBASE_SERVICE_ACCOUNT_OPENSTAY` containing the Firebase service-account
 JSON for the `open-stay` project. The legacy name `FIREBASE_SERVICE_ACCOUNT`
@@ -235,6 +267,15 @@ variables for
 `FIREBASE_FIRESTORE_DATABASE_ID`, `FIREBASE_STORAGE_BUCKET`,
 `FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_APP_ID`, and `APP_CHECK_SITE_KEY`.
 `FIREBASE_MEASUREMENT_ID` is optional. The project ID must be `open-stay`.
+The Functions deployment maps `FIREBASE_API_KEY` to the runtime setting
+`OPENSTAY_FIREBASE_WEB_API_KEY` and writes `GOOGLE_OAUTH_CLIENT_ID` from the
+protected `production` environment into a temporary Functions env file. Set
+that Actions variable (or secret) to the same Web OAuth client ID configured
+in Firebase Authentication. The workflow removes the temporary file after
+deployment. The `OPENSTAY_SOURCE_HMAC_SECRET` Functions secret must be
+provisioned separately in Secret Manager. See the
+[production deployment runbook](docs/production-deployment-runbook.md) for the
+password and Google provider requirements.
 CI uses non-production placeholder values and does not require these variables.
 CI verification sets `FIREBASE_CONFIG_TARGET=preview` to reject known
 production resources; when re-enabled, the production job sets it to

@@ -109,9 +109,10 @@ configuration.
 
 `GOOGLE_OAUTH_CLIENT_ID` is also a Functions runtime configuration value, not
 the HMAC signing secret. If using the Firebase CLI project env file, place it
-in the ignored `functions/.env.open-stay`, verify its permissions and ignore
-status, and never copy actual values into documentation, tracked files, or
-command transcripts. Do not put secret values in this file.
+in the ignored `functions/.env.open-stay` with `ENABLE_APP_CHECK=true`, verify
+its permissions and ignore status, and never copy actual values into
+documentation, tracked files, or command transcripts. Do not put secret values
+in this file.
 
 ### Functions secret and service-account IAM
 
@@ -175,25 +176,26 @@ printing credentials or private keys.
    production target. Do not place an App Check debug token in production.
 3. In a separate staging environment, verify valid tokens from supported
    browser flows and review App Check metrics before enforcement.
-4. Enable enforcement for the Firebase products actually used by the app
-   (callable Functions, Firestore, and Authentication where configured) only
-   after valid-client traffic has been verified and an owner approves the
-   enforcement change. Monitor rejection rates immediately after each
-   enforcement step.
+4. The production client build enables App Check, and the Functions deployment
+   sets `ENABLE_APP_CHECK=true` (emulator calls are exempt). Do not run the
+   production deployment until valid-client traffic has been verified and an
+   owner approves enforcement. Enable Firebase console enforcement for
+   Firestore or Authentication only after their configured clients have been
+   verified. Monitor rejection rates immediately after each enforcement step.
 5. Storage rules deny client access and there is no approved media access
    design in this release. Do not loosen Storage Rules or enable a new media
    path as part of deployment.
 
-App Check enforcement in source and local wrapper tests is not evidence that
-the production key, provider, domains, or service enforcement are configured.
-Password sign-in waits for an App Check token before invoking its callable.
-If verification fails, the browser logs `[auth] app verification failed` with
+The production client initializes App Check and Functions enforcement is
+enabled through `ENABLE_APP_CHECK=true` outside the emulator. Before
+deployment, configure a valid reCAPTCHA Enterprise site key and verify
+successful token issuance from supported browsers. If a configured client
+cannot obtain a token, the browser logs `[auth] app verification failed` with
 an allowlisted error code and, when available, the token exchange HTTP status.
 Do not collect the token or request headers. Check the App Check web app
-registration, reCAPTCHA Enterprise key and authorized origins if the exchange
-fails. A callable log with `app: MISSING` and HTTP 401 indicates rejection
-before the password handler; it does not by itself identify why token issuance
-failed.
+registration, reCAPTCHA Enterprise key, and authorized origins. A callable
+log with `app: MISSING` and HTTP 401 indicates rejection before the handler;
+check the deployed enforcement setting and client token configuration.
 
 ## 5. Firestore Rules and indexes
 

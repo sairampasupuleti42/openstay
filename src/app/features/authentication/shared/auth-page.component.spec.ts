@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 import { of } from 'rxjs';
-import { vi } from 'vitest';
+import { afterEach, vi } from 'vitest';
 import { AuthService } from '../../../core/auth/auth.service';
 import { AuthPageComponent } from './auth-page.component';
 
@@ -11,6 +11,8 @@ describe('AuthPageComponent registration', () => {
   const destinationFor = vi.fn();
   const navigateByUrl = vi.fn();
   const getErrorMessage = vi.fn();
+
+  afterEach(() => vi.restoreAllMocks());
 
   beforeEach(async () => {
     register.mockReset();
@@ -137,6 +139,7 @@ describe('AuthPageComponent registration', () => {
   });
 
   it('displays the Firebase error for an existing email', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     register.mockRejectedValue({ code: 'auth/email-already-in-use' });
     getErrorMessage.mockReturnValue('An account already exists for this email.');
     const component = TestBed.createComponent(AuthPageComponent).componentInstance;
@@ -149,6 +152,10 @@ describe('AuthPageComponent registration', () => {
     await component.submit();
 
     expect(component.errorMessage()).toBe('An account already exists for this email.');
+    expect(consoleError).toHaveBeenCalledWith('[auth] sign-up failed', {
+      method: 'password',
+      code: 'auth/email-already-in-use',
+    });
     expect(navigateByUrl).not.toHaveBeenCalled();
   });
 
@@ -175,5 +182,55 @@ describe('AuthPageComponent registration', () => {
 
     expect(signInWithGoogle).toHaveBeenCalledWith(false);
     expect(navigateByUrl).toHaveBeenCalledWith('/onboarding');
+  });
+
+  it('logs the Firebase code when Google sign-up popup authentication fails', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    signInWithGoogle.mockRejectedValue({ code: 'auth/popup-closed-by-user' });
+    getErrorMessage.mockReturnValue('Google sign-in was cancelled.');
+    const component = TestBed.createComponent(AuthPageComponent).componentInstance;
+
+    await component.signInWithGoogle();
+
+    expect(consoleError).toHaveBeenCalledWith('[auth] Google authentication failed', {
+      operation: 'sign-up',
+      code: 'auth/popup-closed-by-user',
+    });
+  });
+
+  it('logs safe details for code-less auth failures', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    signInWithGoogle.mockRejectedValue(new Error('Google auth setup failed'));
+    getErrorMessage.mockReturnValue('Google sign-in failed.');
+    const component = TestBed.createComponent(AuthPageComponent).componentInstance;
+
+    await component.signInWithGoogle();
+
+    expect(consoleError).toHaveBeenCalledWith('[auth] Google authentication failed', {
+      operation: 'sign-up',
+      code: 'unknown',
+      name: 'Error',
+      message: 'Google auth setup failed',
+    });
+  });
+
+  it('preserves uppercase internal auth codes and redacts identifying error details', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    signInWithGoogle.mockRejectedValue(Object.assign(new Error('Failed for traveler@example.com'), {
+      code: 'AUTH_APP_CHECK_UNAVAILABLE',
+      reason: 'app-check-token-unavailable',
+    }));
+    getErrorMessage.mockReturnValue('Google sign-in failed.');
+    const component = TestBed.createComponent(AuthPageComponent).componentInstance;
+
+    await component.signInWithGoogle();
+
+    expect(consoleError).toHaveBeenCalledWith('[auth] Google authentication failed', {
+      operation: 'sign-up',
+      code: 'AUTH_APP_CHECK_UNAVAILABLE',
+      name: 'Error',
+      reason: 'app-check-token-unavailable',
+      message: 'Failed for [redacted-email]',
+    });
   });
 });

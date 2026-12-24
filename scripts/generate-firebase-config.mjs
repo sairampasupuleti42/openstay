@@ -13,6 +13,33 @@ const required = {
   recaptchaSiteKey: 'APP_CHECK_SITE_KEY',
 };
 
+function normalizeAuthDomain(value) {
+  let authDomain = value.trim();
+  if (authDomain.includes('://')) {
+    let url;
+    try {
+      url = new URL(authDomain);
+    } catch {
+      throw new Error('FIREBASE_AUTH_DOMAIN must be a hostname or an HTTPS origin.');
+    }
+    if (
+      url.protocol !== 'https:' ||
+      url.username ||
+      url.password ||
+      url.pathname !== '/' ||
+      url.search ||
+      url.hash
+    ) {
+      throw new Error('FIREBASE_AUTH_DOMAIN must be a hostname or an HTTPS origin.');
+    }
+    authDomain = url.host;
+  }
+  if (/[/?#]/.test(authDomain)) {
+    throw new Error('FIREBASE_AUTH_DOMAIN must be a hostname, not a URL path.');
+  }
+  return authDomain;
+}
+
 export function makeFirebaseConfig(env) {
   const missing = Object.values(required).filter((name) => !env[name]?.trim());
   if (missing.length) {
@@ -22,6 +49,7 @@ export function makeFirebaseConfig(env) {
   const config = Object.fromEntries(
     Object.entries(required).map(([field, name]) => [field, env[name].trim()]),
   );
+  config.authDomain = normalizeAuthDomain(config.authDomain);
   config.measurementId = env.FIREBASE_MEASUREMENT_ID?.trim() ?? '';
 
   const target = env.FIREBASE_CONFIG_TARGET?.trim();

@@ -145,9 +145,35 @@ jobs:
       - name: Deploy Firebase Functions
         env:
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_OPENSTAY_A011A || secrets.FIREBASE_SERVICE_ACCOUNT_OPENSTAY || secrets.FIREBASE_SERVICE_ACCOUNT }}
+          OPENSTAY_FIREBASE_WEB_API_KEY: ${{ vars.FIREBASE_API_KEY || secrets.FIREBASE_API_KEY }}
+          GOOGLE_OAUTH_CLIENT_ID: ${{ vars.GOOGLE_OAUTH_CLIENT_ID || secrets.GOOGLE_OAUTH_CLIENT_ID }}
         run: |
+          set -euo pipefail
+          trap 'rm -f "$RUNNER_TEMP/firebase-sa.json" functions/.env.open-stay' EXIT
+          node --input-type=module <<'NODE'
+          import { writeFileSync } from 'node:fs';
+
+          const values = [
+            ['OPENSTAY_FIREBASE_WEB_API_KEY', process.env.OPENSTAY_FIREBASE_WEB_API_KEY],
+            ['GOOGLE_OAUTH_CLIENT_ID', process.env.GOOGLE_OAUTH_CLIENT_ID],
+            ['ENABLE_APP_CHECK', 'true'],
+          ];
+          const missing = values
+            .filter(([, value]) => !value?.trim())
+            .map(([name]) => name);
+          if (missing.length) {
+            throw new Error(`Missing Functions auth configuration: ${missing.join(', ')}.`);
+          }
+          if (values.some(([, value]) => value !== value.trim() || /[\r\n]/.test(value))) {
+            throw new Error('Functions auth configuration contains invalid whitespace.');
+          }
+          writeFileSync(
+            'functions/.env.open-stay',
+            `${values.map(([name, value]) => `${name}=${value}`).join('\n')}\n`,
+            { mode: 0o600 },
+          );
+          NODE
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-sa.json"
-          trap 'rm -f "$RUNNER_TEMP/firebase-sa.json"' EXIT
           GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-sa.json" npx --yes firebase-tools@latest deploy --only functions --project open-stay --non-interactive
 
       - name: Deploy to Firebase

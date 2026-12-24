@@ -18,6 +18,30 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { AuthService } from '../../../core/auth/auth.service';
 import { AnalyticsService } from '../../../core/analytics/analytics.service';
 
+function authErrorDetails(error: unknown): Record<string, string> {
+  const details: Record<string, string> = { code: 'unknown' };
+  if (typeof error !== 'object' || error === null) return details;
+  if ('code' in error && typeof error['code'] === 'string' && /^[A-Za-z][A-Za-z0-9_/-]{0,80}$/.test(error['code'])) {
+    details['code'] = error['code'];
+  }
+  if ('name' in error && typeof error['name'] === 'string' && /^[A-Za-z][A-Za-z0-9.-]{0,40}$/.test(error['name'])) {
+    details['name'] = error['name'];
+  }
+  if ('reason' in error && typeof error['reason'] === 'string' && /^[a-z][a-z0-9-]{0,80}$/.test(error['reason'])) {
+    details['reason'] = error['reason'];
+  }
+  if ('message' in error && typeof error['message'] === 'string') {
+    const message = error['message']
+      .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[redacted-email]')
+      .replace(/\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[redacted-token]')
+      .replace(/https?:\/\/[^\s)]+/g, '[redacted-url]')
+      .replace(/[\r\n\t]/g, ' ')
+      .slice(0, 240);
+    if (message) details['message'] = message;
+  }
+  return details;
+}
+
 @Component({
   selector: 'app-auth-page',
   imports: [
@@ -162,6 +186,12 @@ export class AuthPageComponent implements OnInit {
         await this.router.navigateByUrl(await this.destinationAfterSignIn(user));
       }
     } catch (error) {
+      if (this.isRegister()) {
+        console.error('[auth] sign-up failed', {
+          method: 'password',
+          ...authErrorDetails(error),
+        });
+      }
       this.errorMessage.set(this.auth.getErrorMessage(error));
     } finally {
       this.isSubmitting.set(false);
@@ -175,6 +205,10 @@ export class AuthPageComponent implements OnInit {
       const user = await this.auth.signInWithGoogle(this.form.controls.rememberDevice.value);
       await this.router.navigateByUrl(await this.destinationAfterSignIn(user));
     } catch (error) {
+      console.error('[auth] Google authentication failed', {
+        operation: this.isRegister() ? 'sign-up' : 'sign-in',
+        ...authErrorDetails(error),
+      });
       this.errorMessage.set(this.auth.getErrorMessage(error));
     } finally {
       this.isSubmitting.set(false);

@@ -107,6 +107,18 @@ test('requires configuration and excludes App Check debug tokens', () => {
   ].sort());
 });
 
+test('normalizes an HTTPS auth domain to the hostname Firebase expects', () => {
+  const config = makeFirebaseConfig({
+    ...values,
+    FIREBASE_AUTH_DOMAIN: 'https://open-stay.firebaseapp.com/',
+  });
+  assert.equal(config.authDomain, 'open-stay.firebaseapp.com');
+  assert.throws(
+    () => makeFirebaseConfig({ ...values, FIREBASE_AUTH_DOMAIN: 'https://open-stay.firebaseapp.com/path' }),
+    /FIREBASE_AUTH_DOMAIN must be a hostname/,
+  );
+});
+
 test('preview rejects known production project, database, auth and bucket resources', () => {
   const preview = { ...values, FIREBASE_CONFIG_TARGET: 'preview' };
   assert.doesNotThrow(() => makeFirebaseConfig(preview));
