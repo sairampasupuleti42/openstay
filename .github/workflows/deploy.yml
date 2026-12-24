@@ -7,18 +7,6 @@ on:
   schedule:
     - cron: "0 2 * * *"
   workflow_dispatch:
-    inputs:
-      target:
-        description: Production deployment target
-        type: choice
-        required: true
-        default: all
-        options:
-          - all
-          - rules
-          - indexes
-          - functions
-          - hosting
 
 permissions:
   contents: read
@@ -136,7 +124,6 @@ jobs:
         run: node scripts/validate-firebase-deployment.mjs
 
       - name: Deploy Firestore rules
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'rules' }}
         env:
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_OPENSTAY_A011A || secrets.FIREBASE_SERVICE_ACCOUNT_OPENSTAY || secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
@@ -145,7 +132,6 @@ jobs:
           GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-sa.json" npx --yes firebase-tools@latest deploy --only firestore:rules --project open-stay --non-interactive
 
       - name: Deploy Firestore indexes
-        if: ${{ github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == 'indexes') }}
         env:
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_OPENSTAY_A011A || secrets.FIREBASE_SERVICE_ACCOUNT_OPENSTAY || secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
@@ -154,7 +140,6 @@ jobs:
           GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-sa.json" npx --yes firebase-tools@latest deploy --only firestore:indexes --project open-stay --non-interactive
 
       - name: Deploy Firebase Functions
-        if: ${{ github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == 'functions') }}
         env:
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_OPENSTAY_A011A || secrets.FIREBASE_SERVICE_ACCOUNT_OPENSTAY || secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
@@ -163,7 +148,6 @@ jobs:
           GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-sa.json" npx --yes firebase-tools@latest deploy --only functions --project open-stay --non-interactive
 
       - name: Deploy to Firebase
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'hosting' }}
         uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}

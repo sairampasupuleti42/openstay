@@ -10,10 +10,7 @@ const deploy = workflow.split('  build_and_deploy:')[1];
 test('main pushes and manual dispatch verify safely with production deploy gated to main behind the production environment', () => {
   const triggers = workflow.match(/^on:\s*([\s\S]*?)^permissions:/m)?.[1];
   assert.match(triggers, /^\s*push:\s*\n\s*branches:\s*\n\s*-\s*main\s*$/m);
-  assert.match(triggers, /^\s*workflow_dispatch:\s*\n\s*inputs:\s*\n\s*target:/m);
-  for (const target of ['all', 'rules', 'indexes', 'functions', 'hosting']) {
-    assert.match(triggers, new RegExp(`^\\s+- ${target}$`, 'm'));
-  }
+  assert.match(triggers, /^\s*workflow_dispatch:\s*$/m);
   assert.match(verify, /^\s{4}if: github\.ref == 'refs\/heads\/main'\s*$/m);
   assert.match(verify, /^\s{6}FIREBASE_CONFIG_TARGET: preview\s*$/m);
   assert.doesNotMatch(verify, /secrets\.|action-hosting-deploy|firebase deploy/);
@@ -32,24 +29,23 @@ test('only blocked production job can deploy and validates configuration and cre
   }
   assert.equal((workflow.match(/action-hosting-deploy/g) ?? []).length, 1);
   assert.doesNotMatch(workflow, /workflow_call/);
-  for (const [target, flag] of [
-    ['rules', 'firestore:rules'],
-    ['indexes', 'firestore:indexes'],
-    ['functions', 'functions'],
-  ]) {
-    assert.match(
-      deploy,
-      new RegExp(
-        `- name: Deploy (?:Firestore ${target}|Firebase Functions)[\\s\\S]*?inputs\\.target == 'all' \\|\\| inputs\\.target == '${target}'[\\s\\S]*?deploy --only ${flag} --project open-stay --non-interactive`,
-      ),
-      `${target} deployment must be individually selectable and target the production project`,
-    );
+  const deploymentSteps = [
+    ['Deploy Firestore rules', 'deploy --only firestore:rules --project open-stay --non-interactive'],
+    ['Deploy Firestore indexes', 'deploy --only firestore:indexes --project open-stay --non-interactive'],
+    ['Deploy Firebase Functions', 'deploy --only functions --project open-stay --non-interactive'],
+    ['Deploy to Firebase', 'FirebaseExtended/action-hosting-deploy@v0'],
+  ];
+  let previousStepIndex = deploy.indexOf('- name: Build');
+  for (const [name, operation] of deploymentSteps) {
+    const stepIndex = deploy.indexOf(`- name: ${name}`);
+    const nextStepIndex = deploy.indexOf('\n      - name:', stepIndex + 1);
+    const step = deploy.slice(stepIndex, nextStepIndex === -1 ? undefined : nextStepIndex);
+    assert.ok(stepIndex > previousStepIndex, `${name} must run after the previous build/deployment step`);
+    assert.doesNotMatch(step, /^\s+if:/m, `${name} must not be conditionally skipped`);
+    assert.ok(step.includes(operation), `${name} must deploy its configured target`);
+    previousStepIndex = stepIndex;
   }
   assert.equal((workflow.match(/firebase-tools@\S+ deploy --only/g) ?? []).length, 3);
-  assert.match(
-    deploy,
-    /- name: Deploy to Firebase\s*\n\s+if: \$\{\{ github\.event_name != 'workflow_dispatch' \|\| inputs\.target == 'all' \|\| inputs\.target == 'hosting' \}\}/,
-  );
   assert.ok(deploy.includes('firebase-tools@latest deploy --only firestore:rules'), 'rules deploy must live in the gated job');
   assert.ok(deploy.indexOf('Deploy Firestore rules') < deploy.indexOf('Deploy Firestore indexes'));
   assert.ok(deploy.indexOf('Deploy Firestore indexes') < deploy.indexOf('Deploy Firebase Functions'));
