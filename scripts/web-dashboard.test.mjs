@@ -61,6 +61,55 @@ test("dashboard exposes the requested safe and deployment actions", () => {
   );
 });
 
+test("dashboard reports recent build and deployment history", async () => {
+  await withDashboard(
+    async (baseUrl, spawned) => {
+      const initialState = await fetch(`${baseUrl}/api/state`).then((response) =>
+        response.json(),
+      );
+      assert.deepEqual(initialState.history, { builds: [], deployments: [] });
+
+      async function completeAction(actionId, body = {}) {
+        const response = await fetch(`${baseUrl}/api/actions/${actionId}`, {
+          method: "POST",
+          headers: { Origin: baseUrl, "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        assert.equal(response.status, 202);
+        const { job } = await response.json();
+        const child = spawned.at(-1).child;
+        const outputEnded = Promise.all([
+          once(child.stdout, "end"),
+          once(child.stderr, "end"),
+        ]);
+        child.stdout.end();
+        child.stderr.end();
+        await outputEnded;
+        child.emit("close", 0, null);
+        return job;
+      }
+
+      await completeAction("build");
+      await completeAction("deploy-hosting", { confirmed: true });
+
+      const state = await fetch(`${baseUrl}/api/state`).then((response) =>
+        response.json(),
+      );
+      assert.deepEqual(
+        state.history.builds.map(({ label, status }) => ({ label, status })),
+        [{ label: "Build", status: "succeeded" }],
+      );
+      assert.deepEqual(
+        state.history.deployments.map(({ label, status }) => ({
+          label,
+          status,
+        })),
+        [{ label: "Deploy Hosting", status: "succeeded" }],
+      );
+    },
+  );
+});
+
 test("dashboard aborts Windows process trees with an npm fallback", async () => {
   await withDashboard(
     async (baseUrl, spawned) => {
@@ -106,16 +155,38 @@ test("dashboard streams and aborts commands, reports metrics, and protects deplo
     const pageResponse = await fetch(baseUrl);
     assert.equal(pageResponse.status, 200);
     const page = await pageResponse.text();
-    assert.match(page, /Build, verify, and deploy/);
+    assert.match(page, /<title>Openstay \| Release Command Center<\/title>/);
     assert.match(page, /Release command center/);
+    assert.match(page, /<div class="brand">/);
+    assert.doesNotMatch(page, /<a class="brand"[^>]*>/);
+    assert.match(page, /id="refresh-dashboard"/);
+    assert.match(page, /material-symbol" aria-hidden="true">\s*refresh/);
+    assert.match(page, /refreshButton\.addEventListener\("click", refreshMetrics\)/);
+    const metricsHeading = page.match(
+      /<div class="metrics-heading">([\s\S]*?)<\/div>\s*<div class="metric-grid">/,
+    )?.[1];
+    assert.ok(metricsHeading);
+    assert.match(metricsHeading, /id="refresh-dashboard"/);
     assert.match(page, /Laughing Adventure/);
-    assert.match(page, /id="overview-navigation"/);
+    assert.match(page, /class="workspace-chip"/);
     assert.match(page, /id="metric-test-files"/);
     assert.match(page, /id="metric-tests-passed"/);
+    assert.match(page, /Workspace test files/);
+    assert.match(page, /Latest Angular test run/);
     assert.match(page, /id="metric-rule-blocks"/);
     assert.match(page, /id="metric-indexes"/);
     assert.match(page, /id="metric-functions"/);
-    assert.match(page, /id="metric-command-runs"/);
+    for (const removedCard of [
+      "Commands this session",
+      "Command Center CPU",
+      "Command Center memory",
+      "Application latency",
+      "Application status",
+    ]) {
+      assert.doesNotMatch(page, new RegExp(removedCard, "i"));
+    }
+    assert.match(page, /id="build-history"/);
+    assert.match(page, /id="deployment-history"/);
     assert.match(page, /id="abort-action"/);
     assert.match(page, /id="deployment-tooltip"/);
     assert.match(page, /Production deployments/);
@@ -146,6 +217,7 @@ test("dashboard streams and aborts commands, reports metrics, and protects deplo
     assert.ok(initialState.metrics.firestoreRuleBlocks > 0);
     assert.ok(initialState.metrics.firestoreIndexes > 0);
     assert.ok(initialState.metrics.cloudFunctions > 0);
+    assert.deepEqual(initialState.history, { builds: [], deployments: [] });
     assert.equal(initialState.metrics.commandRuns, 0);
     assert.equal(initialState.metrics.latestTestRun, null);
 
@@ -232,7 +304,9 @@ test("dashboard streams and aborts commands, reports metrics, and protects deplo
       once(spawned[1].child.stdout, "end"),
       once(spawned[1].child.stderr, "end"),
     ]);
-    spawned[1].child.stdout.end("Tests 2 passed (2)\n");
+    spawned[1].child.stdout.end(
+      "Test Files 59 passed (59)\nTests 381 passed (381)\n",
+    );
     spawned[1].child.stderr.end();
     await testOutputEnded;
     spawned[1].child.emit("close", 0, null);
@@ -243,12 +317,13 @@ test("dashboard streams and aborts commands, reports metrics, and protects deplo
     assert.equal(afterTestRun.metrics.commandRuns, 2);
     assert.deepEqual(afterTestRun.metrics.latestTestRun, {
       status: "succeeded",
-      passed: 2,
+      passed: 381,
       failed: 0,
       skipped: 0,
-      total: 2,
+      total: 381,
       completedAt: afterTestRun.latestJob.completedAt,
     });
+    assert.match(page, /passed · .*failed · .*total/);
 
     const failedTestRun = await fetch(`${baseUrl}/api/actions/tests`, {
       method: "POST",

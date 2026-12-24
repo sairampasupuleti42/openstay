@@ -267,12 +267,12 @@ function summarizeTestRun(job) {
   let skipped = null;
   let total = null;
 
-  const vitestSummary = output.match(/^\s*Tests?\b[^(\r\n]*\(([\d,]+)\)/im);
+  const vitestSummary = output.match(/^\s*Tests\b[^(\r\n]*\(([\d,]+)\)/im);
   if (vitestSummary) {
     total = Number(vitestSummary[1].replaceAll(",", ""));
     const summaryLine = output
       .split(/\r?\n/)
-      .find((line) => /^\s*Tests?\b[^(\r\n]*\([\d,]+\)/i.test(line));
+      .find((line) => /^\s*Tests\b[^(\r\n]*\([\d,]+\)/i.test(line));
     const counts = [
       ...(summaryLine?.matchAll(/([\d,]+)\s+(passed|failed|skipped)\b/gi) ??
         []),
@@ -374,6 +374,19 @@ export function createDashboardServer({
   const jobs = new Map();
   let activeJobId = null;
   let totalRuns = 0;
+
+  function recentHistory(matchesAction) {
+    return [...jobs.values()]
+      .reverse()
+      .filter((job) => matchesAction(job.actionId))
+      .slice(0, 5)
+      .map((job) => ({
+        ...summarizeJob(job),
+        label:
+          actions.find((action) => action.id === job.actionId)?.label ??
+          job.actionId,
+      }));
+  }
 
   function completeJob(job, status, exitCode, signal) {
     if (job.status !== "running") return;
@@ -589,6 +602,15 @@ export function createDashboardServer({
           })),
           activeJob: summarizeJob(jobs.get(activeJobId)),
           latestJob: summarizeJob(latestJob),
+          history: {
+            builds: recentHistory((actionId) =>
+              ["build", "predeploy"].includes(actionId),
+            ),
+            deployments: recentHistory(
+              (actionId) =>
+                actions.find((action) => action.id === actionId)?.deploy,
+            ),
+          },
           metrics: {
             ...readWorkspaceMetrics(),
             commandRuns: totalRuns,

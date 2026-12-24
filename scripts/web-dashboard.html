@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#f4f7f5" />
-    <title>Openstay | Deployment dashboard</title>
+    <title>Openstay | Release Command Center</title>
     <link
       href="https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,100..900;1,100..900&amp;display=swap"
       rel="stylesheet"
@@ -939,10 +939,7 @@
         align-items: center;
         gap: 10px;
         padding: 10px 11px;
-        margin: 0 1px 19px;
-        border: 1px solid #edf0ed;
-        border-radius: 11px;
-        background: #f8faf8;
+
       }
 
       .workspace-chip .local-indicator {
@@ -970,7 +967,7 @@
         min-height: 0;
         flex: 1;
         flex-direction: column;
-        gap: 18px;
+        gap: 16px;
         overflow-y: auto;
         overscroll-behavior: contain;
       }
@@ -1237,6 +1234,25 @@
         letter-spacing: -0.045em;
       }
 
+      .refresh-button {
+        display: inline-flex;
+        flex: 0 0 auto;
+        align-items: center;
+        gap: 7px;
+        padding: 7px 10px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: #fff;
+        color: var(--ink);
+        cursor: pointer;
+        font-size: 11px;
+        font-weight: 700;
+      }
+
+      .refresh-button:hover {
+        background: var(--green-soft);
+      }
+
       .header-meta {
         display: flex;
         min-width: 182px;
@@ -1262,10 +1278,11 @@
         min-width: 0;
       }
 
-      .header-meta-copy span {
+      .header-meta-copy span,
+      #session-summary {
         overflow: hidden;
         color: var(--muted);
-        font-size: 10px;
+        font-size: 9px;
         text-overflow: ellipsis;
         white-space: nowrap;
       }
@@ -1293,6 +1310,13 @@
         display: flex;
         align-items: flex-end;
         justify-content: space-between;
+        gap: 12px;
+      }
+
+      .metrics-tools {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
         gap: 12px;
       }
 
@@ -1400,6 +1424,84 @@
         font-size: 9px;
         text-overflow: ellipsis;
         white-space: nowrap;
+      }
+
+      .history-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 11px;
+      }
+
+      .history-panel {
+        min-height: 190px;
+        padding: 17px 18px;
+      }
+
+      .history-panel .panel-heading {
+        align-items: center;
+        margin-bottom: 12px;
+      }
+
+      .history-panel .panel-heading h2 {
+        font-size: 16px;
+      }
+
+      .history-list {
+        display: grid;
+        gap: 8px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .history-item {
+        padding-top: 8px;
+        border-top: 1px solid #edf1ef;
+      }
+
+      .history-item:first-child {
+        padding-top: 0;
+        border-top: 0;
+      }
+
+      .history-item-heading {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+
+      .history-item-title {
+        overflow: hidden;
+        font-size: 12px;
+        font-weight: 700;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .history-status {
+        flex: 0 0 auto;
+        color: var(--muted);
+        font-size: 10px;
+        font-weight: 700;
+        text-transform: capitalize;
+      }
+
+      .history-status[data-status="succeeded"] {
+        color: var(--green);
+      }
+
+      .history-status[data-status="failed"],
+      .history-status[data-status="aborted"] {
+        color: var(--red);
+      }
+
+      .history-item-time,
+      .history-empty {
+        display: block;
+        margin-top: 3px;
+        color: #84918d;
+        font-size: 10px;
       }
 
       .log-panel {
@@ -1575,6 +1677,16 @@
           font-size: clamp(23px, 5vw, 29px);
         }
 
+        .metrics-heading {
+          align-items: flex-start;
+        }
+
+        .metrics-tools {
+          flex-direction: column;
+          align-items: flex-end;
+          gap: 5px;
+        }
+
         .header-meta {
           min-width: 0;
           padding: 8px 9px;
@@ -1592,6 +1704,10 @@
         .metric-card {
           min-height: 105px;
           padding: 11px;
+        }
+
+        .history-grid {
+          grid-template-columns: 1fr;
         }
 
         .log-panel {
@@ -1671,7 +1787,7 @@
     <div class="shell">
       <aside class="sidebar" aria-label="Deployment dashboard navigation">
         <div class="sidebar-top">
-          <a class="brand" href="/" aria-label="Openstay developer tools">
+          <div class="brand">
             <img
               class="brand-logo"
               src="/logo-primary-COQDrkLb.png"
@@ -1680,20 +1796,17 @@
               height="259"
             />
             <span class="brand-context">Release command center</span>
-          </a>
+          </div>
         </div>
         <nav class="sidebar-navigation" aria-label="Dashboard sections">
-          <a
-            id="overview-navigation"
-            class="overview-link"
-            href="#metrics-title"
-            aria-current="page"
-          >
-            <span class="material-symbol" aria-hidden="true"
-              >space_dashboard</span
-            >
-            Overview
-          </a>
+          <div class="workspace-chip">
+            <span class="local-indicator" aria-hidden="true"></span>
+            <div>
+              <strong>Laughing Adventure</strong>
+              <span id="session-summary">Ready · 0 commands</span>
+            </div>
+          </div>
+
           <div class="sidebar-section-title">
             <span class="sidebar-section-label">
               <span class="material-symbol" aria-hidden="true">build</span>
@@ -1751,32 +1864,30 @@
       </aside>
 
       <main id="overview" class="main-panel">
-        <header class="main-header">
-          <div>
-            <h1 id="page-title">Build, verify, and deploy.</h1>
-          </div>
-          <div class="header-meta">
-            <span class="local-indicator" aria-hidden="true"></span>
-            <div class="header-meta-copy">
-              <strong>Laughing Adventure</strong>
-              <span id="session-summary">Ready · 0 commands</span>
-            </div>
-          </div>
-        </header>
-
         <section class="metrics-section" aria-labelledby="metrics-title">
           <div class="metrics-heading">
             <div>
               <div class="section-kicker">Workspace overview</div>
             </div>
-            <span id="metrics-updated" class="metrics-updated"
-              >Loading live metrics…</span
-            >
+            <div class="metrics-tools">
+              <button
+                id="refresh-dashboard"
+                class="refresh-button"
+                type="button"
+                aria-label="Refresh workspace metrics"
+              >
+                <span class="material-symbol" aria-hidden="true">refresh</span>
+                <span>Refresh</span>
+              </button>
+              <span id="metrics-updated" class="metrics-updated"
+                >Loading live metrics…</span
+              >
+            </div>
           </div>
           <div class="metric-grid">
             <article class="metric-card">
               <div class="metric-card-top">
-                <span class="metric-label">Test files</span>
+                <span class="metric-label">Workspace test files</span>
                 <span class="metric-icon" aria-hidden="true">
                   <span class="material-symbol">science</span>
                 </span>
@@ -1788,7 +1899,7 @@
             </article>
             <article class="metric-card">
               <div class="metric-card-top">
-                <span class="metric-label">Tests passed</span>
+                <span class="metric-label">Latest Angular test run</span>
                 <span class="metric-icon" aria-hidden="true">
                   <span class="material-symbol">verified</span>
                 </span>
@@ -1834,19 +1945,40 @@
                 >Exported deployable functions</span
               >
             </article>
-            <article class="metric-card">
-              <div class="metric-card-top">
-                <span class="metric-label">Commands this session</span>
-                <span class="metric-icon" aria-hidden="true">
-                  <span class="material-symbol">history</span>
-                </span>
-              </div>
-              <strong id="metric-command-runs" class="metric-value">0</strong>
-              <span id="metric-command-runs-detail" class="metric-detail"
-                >No commands run yet</span
-              >
-            </article>
           </div>
+        </section>
+
+        <section class="history-grid" aria-label="Build and deployment history">
+          <article class="panel history-panel">
+            <div class="panel-heading">
+              <div>
+                <div class="section-kicker">Recent activity</div>
+                <h2 id="build-history-title">Build history</h2>
+              </div>
+              <span id="build-history-count" class="count-badge"
+                >0 this session</span
+              >
+            </div>
+            <ol id="build-history" class="history-list" aria-live="polite">
+              <li class="history-empty">No builds launched this session.</li>
+            </ol>
+          </article>
+          <article class="panel history-panel">
+            <div class="panel-heading">
+              <div>
+                <div class="section-kicker">Recent activity</div>
+                <h2 id="deployment-history-title">Deployment history</h2>
+              </div>
+              <span id="deployment-history-count" class="count-badge"
+                >0 this session</span
+              >
+            </div>
+            <ol id="deployment-history" class="history-list" aria-live="polite">
+              <li class="history-empty">
+                No deployments launched this session.
+              </li>
+            </ol>
+          </article>
         </section>
 
         <section class="panel log-panel" aria-labelledby="logs-title">
@@ -1971,6 +2103,7 @@
       const filterSelect = document.querySelector("#log-filter");
       const followButton = document.querySelector("#follow-button");
       const abortButton = document.querySelector("#abort-action");
+      const refreshButton = document.querySelector("#refresh-dashboard");
       const toast = document.querySelector("#toast");
       const sessionSummary = document.querySelector("#session-summary");
       const metricsUpdated = document.querySelector("#metrics-updated");
@@ -1994,9 +2127,11 @@
       const metricFunctionsDetail = document.querySelector(
         "#metric-functions-detail",
       );
-      const metricCommandRuns = document.querySelector("#metric-command-runs");
-      const metricCommandRunsDetail = document.querySelector(
-        "#metric-command-runs-detail",
+      const buildHistory = document.querySelector("#build-history");
+      const buildHistoryCount = document.querySelector("#build-history-count");
+      const deploymentHistory = document.querySelector("#deployment-history");
+      const deploymentHistoryCount = document.querySelector(
+        "#deployment-history-count",
       );
       const abortLabel = document.querySelector("#abort-label");
       const followLabel = document.querySelector("#follow-label");
@@ -2026,6 +2161,41 @@
         toastTimer = setTimeout(() => toast.classList.remove("visible"), 2600);
       }
 
+      function renderHistory(list, entries, emptyMessage) {
+        list.replaceChildren();
+        if (entries.length === 0) {
+          const emptyItem = document.createElement("li");
+          emptyItem.className = "history-empty";
+          emptyItem.textContent = emptyMessage;
+          list.append(emptyItem);
+          return;
+        }
+
+        for (const entry of entries) {
+          const item = document.createElement("li");
+          item.className = "history-item";
+          const heading = document.createElement("div");
+          heading.className = "history-item-heading";
+          const title = document.createElement("span");
+          title.className = "history-item-title";
+          title.textContent = entry.label;
+          const result = document.createElement("span");
+          result.className = "history-status";
+          result.dataset.status = entry.status;
+          result.textContent = entry.status;
+          heading.append(title, result);
+
+          const time = document.createElement("span");
+          time.className = "history-item-time";
+          const startedAt = new Date(entry.startedAt);
+          time.textContent = Number.isNaN(startedAt.valueOf())
+            ? "Time unavailable"
+            : startedAt.toLocaleString();
+          item.append(heading, time);
+          list.append(item);
+        }
+      }
+
       function updateMetrics(state) {
         const metrics = state.metrics;
         const testRun = metrics.latestTestRun;
@@ -2042,16 +2212,21 @@
           : "Ready";
 
         metricTestFiles.textContent = String(metrics.testFiles);
-        metricTestFilesDetail.textContent = "Tracked across the workspace";
+        metricTestFilesDetail.textContent =
+          "Across Angular, Functions, Firebase, scripts, and workflows";
         metricTestsPassed.textContent =
-          testRun?.passed === null || !testRun ? "—" : String(testRun.passed);
+          testRun?.passed === null || !testRun
+            ? "—"
+            : testRun.total === null
+              ? String(testRun.passed)
+              : `${testRun.passed}/${testRun.total}`;
         metricTestsPassedDetail.textContent = !testRun
           ? "No completed test run yet"
           : testRun.status === "running"
             ? "Test run in progress"
             : testRun.total === null
               ? `Latest test run ${testRun.status}; counts unavailable`
-              : `${testRun.passed} passed · ${testRun.failed} failed${
+              : `${testRun.passed} passed · ${testRun.failed} failed · ${testRun.total} total${
                   testRun.skipped ? ` · ${testRun.skipped} skipped` : ""
                 }`;
         metricRuleBlocks.textContent = String(metrics.firestoreRuleBlocks);
@@ -2060,15 +2235,18 @@
         metricIndexesDetail.textContent = `${metrics.firestoreFieldOverrides} field overrides`;
         metricFunctions.textContent = String(metrics.cloudFunctions);
         metricFunctionsDetail.textContent = "Exported deployable functions";
-        metricCommandRuns.textContent = String(runCount);
-        metricCommandRunsDetail.textContent = latestJob
-          ? `Latest: ${latestAction?.label ?? latestJob.actionId} · ${
-              latestJob.status
-            } · ${formatDuration(
-              Date.parse(latestJob.completedAt ?? new Date()) -
-                Date.parse(latestJob.startedAt),
-            )}`
-          : "No commands run yet";
+        buildHistoryCount.textContent = `${state.history.builds.length} this session`;
+        deploymentHistoryCount.textContent = `${state.history.deployments.length} this session`;
+        renderHistory(
+          buildHistory,
+          state.history.builds,
+          "No builds launched this session.",
+        );
+        renderHistory(
+          deploymentHistory,
+          state.history.deployments,
+          "No deployments launched this session.",
+        );
         sessionSummary.textContent = `${sessionState} · ${runCount} command${runCount === 1 ? "" : "s"}`;
         metricsUpdated.textContent =
           "Updated " + new Date().toLocaleTimeString();
@@ -2370,6 +2548,7 @@
       });
 
       filterSelect.addEventListener("change", applyFilter);
+      refreshButton.addEventListener("click", refreshMetrics);
       followButton.addEventListener("click", () => {
         followOutput = !followOutput;
         followButton.setAttribute("aria-pressed", String(followOutput));
@@ -2393,6 +2572,7 @@
           setStatus("failed", "Offline");
           showToast(error.message);
         });
+      window.setInterval(refreshMetrics, 10000);
     </script>
   </body>
 </html>
