@@ -10,7 +10,10 @@ const deploy = workflow.split('  build_and_deploy:')[1];
 test('main pushes and manual dispatch verify safely with production deploy gated to main behind the production environment', () => {
   const triggers = workflow.match(/^on:\s*([\s\S]*?)^permissions:/m)?.[1];
   assert.match(triggers, /^\s*push:\s*\n\s*branches:\s*\n\s*-\s*main\s*$/m);
-  assert.match(triggers, /^\s*workflow_dispatch:\s*$/m);
+  assert.match(triggers, /^\s*workflow_dispatch:\s*\n\s*inputs:\s*\n\s*target:/m);
+  for (const target of ['all', 'rules', 'indexes', 'functions', 'hosting']) {
+    assert.match(triggers, new RegExp(`^\\s+- ${target}$`, 'm'));
+  }
   assert.match(verify, /^\s{4}if: github\.ref == 'refs\/heads\/main'\s*$/m);
   assert.match(verify, /^\s{6}FIREBASE_CONFIG_TARGET: preview\s*$/m);
   assert.doesNotMatch(verify, /secrets\.|action-hosting-deploy|firebase deploy/);
@@ -29,11 +32,28 @@ test('only blocked production job can deploy and validates configuration and cre
   }
   assert.equal((workflow.match(/action-hosting-deploy/g) ?? []).length, 1);
   assert.doesNotMatch(workflow, /workflow_call/);
-  const rulesDeploys = workflow.match(/firebase-tools@\S+ deploy --only firestore:rules --project open-stay/g) ?? [];
-  assert.equal(rulesDeploys.length, 1);
-  assert.equal((workflow.match(/firebase\s+deploy|firebase-tools@\S+ deploy/g) ?? []).length, 1);
+  for (const [target, flag] of [
+    ['rules', 'firestore:rules'],
+    ['indexes', 'firestore:indexes'],
+    ['functions', 'functions'],
+  ]) {
+    assert.match(
+      deploy,
+      new RegExp(
+        `- name: Deploy (?:Firestore ${target}|Firebase Functions)[\\s\\S]*?inputs\\.target == 'all' \\|\\| inputs\\.target == '${target}'[\\s\\S]*?deploy --only ${flag} --project open-stay --non-interactive`,
+      ),
+      `${target} deployment must be individually selectable and target the production project`,
+    );
+  }
+  assert.equal((workflow.match(/firebase-tools@\S+ deploy --only/g) ?? []).length, 3);
+  assert.match(
+    deploy,
+    /- name: Deploy to Firebase\s*\n\s+if: \$\{\{ github\.event_name != 'workflow_dispatch' \|\| inputs\.target == 'all' \|\| inputs\.target == 'hosting' \}\}/,
+  );
   assert.ok(deploy.includes('firebase-tools@latest deploy --only firestore:rules'), 'rules deploy must live in the gated job');
-  assert.ok(deploy.indexOf('Deploy Firestore rules') < deploy.indexOf('action-hosting-deploy'));
+  assert.ok(deploy.indexOf('Deploy Firestore rules') < deploy.indexOf('Deploy Firestore indexes'));
+  assert.ok(deploy.indexOf('Deploy Firestore indexes') < deploy.indexOf('Deploy Firebase Functions'));
+  assert.ok(deploy.indexOf('Deploy Firebase Functions') < deploy.indexOf('action-hosting-deploy'));
   assert.match(deploy, /- name: Normalize Firebase auth domain[\s\S]*?FIREBASE_AUTH_DOMAIN=\$\{url\.hostname\}/);
   assert.match(deploy, /run: npm run config:firebase/);
   assert.match(deploy, /run: node scripts\/validate-firebase-deployment\.mjs/);
