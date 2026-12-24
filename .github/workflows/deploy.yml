@@ -19,7 +19,7 @@ jobs:
   verify_main:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       FIREBASE_CONFIG_TARGET: preview
       FIREBASE_API_KEY: test-api-key
@@ -42,12 +42,15 @@ jobs:
           npm run lint
           npm test -- --watch=false
           npm run test:config
+          npm run test:rules
+          npm run test:storage
+          npm run test:hosting
           cmp -s firestore.rules firebase/firestore.rules
           npm --prefix functions run build
           npm run build
 
   build_and_deploy:
-    if: ${{ github.ref == 'refs/heads/main' }}
+    if: false
     needs: verify_main
     runs-on: ubuntu-latest
     timeout-minutes: 15

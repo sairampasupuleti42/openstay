@@ -237,8 +237,9 @@ variables for
 `FIREBASE_MEASUREMENT_ID` is optional. The project ID must be `open-stay`.
 CI uses non-production placeholder values and does not require these variables.
 CI verification sets `FIREBASE_CONFIG_TARGET=preview` to reject known
-production resources; the disabled live job sets it to `production` to validate
-the expected project and database and reject recognizable placeholders.
+production resources; when re-enabled, the production job sets it to
+`production` to validate the expected project and database and reject
+recognizable placeholders.
 These checks do not prove that custom domains, credentials, App Check or remote
 resource permissions are correct. Local commands without a target do not use
 these target-specific checks, and `.firebaserc` defaults to `open-stay`; do

@@ -17,7 +17,7 @@ results as production evidence.
 | Firestore database ID | `ai-studio-openstay-20290013-588c-471b-a107-af926b068fd8` |
 | Functions region | `us-central1` |
 | Production workflow | `.github/workflows/deploy.yml`; the `build_and_deploy` job is intentionally disabled with `if: false` |
-| Current deploy action | Firebase Hosting only; it does not deploy Functions, Firestore Rules, or indexes |
+| Production deployment scope | Currently frozen; when explicitly re-enabled, the workflow deploys Firestore Rules, indexes, Functions, and Hosting |
 | Local integration project | `demo-openstay`; Auth and Firestore emulators only |
 
 Do not proceed until the release owner records approval, the open
@@ -240,9 +240,9 @@ Before a future enablement:
    `node scripts/validate-firebase-deployment.mjs`.
 4. Independently review any source change that enables
    `.github/workflows/deploy.yml`. The current production job is intentionally
-   blocked, and the workflow's Hosting action deploys **Hosting only**. It
-   must not be treated as a full Firebase release. A separate reviewed
-   deployment mechanism is needed for Functions and Firestore resources.
+   blocked. When re-enabled, the workflow deploys Firestore Rules, indexes,
+   Functions, and Hosting; review the complete release scope and safeguards
+   before approval.
 5. Keep workflow permissions minimal, pin/review third-party actions, retain
    protected environment approvals, and ensure the CI verification job cannot
    access production secrets.

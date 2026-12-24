@@ -7,21 +7,24 @@ const ci = await readFile(new URL('./ci.yml', import.meta.url), 'utf8');
 const verify = workflow.split('  verify_main:')[1]?.split('  build_and_deploy:')[0];
 const deploy = workflow.split('  build_and_deploy:')[1];
 
-test('main pushes and manual dispatch verify safely with production deploy gated to main behind the production environment', () => {
+test('main pushes and manual dispatch verify safely while production deployment is frozen', () => {
   const triggers = workflow.match(/^on:\s*([\s\S]*?)^permissions:/m)?.[1];
   assert.match(triggers, /^\s*push:\s*\n\s*branches:\s*\n\s*-\s*main\s*$/m);
   assert.match(triggers, /^\s*workflow_dispatch:\s*$/m);
   assert.match(verify, /^\s{4}if: github\.ref == 'refs\/heads\/main'\s*$/m);
   assert.match(verify, /^\s{6}FIREBASE_CONFIG_TARGET: preview\s*$/m);
+  assert.match(verify, /npm run test:rules/);
+  assert.match(verify, /npm run test:storage/);
+  assert.match(verify, /npm run test:hosting/);
   assert.doesNotMatch(verify, /secrets\.|action-hosting-deploy|firebase deploy/);
   assert.match(ci, /^\s{6}FIREBASE_CONFIG_TARGET: preview\s*$/m);
-  assert.match(deploy, /^\s{4}if: \${{ github\.ref == 'refs\/heads\/main' }}\s*$/m);
+  assert.match(deploy, /^\s{4}if: false\s*$/m);
   assert.match(deploy, /^\s{4}needs: verify_main\s*$/m);
   assert.match(deploy, /^\s{4}environment: production\s*$/m);
   assert.match(deploy, /^\s{6}FIREBASE_CONFIG_TARGET: production\s*$/m);
 });
 
-test('only blocked production job can deploy and validates configuration and credentials', async () => {
+test('frozen production job retains the reviewed deployment configuration', async () => {
   const files = (await readdir(new URL('.', import.meta.url))).filter((name) => /\.ya?ml$/.test(name));
   for (const file of files) {
     const text = await readFile(new URL(file, import.meta.url), 'utf8');
